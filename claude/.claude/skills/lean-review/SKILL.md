@@ -44,6 +44,7 @@ PRE-EXISTING findings are filed, not fixed: one `gh issue create --label tech-de
 
 ## Step 5: Apply and verify
 Apply exactly the approved entries plus the mandatory import fixes, in order: adopted rethink, redesigns, cuts whose code still exists, agent-speak edits, remaining import fixes; mark subsumed entries SUPERSEDED. Run the project's gates and the tests for touched files. A failing cut or redesign is restored and marked REJECTED (broke <gate>). A failing import fix is never reverted into the violation: fix the fix or escalate it as STRUCTURAL. Agent-speak edits must leave no changed line of code. Re-grep each fixed import to confirm the dependency is gone.
+After the gates pass and the approved fixes are committed, run `/home/akaliff/dotfiles/claude/.claude/hooks/lean-review-gate.py --record` from the target worktree.
 
 ## Step 6: Report
 Lines added and lines removed vs the merge-base, before and after; the final state of every list, including what was not applied and why; agent-speak deleted, rewritten, and kept; import findings fixed, escalated, or filed with URLs; veteran-unix findings left open. Nothing committed or pushed.
