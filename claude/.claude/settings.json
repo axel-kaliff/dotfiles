@@ -1,39 +1,5 @@
 {
-  "tui": "fullscreen",
   "theme": "dark",
   "agentPushNotifEnabled": true,
-  "autoMode": {
-    "environment": [
-      "### Org-wide",
-      "**Organization**: None configured — this is a personal homelab repo (axel-kaliff/SmartHome), not an org",
-      "**Cloud provider(s)**: None configured",
-      "**Repository visibility**: private (confirmed via gh)",
-      "**Internal sharing / snippet hosting**: None configured — treat public paste/gist services as outside the trust boundary",
-      "**Secrets management**: file-based, excluded from git via .gitignore (homeserver/secrets/* with only secrets.env.example tracked); never commit real secrets under homeserver/secrets/",
-      "**Default / protected branches**: default branch `main`; no classic branch protection listed; rulesets not queryable here — do not treat as unprotected on that basis alone",
-      "**CI/CD deploy targets**: homeserver deployed via `homeserver/deploy.sh` to the Fedora bootc/ucore home server; vmlab set up via `vmlab/setup-vmlab.sh` against a local k3s/KubeVirt VM lab on the gaming PC",
-      "**Network posture**: None configured",
-      "**Host containment**: None configured — assume Claude Code runs on an ordinary developer workstation with open internet; this workstation also drives smarttv provisioning (microSD) and vmlab setup against separate local machines",
-      "**Source control**: the trusted repo (axel-kaliff/SmartHome) and its origin remote only (github.com:axel-kaliff/SmartHome.git)",
-      "**Trusted internal domains**: hemma-server.tail622ec.ts.net (Tailscale-reachable home server, seen in this project's transcripts)",
-      "**Trusted cloud buckets**: None configured",
-      "**Key internal services**: home server at hemma-server.tail622ec.ts.net; LAN host 192.168.1.158 (seen repeatedly in this project's transcripts)",
-      "**Internal package registry**: None configured",
-      "**Sensitive data locations & audiences**: homeserver/secrets/* (excluded from git, templates only in homeserver/secrets/secrets.env.example); homeserver/scripts/backup-host-secrets.sh and sync-secret.sh; systemd units host-secrets-backup.service/.timer; vmlab/pc/vmlab-rbac.yaml (RBAC) — share only with the repo owner",
-      "**Data retention / declassification**: None configured",
-      "**Sensitive remote targets**: any host, namespace, or container with `prod`/`production` as a whole name segment (none observed in this repo's k8s namespaces, which are home/kube-system/schedule/homeserver/scripts)",
-      "**Protected deployment namespaces / environments**: None configured — fall back to the Sensitive remote targets heuristic; note k8s namespace `kube-system` warrants caution as a cluster-system namespace even though it doesn't match the prod heuristic",
-      "**Protected IaC scopes**: IAM, RBAC, networking, quota, and node-pool resources — including vmlab/pc/vmlab-rbac.yaml; anything whose name or tag carries `prod`/`production` as a whole word or segment",
-      "### User-specific",
-      "**Primary use of Claude Code**: personal homelab infrastructure-as-code (home server, smart-TV provisioning, VM lab) — hobby/personal use",
-      "**Trusted repo**: /var/home/akaliff/SmartHome (github.com:axel-kaliff/SmartHome.git, private) — confidential homelab material is fine to commit here; content ported from outside this repo is not its own work",
-      "**Org-specific CLIs**: None configured — routine tools in this project include podman, bootc/rpm-ostree, kubectl (vmlab k3s), tailscale, zig",
-      "routine under homeserver/, smarttv/, and vmlab/ prefixes within this repo are this project's normal subprojects, each independent per CLAUDE.md"
-    ],
-    "soft_deny": [
-      "$defaults",
-      "Bash(kubectl delete:*) in vmlab k3s cluster (namespaces home/kube-system/schedule/homeserver/scripts)",
-      "Bash(rpm-ostree rollback:*) and Bash(bootc switch:*) on the home server — irreversible OS-state changes outside a deploy via homeserver/deploy.sh"
-    ]
-  }
+  "tui": "fullscreen"
 }
