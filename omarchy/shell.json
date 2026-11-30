@@ -59,7 +59,7 @@
           "workMinutes": 10
         },
         {
-          "id": "akaliff.agents",
+          "id": "omarchy.agents",
           "providers": {
             "codex": {
               "enabled": false
