@@ -1,5 +1,6 @@
 Some([
     "dev.pneuma.Toggles",
     "com.system76.CosmicAppletTime",
+    "com.system76.CosmicAppletIsland",
     "dev.pneuma.KeyboardFlags",
 ])

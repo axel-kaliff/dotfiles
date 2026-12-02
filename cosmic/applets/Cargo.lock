@@ -4050,15 +4050,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "pneuma-safeeyes"
-version = "0.1.0"
-dependencies = [
- "cosmic-client-toolkit",
- "libcosmic",
- "tokio",
-]
-
-[[package]]
 name = "pneuma-theme-apply"
 version = "0.1.0"
 dependencies = [
