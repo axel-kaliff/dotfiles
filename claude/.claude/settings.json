@@ -37,7 +37,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/home/akaliff/dotfiles/zellij/scripts/claude-status working",
+            "command": "$HOME/dotfiles/zellij/scripts/claude-status working",
             "async": true
           }
         ]
@@ -49,7 +49,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/home/akaliff/dotfiles/zellij/scripts/claude-status working",
+            "command": "$HOME/dotfiles/zellij/scripts/claude-status working",
             "async": true
           }
         ]
@@ -59,7 +59,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/home/akaliff/dotfiles/claude/.claude/hooks/bash-pretool.sh"
+            "command": "$HOME/dotfiles/claude/.claude/hooks/bash-pretool.sh"
           }
         ]
       },
@@ -68,7 +68,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/home/akaliff/dotfiles/claude/.claude/hooks/protect-frozen.sh"
+            "command": "$HOME/dotfiles/claude/.claude/hooks/protect-frozen.sh"
           }
         ]
       }
@@ -78,7 +78,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/home/akaliff/dotfiles/zellij/scripts/claude-status waiting",
+            "command": "$HOME/dotfiles/zellij/scripts/claude-status waiting",
             "async": true
           }
         ]
@@ -89,7 +89,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/home/akaliff/dotfiles/zellij/scripts/claude-status done",
+            "command": "$HOME/dotfiles/zellij/scripts/claude-status done",
             "async": true
           }
         ]
@@ -101,7 +101,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/home/akaliff/dotfiles/claude/.claude/hooks/announce-handoff.sh"
+            "command": "$HOME/dotfiles/claude/.claude/hooks/announce-handoff.sh"
           }
         ]
       }
@@ -112,7 +112,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/home/akaliff/dotfiles/claude/.claude/hooks/python-check.sh",
+            "command": "$HOME/dotfiles/claude/.claude/hooks/python-check.sh",
             "timeout": 30
           }
         ]
@@ -121,7 +121,7 @@
   },
   "statusLine": {
     "type": "command",
-    "command": "bash /home/akaliff/.claude/statusline-command.sh"
+    "command": "bash $HOME/.claude/statusline-command.sh"
   },
   "enabledPlugins": {
     "pyright-lsp@claude-plugins-official": true,
