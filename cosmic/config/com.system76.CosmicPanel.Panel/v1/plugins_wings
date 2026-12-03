@@ -5,8 +5,10 @@ Some((
         "com.system76.CosmicAppletMinimize",
     ],
     [
+        "io.github.cosmic_utils.minimon-applet",
         "dev.pneuma.Weather",
         "dev.pneuma.Clipboard",
+        "dev.DBrox.CosmicPrivacyIndicator",
         "com.system76.CosmicAppletStatusArea",
         "com.system76.CosmicAppletNotifications",
         "dev.pneuma.Media",
@@ -14,6 +16,7 @@ Some((
         "dev.pneuma.Agents",
         "com.system76.CosmicAppletBluetooth",
         "com.system76.CosmicAppletNetwork",
+        "io.github.cosmic_utils.cosmic-ext-applet-external-monitor-brightness",
         "com.system76.CosmicAppletAudio",
         "com.system76.CosmicAppletBattery",
         "com.system76.CosmicAppletPower",
