@@ -89,8 +89,7 @@
         }
       ]
     },
-    "position": "top",
-    "transparent": true
+    "position": "top"
   },
   "cloneSourceRestores": [
     "akaliff.notifications",
