@@ -56,14 +56,18 @@ fi
 
 # App-owned files are not stowed (.stow-local-ignore): the live file the app
 # writes is the truth, and the repo keeps a copy for history and new machines.
-for pair in "$HOME/.config/omarchy/shell.json:omarchy/shell.json" \
-    "$HOME/.config/omarchy/shell.toml:omarchy/shell.toml" \
-    "$HOME/.claude/settings.json:claude/.claude/settings.json"; do
-    live=${pair%%:*} repo=${pair#*:}
-    if [ -f "$live" ] && [ ! -L "$live" ] && ! cmp -s "$live" "$repo"; then
-        cp "$live" "$repo"
-    fi
-done
+# Not on the server: its allowlist deploys neither package, so its live files
+# are unrelated to these copies and would overwrite them for every machine.
+if [ "${DOTFILES_DEPLOY_RECIPE:-deploy}" != deploy-server ]; then
+    for pair in "$HOME/.config/omarchy/shell.json:omarchy/shell.json" \
+        "$HOME/.config/omarchy/shell.toml:omarchy/shell.toml" \
+        "$HOME/.claude/settings.json:claude/.claude/settings.json"; do
+        live=${pair%%:*} repo=${pair#*:}
+        if [ -f "$live" ] && [ ! -L "$live" ] && ! cmp -s "$live" "$repo"; then
+            cp "$live" "$repo"
+        fi
+    done
+fi
 
 # Auto-commit any local changes
 if ! git diff --quiet || ! git diff --cached --quiet || [ -n "$(git ls-files --others --exclude-standard)" ]; then
