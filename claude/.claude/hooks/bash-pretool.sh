@@ -32,7 +32,7 @@ fi
 # --- Block dangerous commands ---
 
 # Catastrophic deletions
-if echo "$command" | grep -qE 'rm\s+(-[rRf]+\s+)*(/|/\*|~|~/|\$HOME)'; then
+if echo "$command" | grep -qE 'rm\s+(-[rRf]+\s+)*(/\*?|~(/\*?)?|\$HOME(/\*?)?)(\s|[;&|]|$)'; then
   echo "BLOCKED: Catastrophic deletion detected: $command" >&2
   exit 2
 fi
