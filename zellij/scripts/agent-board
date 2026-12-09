@@ -6,7 +6,7 @@
 #   agent-board rows [--needs]       fzf rows from the cache
 #   agent-board header               summary and status lines from the cache
 #   agent-board preview <key> [title]  detail (or panel title) for one row from the cache
-#   agent-board open <key> <name>    focus or create the tab in session `agents`
+#   agent-board open <key> <name>    focus or create the tab in session `agents` (a client must be attached)
 # The hq token is read on r2d2 and never crosses the wire.
 set -euo pipefail
 
@@ -182,10 +182,14 @@ open)
     exit
   fi
   tab=${3//[^A-Za-z0-9._-]/_}-$rest
-  zellij list-sessions -n | awk '!/EXITED/ { print $1 }' | grep -qx agents ||
-    zellij attach --create-background agents options --default-layout agents
-  if zellij -s agents action query-tab-names | grep -qxF "$tab"; then
-    zellij -s agents action go-to-tab-name "$tab"
+  # A tab can only be created while a client is attached; agents-dropdown starts one.
+  for _ in {1..50}; do
+    [[ $(zellij -s agents action list-clients 2>/dev/null | wc -l) -gt 1 ]] && break
+    sleep 0.2
+  done
+  [[ $(zellij -s agents action list-clients | wc -l) -gt 1 ]] || { echo "no client attached to session agents" >&2; exit 1; }
+  if grep -qxF "$tab" <<<"$(zellij -s agents action query-tab-names)"; then
+    zellij -s agents action go-to-tab-name "$tab" >/dev/null
   elif [[ $host == r2d2 ]]; then
     zellij -s agents action new-tab --close-on-exit -n "$tab" -- ssh -t r2d2 "export PATH=$REMOTE_PATH; claude attach $rest" >/dev/null
   else
@@ -200,32 +204,34 @@ open)
   reload="f=; [[ -e \$C/needs ]] && f=--needs; echo \"reload($self fetch; $self rows \$f)\""
   (while sleep 15; do curl -s --unix-socket "$sock" http://fzf -d "$(bash -c "$reload")" >/dev/null || true; done) &
   trap 'kill $!' EXIT
+  rows="f=; [[ -e \$C/needs ]] && f=--needs; echo \"reload($self rows \$f)\""
   nav='j,k,n,r,q,?,/,tab'
-  leave="hide-input+disable-search+clear-query+rebind($nav)+unbind(esc)"
+  leave="clear-query+disable-search+change-prompt(  )+rebind($nav)+unbind(esc)"
   next="f=; [[ -e \$C/needs ]] && f=--needs; $self rows \$f | awk -F'\\t' -v p=\$FZF_POS '\$3 == \"needs\" || \$3 == \"failed\" { n[++m] = NR } END { for (i = 1; i <= m; i++) if (n[i] > p) { print \"pos(\" n[i] \")\"; exit } if (m) print \"pos(\" n[1] \")\" }'"
-  enter="if [[ \$FZF_INPUT_STATE == enabled && -z \$FZF_QUERY ]]; then echo '$leave'; else IFS=\$'\\t' read -r k n _ <<<\"\$FZF_CURRENT_ITEM\"; if [[ \$k == hdr/* ]]; then echo down; else echo \"change-header(opening \$n…)+execute-silent($self open \$k \$n)+transform-header($self header)\"; fi; fi"
-  toggle="if [[ -e \$C/needs ]]; then rm \$C/needs; else : >\$C/needs; fi; $reload"
+  enter="if [[ \$FZF_PROMPT == '/ ' && -z \$FZF_QUERY ]]; then echo \"$leave\"; else IFS=\$'\\t' read -r k n _ <<<\"\$FZF_CURRENT_ITEM\"; if [[ \$k == hdr/* ]]; then echo down; else echo \"change-header(opening \$n…)+execute-silent($self open \$k \$n)+transform-header($self header)\"; fi; fi"
+  toggle="if [[ -e \$C/needs ]]; then rm \$C/needs; else : >\$C/needs; fi; $rows"
   key() { printf '\e[1m%s\e[0m \e[2m%s\e[0m  ' "$1" "$2"; }
   footer=$(key enter open; key tab 'next waiting'; key n 'waiting only'; key r refresh; key / search; key '?' help; printf '\e[1mq\e[0m \e[2mhide\e[0m')
   while :; do
-    fzf --ansi --disabled --no-input --no-sort --track --id-nth=1 --delimiter='\t' --with-nth=4.. --tabstop=4 \
+    fzf --ansi --disabled --no-sort --track --id-nth=1 --delimiter='\t' --with-nth=4.. --tabstop=4 \
       --height=100% --layout=reverse --header-first --info=hidden --no-scrollbar --highlight-line --scroll-off=2 \
-      --border=rounded --border-label=$'  agents ' --padding=0,1 \
-      --input-border=rounded --prompt='/ ' --ghost='type to filter' --pointer='▌' --marker='' \
+      --border=rounded --border-label=' agents ' --padding=0,1 \
+      --prompt='  ' --ghost='/ to search' --pointer='▌' --marker='' \
       --footer="$footer" --listen="$sock" \
       --color='fg:-1,bg:-1,hl:3:bold,hl+:3:bold,fg+:-1,bg+:8,prompt:4,pointer:3,info:8,header:-1,border:8,label:4:bold,preview-border:8,preview-label:4:bold,input-border:8,ghost:8,gutter:-1,query:-1:bold' \
       --preview="$self preview {1}" --preview-label=' details ' \
-      --preview-window='right,45%,wrap,border-rounded,<120(down,40%,wrap,border-rounded)' \
+      --preview-window='right,45%,wrap,border-rounded,<120(down,35%,wrap,border-rounded)' \
       --bind "start:unbind(esc)+transform:$reload" \
-      --bind "load:transform-header($self header)" \
+      --bind "load:transform-header($self header),resize:transform-header($self header)" \
       --bind "focus:transform-preview-label($self preview {1} title)+change-preview($self preview {1})" \
       --bind "j:down,k:up,ctrl-d:preview-half-page-down,ctrl-u:preview-half-page-up" \
       --bind "enter:transform:$enter" \
       --bind "tab:transform:$next" \
       --bind "n:transform:$toggle" \
       --bind "r:transform:$reload" \
-      --bind "/:show-input+enable-search+unbind($nav)+rebind(esc)" \
-      --bind "esc:$leave" \
+      --bind "change:transform:[[ \$FZF_PROMPT == '/ ' || -z \$FZF_QUERY ]] || echo clear-query" \
+      --bind "/:enable-search+change-prompt(/ )+unbind($nav)+rebind(esc)" \
+      --bind "esc:$leave+transform:$rows" \
       --bind "?:change-preview($self preview help)" \
       --bind "q:execute-silent($HOME/.config/hypr/bin/agents-dropdown toggle)" </dev/null || sleep 1
   done

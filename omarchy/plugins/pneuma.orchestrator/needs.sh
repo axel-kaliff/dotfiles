@@ -2,11 +2,11 @@
 # What needs the user, from hq on r2d2 and from local zellij panes; and the two
 # click actions. The hq token is read on r2d2 and never crosses the wire.
 #   needs.sh r2d2 | local                  rows as JSON lines, then "ok"
-#   needs.sh open-r2d2 <name> <short-id>   focus or create the tab in session agents
+#   needs.sh open-r2d2 <name> <short-id>   focus or create the tab in the local zellij session agents
 #   needs.sh focus-local <session> <pane>  focus a pane in a local zellij session
 set -euo pipefail
 
-r2d2() { ssh -o BatchMode=yes -o ConnectTimeout=5 r2d2 bash -s -- "$@"; }
+r2d2() { ssh -o BatchMode=yes -o ConnectTimeout=5 r2d2 bash -s; }
 
 case ${1:-} in
 r2d2)
@@ -33,17 +33,8 @@ local)
   echo ok
   ;;
 open-r2d2)
-  name=${2//[^A-Za-z0-9._-]/_}-$3
-  [[ $3 =~ ^[0-9a-f]+$ ]]
-  r2d2 "$name" "$3" <<'REMOTE'
-export PATH=$HOME/.local/bin:$HOME/.linuxbrew/bin:/home/linuxbrew/.linuxbrew/bin:$PATH
-zellij list-sessions -ns | grep -qx agents || zellij attach --create-background agents
-if zellij -s agents action query-tab-names | grep -qxF "$1"; then
-  zellij -s agents action go-to-tab-name "$1"
-else
-  zellij -s agents action new-tab -n "$1" -- claude attach "$2"
-fi
-REMOTE
+  "$HOME/.config/hypr/bin/agents-dropdown" show
+  "$HOME/.config/zellij/scripts/agent-board" open "r2d2/$3" "$2"
   ;;
 focus-local)
   zellij -s "$2" action focus-pane-id "$3"

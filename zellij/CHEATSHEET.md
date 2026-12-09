@@ -48,6 +48,7 @@ is free inside a TUI, Ctrl is not.
 | `Alt s` | Attention inbox (session card) |
 | `Alt c` | agent-pick in a floating pane |
 | `Alt g` | gate-pick in a floating pane |
+| `Enter` `Tab` `n` `r` `/` `?` `q` | Agent board (`agents` session): open, next waiting, waiting only, refresh, search, help, hide |
 | `Alt Shift z` | Re-enable autolock |
 | `Alt z` | Lock now and tell autolock to stand down |
 
