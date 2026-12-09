@@ -37,7 +37,7 @@ zellij run --no-focus --block-until-exit -- make test; echo "exit=$?"
 To keep the id (for output afterwards), run without a blocking flag and poll:
 
 ```sh
-until zellij action list-panes --json | python3 -c 'import sys,json; p=[p for p in json.load(sys.stdin) if p["id"]==int(sys.argv[1])][0]; sys.exit(0 if p["exited"] else 1)' "${ID#terminal_}"; do sleep 1; done
+until zellij action list-panes --json | python3 -c 'import sys,json; p=[p for p in json.load(sys.stdin) if p["id"]==int(sys.argv[1]) and not p["is_plugin"]][0]; sys.exit(0 if p["exited"] else 1)' "${ID#terminal_}"; do sleep 1; done
 zellij action list-panes --json   # pane fields: id, title, exited, exit_status, command_state.last.exit_code, attention.status
 ```
 

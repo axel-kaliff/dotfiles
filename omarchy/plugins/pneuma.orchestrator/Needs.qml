@@ -82,8 +82,8 @@ Item {
 
   function actionArgv(row) {
     return row.where === "r2d2"
-      ? [root.shellBin, "omarchy.agents", "goRemote", row.id, row.name]
-      : [root.shellBin, "omarchy.agents", "goLocal", row.session, row.id]
+      ? [root.shellBin, "pneuma.orchestrator", "goRemote", row.id, row.name]
+      : [root.shellBin, "pneuma.orchestrator", "goLocal", row.session, row.id]
   }
 
   function toast(row) {
@@ -108,14 +108,13 @@ Item {
   }
 
   Process {
-    id: scratchpadShown
-    command: ["sh", "-c", "hyprctl -j monitors | jq -e 'any(.[]; .specialWorkspace.name == \"special:agents\")'"]
-    onExited: (code) => { if (code !== 0) Hyprland.dispatch('hl.dsp.workspace.toggle_special("agents")') }
+    id: dropdown
+    command: [Quickshell.env("HOME") + "/.config/hypr/bin/agents-dropdown", "show"]
   }
 
   function show() {
     if (showWhat === "scratchpad") {
-      scratchpadShown.running = true
+      dropdown.running = true
       return
     }
     var list = Hyprland.toplevels.values

@@ -1,0 +1,203 @@
+#!/bin/bash
+# Agent board: every live Claude agent session on r2d2 (super-O > sub-O > worker,
+# from `hq tree`) and on this machine, in one fzf tree. Runs in a zellij pane.
+#   agent-board                          the board (inside zellij only)
+#   agent-board open <r2d2|local> <name> <id>   focus or create the tab in session `agents`
+#   fetch | rows | header | preview <key> | next <key> | toggle | enter <key>   internal, called by fzf
+# The hq token is read on r2d2 and never crosses the wire.
+set -euo pipefail
+
+C=${XDG_RUNTIME_DIR:?}/agent-board
+self=$(realpath "$0")
+REMOTE_PATH='$HOME/.local/bin:$HOME/.linuxbrew/bin:/home/linuxbrew/.linuxbrew/bin:$PATH'
+
+# Shared jq: colour language, role/state tables, ages.
+LIB='
+def paint($c): "\u001b[\($c)m" + . + "\u001b[0m";
+def sp($k): [range(0; $k) | " "] | join("");
+def trunc($n): if length > $n then .[0:$n-1] + "…" else . + sp($n - length) end;
+def st: {prompt: {g: "", l: "needs", c: "1;33"}, input: {g: "", l: "input", c: "1;33"},
+  failed: {g: "", l: "failed", c: "1;31"}, working: {g: "", l: "working", c: "36"},
+  idle: {g: "", l: "idle", c: "2"}, stale: {g: "", l: "stale", c: "2;35"}};
+def roles: {"super-O": {g: "", c: "1;35"}, "sub-O": {g: "", c: "35"}, worker: {g: "", c: "39"},
+  agent: {g: "", c: "34"}, pane: {g: "", c: "34"}, other: {g: "", c: "2"}};
+def needs: .state | IN("prompt", "input", "failed");
+def age: if (.since // "") == "" then "" else
+  (now - (.since | sub("\\.[0-9]+"; "") | fromdateiso8601)) as $s
+  | if $s < 60 then "\($s | floor)s" elif $s < 3600 then "\($s / 60 | floor)m"
+    elif $s < 86400 then "\($s / 3600 | floor)h" else "\($s / 86400 | floor)d" end end;
+'
+
+remote() {
+  timeout 20 ssh -o BatchMode=yes -o ConnectTimeout=5 r2d2 bash -s <<REMOTE
+export PATH=$REMOTE_PATH
+set -o pipefail
+tree=\$(hq tree)
+printf 'Authorization: Bearer %s' "\$(cat ~/.local/state/hq-dash/token)" |
+  curl -fsS -m 5 -H @- http://127.0.0.1:8765/api/snapshot |
+  jq -c --arg tree "\$tree" '(\$tree | [scan("\\\\(([0-9a-f]{8})\\\\)") | .[0]]) as \$ids
+    | {tree: \$tree, sessions: [.sessions[]
+      | select((.state | IN("done", "stopped") | not) or (.shortId | IN(\$ids[])))
+      | {shortId, name, state, since, cwd, branch, lastTool, lastText: .lastText.text,
+         wait: (.waitingFor // .ask // "" | if type == "string" then . else tojson end)}]}'
+REMOTE
+}
+
+local_agents() {
+  {
+    claude agents --json --all | jq -c '.[]
+      | select(.id != null and (.status | IN("busy", "idle", "blocked")))
+      | {group: "pneuma", key: "local/\(.id)", id, name: (.name // .id), role: "agent", cwd,
+         state: (if .waitingFor or .status == "blocked" then "input" elif .status == "busy" then "working" else "idle" end),
+         wait: (.waitingFor // "" | if type == "string" then . else tojson end)}'
+    # Tabs in `agents` are views of rows listed elsewhere.
+    for s in $(timeout 5 zellij list-sessions -ns | grep -vx agents); do
+      timeout 5 zellij -s "$s" action list-panes --all --json | jq -c --arg s "$s" '.[]
+        | select((.is_plugin | not) and .attention.detail.app)
+        | {group: "pneuma", key: "pane/\($s)/\(.id)", id: (.id | tostring), name: .title, role: "pane",
+           state: ({NeedsYou: "input", Failed: "failed", Working: "working"}[.attention.status] // "idle"),
+           wait: .attention.text, note: "\($s) · \(.tab_name)"}'
+    done
+  } | jq -s .
+}
+
+BUILD='
+def last($t; $j): (([$t[$j+1:][] | .depth] | map(select(. <= $t[$j].depth)) | first) // -1) < $t[$j].depth;
+($r[0].tree | split("\n") | map(select(length > 0)
+  | capture("^(?<ind> *)(?:super-O: )?(?<name>.*) \\((?<id>[0-9a-f]{8})\\)(?: (?<st>[a-z]+))?$")
+  | {name, id, st, depth: (.ind | length / 2)})) as $t
+| ($r[0].sessions | INDEX(.shortId)) as $s
+| [range(0; $t | length) as $i | $t[$i] as $n | ($s[$n.id] // {}) as $x
+   | {group: "r2d2", key: "r2d2/\($n.id)", id: $n.id, name: $n.name,
+      role: (if $n.depth == 0 then "super-O" elif ($t[$i+1].depth // 0) > $n.depth then "sub-O" else "worker" end),
+      guide: (if $n.depth == 0 then "" else
+        ([range(1; $n.depth) | . as $k | ([range(0; $i) | select($t[.].depth == $k)] | last) as $a
+          | if last($t; $a) then "   " else "│  " end] | join(""))
+        + (if last($t; $i) then "└─ " else "├─ " end) end),
+      state: (($x.state | select(. != "done" and . != "stopped")) // (if $n.st == "busy" then "working" else "idle" end))}
+     + ($x | {wait, since, cwd, branch, lastTool, lastText})]
++ [$r[0].sessions[] | select(.state | IN("prompt", "input", "failed"))
+   | select([.shortId] | inside($t | map(.id)) | not)
+   | {group: "r2d2 · not in tree", key: "r2d2/\(.shortId)", id: .shortId, name, role: "other", state, wait, since, cwd, branch, lastTool, lastText}]
++ $l[0]'
+
+ROWS='
+def row: (st[.state] // st.idle) as $s | roles[.role] as $r | (.guide // "") as $g
+  | (($r.g + " " + .name) | trunc(40 - ($g | length))) as $nm
+  | .key + "\t" + (($s.g + " " + ($s.l | trunc(7))) | paint($s.c)) + " " + (.role | trunc(7) | paint($r.c)) + " "
+    + ($g | paint("2")) + ($nm | paint(if needs or .role == "super-O" then "1" else "0" end)) + " "
+    + (.id | trunc(8) | paint("2")) + " " + (age | trunc(4) | paint("2")) + " "
+    + (if needs then (.wait // "" | gsub("\\s+"; " ") | paint($s.c)) else (.note // "" | paint("2")) end);
+def head($g; $rs): "hdr/\($g)\t" + ("━ \($g)" | paint("1;34")) + "  "
+  + ([($rs | map(select(needs)) | length) as $n | if $n > 0 then "\($n) need you" | paint("1;33") else empty end,
+     ($rs | map(select(.state == "working")) | length) as $w | if $w > 0 then "\($w) working" | paint("36") else empty end]
+     | join(" · "));
+(if $only then map(select(needs)) else . end) as $rows
+| if ($rows | length) == 0
+  then "hdr/empty\t" + ("  " + (if $only then "Nothing needs you" else "No active agent sessions" end) | paint("2"))
+  else (["r2d2", "r2d2 · not in tree", "pneuma"][] as $g | ($rows | map(select(.group == $g))) as $rs
+    | select($rs | length > 0) | head($g; $rs), ($rs[] | row)) end'
+
+HEADER='
+def n($s): map(select(.state == $s)) | length;
+(map(select(needs)) | length) as $a
+| [(if $a > 0 then "\($a) need you" | paint("1;33") else "Nothing needs you" | paint("32") end),
+   (n("working") as $w | if $w > 0 then "\($w) working" | paint("36") else empty end),
+   (n("idle") as $i | if $i > 0 then "\($i) idle" | paint("2") else empty end),
+   (n("stale") as $x | if $x > 0 then "\($x) stale" | paint("2;35") else empty end)] | join(" · ")'
+
+PREVIEW='
+def kv($k; $v): if ($v // "") != "" then ($k | trunc(8) | paint("2")) + $v else empty end;
+def sec($t; $v; $c): if ($v // "") != "" then ($t | paint("1")), ($v | paint($c)), "" else empty end;
+.[] | select(.key == $k) | (st[.state] // st.idle) as $s | roles[.role] as $r
+| ((.role | paint($r.c)) + "  " + (.name | paint("1")) + "  " + (($s.g + " " + $s.l) | paint($s.c))
+    + (if age != "" then " for \(age)" | paint("2") else "" end)), "",
+  sec("Waiting for"; if needs then .wait else null end; "1;33"),
+  sec("Last message"; .lastText; "0"),
+  sec("Last tool"; (.lastTool // {}) | "\(.name // "") \(.target // "")"; "0"),
+  kv("Folder"; .cwd), kv("Branch"; .branch), kv("Since"; .since), kv("Where"; .note)'
+
+only() { [[ -e $C/only ]] && echo true || echo false; }
+
+case ${1:-} in
+fetch)
+  mkdir -p "$C"
+  remote >"$C/r2d2.new" 2>/dev/null &
+  fetch_pid=$!
+  local_agents >"$C/local.json"
+  if wait "$fetch_pid"; then mv "$C/r2d2.new" "$C/r2d2.json"; rm -f "$C/stale"; else : >"$C/stale"; fi
+  [[ -f $C/r2d2.json ]] || echo '{"tree":"","sessions":[]}' >"$C/r2d2.json"
+  jq -n --slurpfile r "$C/r2d2.json" --slurpfile l "$C/local.json" "$BUILD" >"$C/rows.tmp"
+  mv "$C/rows.tmp" "$C/rows.json"
+  ;;
+rows) jq -r --argjson only "$(only)" "$LIB $ROWS" "$C/rows.json" ;;
+header)
+  [[ -f $C/rows.json ]] || { echo "loading…"; exit 0; }
+  jq -r "$LIB $HEADER" "$C/rows.json"
+  at=$(date -r "$C/r2d2.json" +%H:%M:%S)
+  if [[ -e $C/stale ]]; then printf '\e[1;31mSTALE\e[0m \e[31mr2d2 unreachable, r2d2 rows from %s\e[0m' "$at"
+  else printf '\e[2mupdated %s\e[0m' "$at"; fi
+  [[ $(only) == true ]] && printf '  \e[1;33mshowing needs-you only\e[0m'
+  echo
+  ;;
+preview)
+  [[ $2 == hdr/* ]] && exit 0
+  jq -r --arg k "$2" "$LIB $PREVIEW" "$C/rows.json"
+  ;;
+next)
+  "$self" rows | awk -F'\t' -v cur="$2" '
+    $1 == cur { c = NR }
+    $2 ~ /^\033\[1;3[13]m/ { n[++m] = NR }
+    END { for (i = 1; i <= m; i++) if (n[i] > c) { print "clear-query+pos(" n[i] ")"; exit }
+          if (m) print "clear-query+pos(" n[1] ")" }'
+  ;;
+toggle) if [[ -e $C/only ]]; then rm "$C/only"; else : >"$C/only"; fi ;;
+enter)
+  IFS=/ read -r kind a b <<<"$2"
+  case $kind in
+  r2d2 | local) "$self" open "$kind" "$(jq -r --arg k "$2" '.[] | select(.key == $k).name' "$C/rows.json")" "$a" ;;
+  pane)
+    if [[ $a == "${ZELLIJ_SESSION_NAME:-}" ]]; then zellij action focus-pane-id "terminal_$b"
+    else zellij action switch-session "$a" --pane-id "terminal_$b"; fi
+    ;;
+  esac
+  ;;
+open)
+  [[ $4 =~ ^[A-Za-z0-9-]+$ ]]
+  tab=${3//[^A-Za-z0-9._-]/_}-$4
+  zellij list-sessions -ns | grep -qx agents ||
+    zellij attach --create-background agents options --default-layout agents
+  if zellij -s agents action query-tab-names | grep -qxF "$tab"; then
+    zellij -s agents action go-to-tab-name "$tab"
+  elif [[ $2 == r2d2 ]]; then
+    zellij -s agents action new-tab --close-on-exit -n "$tab" -- ssh -t r2d2 "export PATH=$REMOTE_PATH; claude attach $4"
+  else
+    zellij -s agents action new-tab --close-on-exit -n "$tab" -- claude attach "$4"
+  fi
+  ;;
+*)
+  [[ -n ${ZELLIJ:-} ]] || { echo "agent-board runs inside zellij; start it with agents-dropdown." >&2; exit 1; }
+  mkdir -p "$C"
+  sock=$C/fzf.sock
+  reload="$self fetch; $self rows"
+  (while sleep 15; do curl -s --unix-socket "$sock" http://fzf -d "reload($reload)" >/dev/null || true; done) &
+  trap 'kill $!' EXIT
+  key() { printf '\e[1m%s\e[0m \e[2m%s\e[0m   ' "$1" "$2"; }
+  footer=$(key Enter open; key Tab next-needs-you; key Alt-e needs-you-only; key Alt-r refresh; key Shift-↑↓ scroll; key Esc clear)
+  fzf --ansi --no-sort --track --id-nth=1 --delimiter='\t' --with-nth=2.. --tabstop=4 \
+    --layout=reverse --header-first --info=inline-right --no-scrollbar --highlight-line --scroll-off=2 \
+    --border=rounded --border-label=$' \U000f16a3 agent board ' --padding=0,1 \
+    --input-border=rounded --prompt=$' ' --ghost='type to filter' --pointer='▌' --marker='' \
+    --footer="$footer" --footer-border=line --listen="$sock" \
+    --color='fg:-1,bg:-1,hl:3:bold,hl+:3:bold,fg+:-1:bold,bg+:8,prompt:4,pointer:5,info:8,header:-1,border:8,label:4:bold,preview-border:8,preview-label:8,input-border:8,footer-border:8,ghost:8,gutter:-1,query:-1:bold' \
+    --preview="$self preview {1}" --preview-label=' details ' \
+    --preview-window='right,52%,wrap,border-rounded,<120(down,50%,wrap,border-rounded)' \
+    --bind "start:reload($reload)" \
+    --bind "load:transform-header($self header)" \
+    --bind "enter:transform:[[ {1} == hdr/* ]] && echo down || echo 'execute-silent($self enter {1})'" \
+    --bind "tab:transform($self next {1})" \
+    --bind "alt-r:reload($reload)" \
+    --bind "alt-e:execute-silent($self toggle)+reload($self rows)" \
+    --bind 'esc:clear-query,shift-up:preview-up,shift-down:preview-down' </dev/null
+  ;;
+esac

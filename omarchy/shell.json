@@ -59,6 +59,9 @@
           "workMinutes": 10
         },
         {
+          "id": "pneuma.orchestrator"
+        },
+        {
           "id": "omarchy.agents",
           "providers": {
             "codex": {
