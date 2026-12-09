@@ -27,7 +27,7 @@
     ],
     "defaultMode": "auto"
   },
-  "model": "claude-fable-5-2",
+  "model": "fable",
   "skillOverrides": {
     "rethink": "user-invocable-only"
   },
