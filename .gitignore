@@ -55,17 +55,21 @@ gsconnect/*.pem
 *.rpm
 *.deb
 .worktrees/
+/.claude/worktrees/
 
 # Python tooling caches (scripts/solar)
 __pycache__/
 .pytest_cache/
 .ruff_cache/
 .hypothesis/
+.complexipy_cache/
 
 # Timestamped backups a tool drops next to a config (an omarchy migration does
 # this). The sync timer stages with `git add -A`, so without this they get
 # committed and replicated to every other machine.
 *.bak.[0-9]*
+*.bak
+*.bak_*
 
 # broot generates this as a symlink to an absolute path under ~/.local/share
 # when `broot --install` runs. It lands inside the stowed fish package, and a
