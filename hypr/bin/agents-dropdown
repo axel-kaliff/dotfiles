@@ -9,10 +9,28 @@ pad=special:agents
 
 dispatch() { hyprctl dispatch "$1" >/dev/null; }
 
+# Size and place the window for the focused monitor: half of it, at least 1150 x 760
+# logical px, 16 px from the right edge and 34 px from the top.
+place() {
+  read -r x y w h < <(hyprctl monitors -j | jq -r '.[] | select(.focused)
+    | (.width / .scale) as $mw | (.height / .scale) as $mh | .reserved[1] as $bar
+    | ([[$mw * 0.5, 1150] | max, $mw - 32] | min | floor) as $w
+    | ([[$mh * 0.6, 760] | max, $mh - $bar - 32] | min | floor) as $h
+    | "\(.x + $mw - $w - 16 | floor) \(.y + 34) \($w) \($h)"')
+  dispatch "hl.dsp.window.resize({ x = $w, y = $h, exact = true, window = $1 })"
+  dispatch "hl.dsp.window.move({ x = $x, y = $y, window = $1 })"
+}
+
 window=$(hyprctl clients -j | jq -c '[.[] | select(.class == "pneuma.agents")][0] // empty')
 
 if [[ -z $window ]]; then
-  setsid -f uwsm-app -- ghostty --gtk-single-instance=false --class=pneuma.agents -e zellij attach -c agents options --default-layout agents >/dev/null 2>&1
+  setsid -f uwsm-app -- ghostty --gtk-single-instance=false --class=pneuma.agents -e zellij attach -c agents options --default-layout agents --show-setup-screen false --show-startup-tips false --show-release-notes false >/dev/null 2>&1
+  for _ in {1..50}; do
+    address=$(hyprctl clients -j | jq -r '[.[] | select(.class == "pneuma.agents")][0].address // empty')
+    [[ -n $address ]] && break
+    sleep 0.1
+  done
+  place "hl.get_window(\"address:${address:?window did not appear}\")"
   exit 0
 fi
 
@@ -22,12 +40,14 @@ target="hl.get_window(\"address:$address\")"
 if [[ $(jq -r .workspace.name <<<"$window") == "$pad" ]]; then
   dispatch "hl.dsp.window.move({ workspace = hl.get_active_workspace(), follow = false, window = $target })"
   dispatch "hl.dsp.window.pin({ action = \"enable\", window = $target })"
+  place "$target"
   dispatch "hl.dsp.focus({ window = $target })"
   dispatch "hl.dsp.window.bring_to_top({ window = $target })"
 elif [[ ${1:?toggle|show} == toggle ]]; then
   dispatch "hl.dsp.window.pin({ action = \"disable\", window = $target })"
   dispatch "hl.dsp.window.move({ workspace = \"$pad\", follow = false, window = $target })"
 else
+  place "$target"
   dispatch "hl.dsp.focus({ window = $target })"
   dispatch "hl.dsp.window.bring_to_top({ window = $target })"
 fi

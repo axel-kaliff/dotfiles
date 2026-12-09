@@ -33,8 +33,6 @@ hl.gesture({ fingers = 4, direction = "down", action = "special", workspace_name
 o.window("^pneuma\\.agents$", {
   float = true,
   pin = true,
-  size = { "monitor_w*0.5", "monitor_h*0.6" },
-  move = { "monitor_w*0.5-16", 34 },
 })
 
 o.bind("SUPER + ALT + A", "Agents",

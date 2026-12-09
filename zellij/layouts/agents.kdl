@@ -4,9 +4,6 @@ layout {
             plugin location="zellij:tab-bar"
         }
         children
-        pane size=2 borderless=true {
-            plugin location="zellij:status-bar"
-        }
     }
     // The board is a command pane: if agent-board exits it stays visible, and
     // Enter in the pane runs it again. The script restarts fzf itself, so that
