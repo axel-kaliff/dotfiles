@@ -1,0 +1,22 @@
+layout {
+    default_tab_template {
+        pane size=1 borderless=true {
+            plugin location="zellij:tab-bar"
+        }
+        children
+        pane size=2 borderless=true {
+            plugin location="zellij:status-bar"
+        }
+    }
+    // `hq watch` needs a spec file argument, so the top-right pane is a plain
+    // shell to start it from.
+    tab name="hq" {
+        pane split_direction="vertical" {
+            pane size="60%" name="orchestrator" focus=true
+            pane size="40%" split_direction="horizontal" {
+                pane size="50%" name="watch"
+                pane size="50%" name="shell"
+            }
+        }
+    }
+}

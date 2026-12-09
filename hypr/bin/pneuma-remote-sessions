@@ -1,0 +1,15 @@
+#!/bin/bash
+# Pick a zellij session on r2d2 and open it in a new Ghostty window.
+
+set -euo pipefail
+
+sessions=$(ssh -o BatchMode=yes -o ConnectTimeout=5 r2d2 \
+  'export PATH="$HOME/.linuxbrew/bin:/home/linuxbrew/.linuxbrew/bin:$PATH"; zellij list-sessions -n' |
+  awk '{print $1}')
+[[ -n $sessions ]] || exit 0
+
+# shellcheck disable=SC2046
+session=$(omarchy-menu-select 'r2d2 sessions' $sessions) || exit 0
+[[ -n $session ]] || exit 0
+
+exec uwsm-app -- ghostty --gtk-single-instance=false -e fish -c "zj remote r2d2 $session"

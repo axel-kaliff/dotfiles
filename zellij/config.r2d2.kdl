@@ -36,6 +36,23 @@ shared {
                 move_to_focused_tab true
             }
         }
+        // Attention (0.46): ToggleSessionCard is the inbox, as `Ctrl o` `i` in
+        // session mode.
+        bind "Alt a" { GoToNextAttention; }
+        bind "Alt u" { WatchPane; }
+        bind "Alt s" { ToggleSessionCard; }
+        bind "Alt c" {
+            Run "/home/akaliff/.config/zellij/scripts/agent-pick" {
+                floating true
+                close_on_exit true
+            }
+        }
+        bind "Alt g" {
+            Run "/home/akaliff/.config/zellij/scripts/gate-pick" {
+                floating true
+                close_on_exit true
+            }
+        }
     }
 
     shared_except "locked" {

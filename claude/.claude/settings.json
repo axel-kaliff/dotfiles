@@ -1,8 +1,7 @@
 {
   "env": {
     "ARCHSCORE_ROOT": "/home/akaliff/sics-cc-plugin",
-    "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet",
-    "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "100"
+    "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet"
   },
   "permissions": {
     "allow": [
@@ -13,9 +12,7 @@
       "Write",
       "WebSearch",
       "WebFetch",
-      "Bash(hq gate request *)",
-      "Bash(git worktree add *)",
-      "Bash(git -C * worktree add *)"
+      "Bash(git push --force-with-lease:*)"
     ],
     "deny": [
       "Bash(rm -rf:*)",
@@ -26,7 +23,6 @@
       "Bash(git restore:*)"
     ],
     "ask": [
-      "Bash(git push *)",
       "Bash(gh pr create:*)"
     ],
     "defaultMode": "auto"
@@ -43,33 +39,6 @@
             "type": "command",
             "command": "/home/akaliff/dotfiles/zellij/scripts/claude-status working",
             "async": true
-          }
-        ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "/home/akaliff/dotfiles/claude/.claude/hooks/hq-alerts-orchestrator.py",
-            "timeout": 10
-          }
-        ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "/home/akaliff/dotfiles/claude/.claude/hooks/time-now.sh",
-            "timeout": 5
-          }
-        ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "/home/akaliff/.local/bin/hq hook turn",
-            "timeout": 5
           }
         ]
       }
@@ -95,70 +64,11 @@
         ]
       },
       {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "/home/akaliff/dotfiles/claude/.claude/hooks/lean-review-gate.py",
-            "onFailure": "block"
-          }
-        ]
-      },
-      {
         "matcher": "Edit|Write|MultiEdit",
         "hooks": [
           {
             "type": "command",
             "command": "/home/akaliff/dotfiles/claude/.claude/hooks/protect-frozen.sh"
-          }
-        ]
-      },
-      {
-        "matcher": "Write|Edit|MultiEdit|SendMessage",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "/home/akaliff/dotfiles/claude/.claude/hooks/no-guessed-clock-time.py",
-            "timeout": 10
-          }
-        ]
-      },
-      {
-        "matcher": "AskUserQuestion",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "/home/akaliff/dotfiles/claude/.claude/hooks/check-due-gate.py",
-            "timeout": 10
-          }
-        ]
-      },
-      {
-        "matcher": "Agent|Task|Workflow|Bash|Monitor|Edit|Write|MultiEdit|NotebookEdit|AskUserQuestion",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "/home/akaliff/.local/bin/hq hook orchestrator",
-            "timeout": 5
-          }
-        ]
-      },
-      {
-        "matcher": "Bash|Monitor|SendMessage",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "/home/akaliff/.local/bin/hq hook pretool",
-            "timeout": 5
-          }
-        ]
-      },
-      {
-        "matcher": "Write",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "/home/akaliff/dotfiles/claude/.claude/hooks/no-brief-overwrite.sh"
           }
         ]
       }
@@ -183,15 +93,6 @@
             "async": true
           }
         ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "/home/akaliff/.local/bin/hq hook stop",
-            "timeout": 5
-          }
-        ]
       }
     ],
     "SessionStart": [
@@ -208,25 +109,6 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/home/akaliff/.local/bin/hq hook session-start",
-            "timeout": 5
-          }
-        ]
-      },
-      {
-        "matcher": "compact",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "/space/personal/akaliff/hyperstar-3d-2026-09-29/r1/autocompact/hook/compact-state.sh",
-            "timeout": 5
-          }
-        ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
             "command": "/bin/sh -c 'rex __internal session-start --agent claude --feature-session-naming=false 2>/dev/null || true'",
             "timeout": 5
           }
@@ -235,68 +117,12 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "EnterWorktree",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "/home/akaliff/dotfiles/claude/.claude/hooks/worktree-venv-sync.sh",
-            "timeout": 660,
-            "statusMessage": "Syncing worktree venv"
-          }
-        ]
-      },
-      {
         "matcher": "Edit|Write|MultiEdit",
         "hooks": [
           {
             "type": "command",
             "command": "/home/akaliff/dotfiles/claude/.claude/hooks/python-check.sh",
             "timeout": 30
-          }
-        ]
-      },
-      {
-        "matcher": "*",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "/home/akaliff/dotfiles/claude/.claude/hooks/doc-cleanup-due.py",
-            "timeout": 5
-          }
-        ]
-      },
-      {
-        "matcher": "*",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "/home/akaliff/dotfiles/claude/.claude/hooks/hq-alerts-orchestrator.py",
-            "timeout": 10
-          }
-        ]
-      },
-      {
-        "matcher": "Write|Edit|MultiEdit|SendMessage",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "/home/akaliff/dotfiles/claude/.claude/hooks/time-now.sh",
-            "timeout": 5
-          }
-        ]
-      },
-      {
-        "matcher": "Edit|Write",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "/home/akaliff/.local/bin/hq hook claim",
-            "timeout": 5
-          },
-          {
-            "type": "command",
-            "command": "/home/akaliff/.local/bin/hq hook memory",
-            "timeout": 15
           }
         ]
       }
@@ -318,6 +144,12 @@
     "codex@openai-codex": true
   },
   "extraKnownMarketplaces": {
+    "zombiesnack-plugins": {
+      "source": {
+        "source": "directory",
+        "path": "/space/personal/akaliff/zombiesnack/.claude/plugins"
+      }
+    },
     "openai-codex": {
       "source": {
         "source": "github",
@@ -326,22 +158,25 @@
     }
   },
   "outputStyle": "ADHD",
-  "feedbackDrafts": "off",
   "effortLevel": "xhigh",
   "modelSettings": {
     "claude-opus-5": {
+      "effortLevel": "xhigh"
+    },
+    "claude-fable-5": {
+      "effortLevel": "xhigh"
+    },
+    "claude-fable-5-1": {
       "effortLevel": "xhigh"
     },
     "claude-opus-5-5": {
       "effortLevel": "xhigh"
     }
   },
-  "autoCompactWindow": 400000,
   "tui": "fullscreen",
   "skipWorkflowUsageWarning": true,
   "theme": "dark",
   "editorMode": "vim",
-  "switchModelsOnFlag": false,
   "remoteControlAtStartup": false,
   "agentPushNotifEnabled": true,
   "skipAutoPermissionPrompt": true,

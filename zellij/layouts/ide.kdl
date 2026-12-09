@@ -13,8 +13,8 @@ layout {
     tab name="ide" {
         pane split_direction="vertical" {
             // Claude gets the wide side — its TUI reflows badly when narrow.
-            // Frame stays on (not borderless): the claude-status hook renders
-            // the agent state icon in the pane title.
+            // Frame stays on (not borderless): zellij renders the agent state
+            // Claude reports (OSC 7501) on the pane frame.
             pane size="58%" name="claude" focus=true {
                 command "claude"
             }

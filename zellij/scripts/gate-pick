@@ -1,0 +1,26 @@
+#!/bin/sh
+# Approve one open `hq gate` from a picker. Runs inside a zellij pane.
+# `hq gate list` prints each open gate as a JSON line followed by either
+# "! hq gate run <id> --digest <digest>" (runnable) or a "superseded by" line.
+# The digest is hq's hash of the request shown for approval; hq refuses to run
+# if the request changed. Nothing runs unless the confirm is answered yes.
+rows=$(hq gate list | while IFS= read -r line; do
+    case $line in
+        '{'*) info=$(printf '%s' "$line" | jq -r '"\(.data.action) \(.data.branch) -> \(.data.remote)/\(.data.remote_branch)"') ;;
+        '! hq gate run '*)
+            set -- $line
+            printf '%s %s\t%s %s  %s\n' "$5" "$7" "$5" "$7" "$info" ;;
+    esac
+done) || exit 1
+[ -n "$rows" ] || { echo "No open gates."; sleep 2; exit 0; }
+pick=$(printf '%s\n' "$rows" | zellij prompt choose --labels --title "Open gates") || exit 0
+set -- $pick
+id=$1 digest=$2
+line=$(printf '%s\n' "$rows" | awk -F'\t' -v p="$pick" '$1 == p { print $2 }')
+echo "$line"
+zellij prompt confirm "Run: hq gate run $id --digest $digest  (${line#"$id $digest  "})" \
+    --default no --yes Run --no Cancel || exit 0
+hq gate run "$id" --digest "$digest"
+echo "exit $?"
+printf 'Enter to close '
+read -r _

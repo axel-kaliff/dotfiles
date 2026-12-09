@@ -20,6 +20,10 @@ function zj -d 'Zellij session helper'
                 zellij attach -c $session options --default-layout $layout
             case ide
                 _zj_ide $argv[2..]
+            case hq
+                mkdir -p "$HOME/.cache/zellij-layouts"
+                echo hq >"$HOME/.cache/zellij-layouts/hq"
+                zellij attach -c hq options --default-layout hq
             case reset
                 # Kill and re-launch a session with its original layout
                 set -l session $argv[2]

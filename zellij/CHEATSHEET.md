@@ -43,6 +43,11 @@ is free inside a TUI, Ctrl is not.
 | `Alt h` / `Alt l` | Focus pane left/right, crossing tab edges |
 | `Alt j` / `Alt k` | Focus pane down/up |
 | `Alt w` | Session manager |
+| `Alt a` | Jump to the next pane needing attention, across sessions |
+| `Alt u` | Watch pane: notify when its command finishes or goes quiet |
+| `Alt s` | Attention inbox (session card) |
+| `Alt c` | agent-pick in a floating pane |
+| `Alt g` | gate-pick in a floating pane |
 | `Alt Shift z` | Re-enable autolock |
 | `Alt z` | Lock now and tell autolock to stand down |
 

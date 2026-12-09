@@ -324,6 +324,8 @@ Panel {
     settings: root.settings
   }
 
+  Needs { id: needs }
+
   // jq keeps the 100KB config off the UI thread: only the one field crosses.
   // A logged-out CLI prints nothing, which blanks the badge rather than
   // leaving yesterday's account on screen.
@@ -356,6 +358,8 @@ Panel {
     function toggle(): void { root.toggle() }
     function refresh(): string { root.refreshNow(); return "ok" }
     function next(): string { root.selectProvider(root.providerIndex + 1); return "ok" }
+    function goRemote(id: string, name: string): void { root.close(); needs.goRemote(id, name) }
+    function goLocal(session: string, paneId: string): void { root.close(); needs.goLocal(session, paneId) }
   }
 
   BarIconButton {
@@ -363,7 +367,8 @@ Panel {
     anchors.fill: parent
     bar: root.bar
     text: "󱚣"
-    active: root.alarming
+    labelText: needs.rows.length > 0 ? String(needs.rows.length) : ""
+    active: root.alarming || needs.rows.length > 0
     onPressed: function(buttonCode) {
       if (buttonCode === Qt.RightButton) root.refreshNow()
       else if (buttonCode === Qt.MiddleButton) root.selectProvider(root.providerIndex + 1)
@@ -416,6 +421,81 @@ Panel {
           id: column
           width: panelFlick.width
           spacing: Style.space(12)
+
+          // ---------- Needs you ----------
+          Column {
+            visible: needs.rows.length > 0
+            width: parent.width
+            spacing: Style.space(4)
+
+            PanelSectionHeader {
+              width: parent.width
+              text: needs.stale ? "NEEDS YOU · STALE" : "NEEDS YOU"
+              foreground: root.foreground
+              fontFamily: root.fontFamily
+            }
+
+            Repeater {
+              model: needs.rows.slice(0, 6)
+
+              Rectangle {
+                required property var modelData
+                width: parent.width
+                implicitHeight: rowText.implicitHeight + Style.space(10)
+                radius: Style.cornerRadius
+                color: rowHover.hovered ? root.alpha(root.foreground, 0.08) : "transparent"
+
+                Column {
+                  id: rowText
+                  anchors.left: parent.left
+                  anchors.right: parent.right
+                  anchors.verticalCenter: parent.verticalCenter
+                  anchors.leftMargin: Style.space(8)
+                  anchors.rightMargin: Style.space(8)
+
+                  Text {
+                    width: parent.width
+                    text: modelData.name + "  ·  " + modelData.where
+                    color: modelData.state.toLowerCase() === "failed" ? root.urgent : root.foreground
+                    font.family: root.fontFamily
+                    font.pixelSize: Style.font.body
+                    elide: Text.ElideRight
+                  }
+
+                  Text {
+                    width: parent.width
+                    text: modelData.wait
+                    color: root.dim
+                    font.family: root.fontFamily
+                    font.pixelSize: Style.font.caption
+                    elide: Text.ElideRight
+                  }
+                }
+
+                HoverHandler { id: rowHover }
+                TapHandler {
+                  onTapped: {
+                    root.close()
+                    if (modelData.where === "r2d2") needs.goRemote(modelData.id, modelData.name)
+                    else needs.goLocal(modelData.session, modelData.id)
+                  }
+                }
+              }
+            }
+
+            Text {
+              visible: needs.rows.length > 6
+              text: "+" + (needs.rows.length - 6) + " more"
+              color: root.dim
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.caption
+            }
+          }
+
+          PanelSeparator {
+            visible: needs.rows.length > 0
+            foreground: root.foreground
+          }
 
           // ---------- Hero: provider mark · name · plan ----------
           PanelHero {

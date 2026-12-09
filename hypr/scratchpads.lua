@@ -22,3 +22,20 @@ o.bind("SUPER + SHIFT + M", "Music", hl.dsp.workspace.toggle_special("music"))
 -- Four fingers down pulls the music pad over the desktop; the existing
 -- four-finger horizontal swipe keeps switching workspaces.
 hl.gesture({ fingers = 4, direction = "down", action = "special", workspace_name = "music" })
+
+-- Agents. A drop-down under the top bar, right-aligned under the bar button
+-- (pneuma.orchestrator): a floating zellij session on r2d2 in its own Ghostty
+-- instance. --class gives the Wayland app id the rule matches (a single-instance
+-- ghostty would ignore it). SUPER + A is Select all, so the key carries ALT.
+hl.workspace_rule({
+  workspace = "special:agents",
+  on_created_empty = "uwsm-app -- ghostty --gtk-single-instance=false --class=pneuma.agents -e fish -c 'zj remote r2d2 agents'",
+})
+o.window("^pneuma\\.agents$", {
+  workspace = "special:agents silent",
+  float = true,
+  size = { "monitor_w*0.5", "monitor_h*0.6" },
+  move = { "monitor_w*0.5-16", 34 },
+})
+
+o.bind("SUPER + ALT + A", "Agents", hl.dsp.workspace.toggle_special("agents"))

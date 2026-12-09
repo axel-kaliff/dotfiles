@@ -1,0 +1,11 @@
+#!/bin/sh
+# Pick a background Claude session that waits for the user and open
+# `claude attach` for it in a floating pane. Runs inside a zellij pane.
+# Only sessions with an id can be attached; interactive ones have none.
+rows=$(claude agents --json --all | jq -r '
+    .[] | select(.id != null and (.state == "blocked" or .waitingFor))
+    | "\(.id)\t\(.name // "-") [\(.id)] \(.waitingFor // .state)"') || exit 1
+[ -n "$rows" ] || { echo "No sessions need you."; sleep 2; exit 0; }
+id=$(printf '%s\n' "$rows" | zellij prompt choose --labels --title "Needs you") || exit 0
+name=$(printf '%s\n' "$rows" | awk -F'\t' -v id="$id" '$1 == id { print $2 }')
+exec zellij run -f -c -n "$name" -- claude attach "$id"

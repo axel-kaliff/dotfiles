@@ -158,6 +158,10 @@ Quick reference for the full terminal workflow. Render in terminal with `md CHEA
 | `Ctrl+H/J/K/L` | Move between panes (crosses into nvim) |
 | `Alt+H/J/K/L` | Move focus / tab — **also works while locked** |
 | `Alt+W` | Session manager — **also works while locked** |
+| `Alt+A` | Next pane needing attention — **also works while locked** |
+| `Alt+U` | Watch pane — **also works while locked** |
+| `Alt+S` | Attention inbox — **also works while locked** |
+| `Alt+C` / `Alt+G` | agent-pick / gate-pick floating pane — **also work while locked** |
 | `Alt+F` | Toggle floating panes |
 | `Alt+N` | New pane |
 | `Alt+E` | Activate venv + open nvim |
@@ -211,7 +215,7 @@ out of a locked pane rather than unlocking.
 #### Claude IDE session (`zj ide`)
 
 Claude Code 58% left · Neogit top-right (live, 2s poll) · shell bottom-right.
-Pane icons via Claude hooks: 🤖 working · 💬 waiting for input · ✅ done.
+Claude reports its state to zellij natively (OSC 7501); it shows on the pane frame.
 The claude and neogit panes autolock zellij so their `Ctrl` keys reach the TUI —
 navigate with `Alt+H/J/K/L` and open the session manager with `Alt+W`, both of
 which stay live while locked. Rerunning `zj ide <name>` just re-attaches; use it
