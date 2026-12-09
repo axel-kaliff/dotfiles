@@ -339,8 +339,8 @@ env {
     COLORTERM "truecolor"
 }
 
-// Palette lives in themes/nordfox.kdl (auto-loaded from the config dir).
-theme "nordfox"
+// Palette lives in themes/realm-bonfire.kdl (auto-loaded from the config dir).
+theme "realm-bonfire"
 pane_frames true
 // 0.45 default became "titles" (a single title line per pane); keep the
 // classic full rounded border — flip to "titles" to try the new look
