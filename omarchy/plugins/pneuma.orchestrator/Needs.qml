@@ -1,11 +1,10 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import Quickshell.Hyprland
 
 // Sessions that need the user: hq sessions on r2d2 plus local zellij panes.
 // needs.sh does the reducing; this file polls it, toasts new arrivals, and
-// carries a click to the session, in the agents scratchpad or the local window.
+// carries a click to the session: in the agents drop-down, or in the window that holds the local pane.
 Item {
   id: root
   visible: false
@@ -113,16 +112,7 @@ Item {
   }
 
   function show() {
-    if (showWhat === "scratchpad") {
-      dropdown.running = true
-      return
-    }
-    var list = Hyprland.toplevels.values
-    for (var i = 0; i < list.length; i++) {
-      var ipc = list[i].lastIpcObject
-      if (ipc && ipc.class === "com.mitchellh.ghostty")
-        return Hyprland.dispatch('hl.dsp.focus({ window = hl.get_window("address:0x' + list[i].address + '") })')
-    }
+    if (showWhat === "scratchpad") dropdown.running = true
   }
 
   function goRemote(id, name) {
@@ -132,7 +122,7 @@ Item {
   }
 
   function goLocal(session, paneId) {
-    showWhat = "window"
+    showWhat = ""
     action.command = [root.script, "focus-local", session, paneId]
     action.running = true
   }

@@ -3,7 +3,7 @@
 # click actions. The hq token is read on r2d2 and never crosses the wire.
 #   needs.sh r2d2 | local                  rows as JSON lines, then "ok"
 #   needs.sh open-r2d2 <name> <short-id>   focus or create the tab in the local zellij session agents
-#   needs.sh focus-local <session> <pane>  focus a pane in a local zellij session
+#   needs.sh focus-local <session> <pane>  show a pane of a local zellij session
 set -euo pipefail
 
 r2d2() { ssh -o BatchMode=yes -o ConnectTimeout=5 r2d2 bash -s; }
@@ -37,6 +37,6 @@ open-r2d2)
   "$HOME/.config/zellij/scripts/agent-board" open "r2d2/$3" "$2"
   ;;
 focus-local)
-  zellij -s "$2" action focus-pane-id "$3"
+  "$HOME/.config/zellij/scripts/agent-board" open "pneuma/$2/${3#terminal_}"
   ;;
 esac

@@ -8,6 +8,7 @@
 #   agent-board preview <key> [title]  detail (or panel title) for one row from the cache
 #   agent-board open <key> <name>    focus or create the tab in session `agents` (a client must be attached)
 # The hq token is read on r2d2 and never crosses the wire.
+# shellcheck disable=SC2016  # jq programs are single-quoted on purpose
 set -euo pipefail
 
 export C=${XDG_RUNTIME_DIR:?}/agent-board
@@ -20,15 +21,19 @@ def paint($c): "\u001b[\($c)m" + . + "\u001b[0m";
 def sp($k): [range(0; $k) | " "] | join("");
 def cut($n): if length > $n then .[0:$n-1] + "…" else . end;
 def trunc($n): cut($n) | . + sp($n - length);
+# Wrap text at word boundaries to $n columns, keeping its line breaks.
+def wrapw($n): split("\n")[] | reduce split(" ")[] as $w ({l: [], c: ""};
+    if .c != "" and (.c | length) + 1 + ($w | length) > $n then .l += [.c] | .c = $w
+    else .c = (if .c == "" then $w else .c + " " + $w end) end) | (.l + [.c])[];
 def secs: if (.since // "") == "" then null else now - (.since | sub("\\.[0-9]+"; "") | fromdateiso8601) end;
 # Stray sessions waiting over a week are dimmed.
 def old: .tree == false and .host == "r2d2" and ((secs // 0) > 604800);
 def d($c): if old then "2;" + $c else $c end;
 def mk($s): {needs: "●", failed: "✖", working: "◐", idle: "○", stale: "–"}[$s];
 def word: {needs: " NEEDS ", failed: " FAILED ", working: "working", idle: "idle", stale: "stale"}[.state];
-def wordc: d({needs: "1;7;93", failed: "1;7;31", working: "32", idle: "2", stale: "2"}[.state]);
-def markc: d({needs: "1;93", failed: "1;31", working: "32", idle: "2", stale: "2"}[.state]);
-def namec: d({needs: "1;93", failed: "1;31", working: "0", idle: "0", stale: "2"}[.state]);
+def wordc: d({needs: "1;7;93", failed: "1;7;91", working: "32", idle: "2", stale: "2"}[.state]);
+def markc: d({needs: "1;93", failed: "1;91", working: "32", idle: "2", stale: "2"}[.state]);
+def namec: d({needs: "1;93", failed: "1;91", working: "0", idle: "0", stale: "2"}[.state]);
 def role: {super: {w: "SUPER", g: "\uf005", c: "1;34", wc: "1;34"}, sub: {w: "SUB", g: "\uf0e8", c: "34", wc: "1;34"},
   worker: {w: "WORK", g: "\uf013", c: "39", wc: "2"}, local: {w: "LOCAL", g: "\uf120", c: "36", wc: "2"}}[.role];
 def needs: .state | IN("needs", "failed");
@@ -39,7 +44,7 @@ def cpaint: . as $x | .t | paint($x.c);
 def counts($full): map(select(.key | startswith("gone/") | not)) as $r | [("needs", "failed", "working", "idle", "stale") as $s
   | ($r | map(select(.state == $s)) | length) as $n | select($n > 0)
   | {t: "\(mk($s)) \($n)" + (if $full then " \({needs: "need you", failed: "failed", working: "working", idle: "idle", stale: "stale"}[$s])" else "" end),
-     c: {needs: "1;93", failed: "31", working: "32", idle: "2", stale: "2"}[$s]}];
+     c: {needs: "1;93", failed: "91", working: "32", idle: "2", stale: "2"}[$s]}];
 ';
 
 remote() {
@@ -110,9 +115,9 @@ ROWS='
   def cont: if .parent == null then "" else ($by[.parent] | cont) + (if islast then "   " else "│  " end) end;
   (map(. + {guide: (if .parent == null or $needs then "" else ($by[.parent] | cont) + (if islast then "└─ " else "├─ " end) end)})
    | map(select(($needs | not) or needs))) as $rows
-| ([$rows[] | (.guide | length) + 3 + (.name | length)] + [24] | max | if . > 34 then 34 else . end) as $W
+| ([$rows[] | (.guide | length) + 3 + (.name | length)] + [30] | max | if . > 34 then 34 else . end) as $W
 | def line: role as $r | namec as $nc | markc as $mc | wordc as $wc | d($r.wc) as $rc | word as $w | ago as $ag | needs as $nd | ($W - (.guide | length) - 3) as $nw
-    | "\(.key)\t\(.name)\t\(.state)\t" + (mk(.state) | paint($mc)) + " " + (.guide | paint("2")) + ($r.g | paint($r.c)) + "  "
+    | "\(.key)\t\(.name)\t\(.state)\t" + (mk(.state) | paint($mc)) + "  " + (.guide | paint("2")) + ($r.g | paint($r.c)) + "  "
       + (.name | trunc($nw) | paint($nc)) + " " + ($r.w | trunc(5) | paint($rc))
       + " " + (.id // "—" | trunc(8) | paint("2")) + " " + ($w | paint($wc)) + sp(8 - ($w | length))
       + " " + ($ag | trunc(4) | paint("2"))
@@ -129,7 +134,7 @@ HEADER='
 
 PREVIEW='
 def kv($k; $v): if ($v // "") != "" then ($k | trunc(11) | paint("2")) + $v else empty end;
-def sec($t; $v; $c): if ($v // "") != "" then "", ($t | paint("1")), ($v | paint($c)) else empty end;
+def sec($t; $v; $c): if ($v // "") != "" then "", ($t | paint("1")), ($v | wrapw($pw) | paint($c)) else empty end;
 def head: if $k | startswith("hdr/") then
     (map(select(group == ($k | ltrimstr("hdr/")))) as $rs | ($rs | counts(true) | map(cpaint) | join(" · ")), "",
      (($rs | map(select(needs)) | map(.name)) | if length > 0 then ("Need you" | paint("1;93")), (.[] | "  " + .), "" else empty end))
@@ -176,27 +181,29 @@ header)
   [[ -f $C/sessions.json ]] || { echo "loading…"; exit 0; }
   if [[ -f $C/r2d2.json ]]; then at=$(date -d "@$(stat -c %Y "$C/r2d2.json")" +%H:%M:%S); else at=never; fi
   if [[ $(<"$C/status") == ok ]]; then right=$at rc=2 stale=
-  else right="STALE since ${at:0:5}" rc="1;31" stale=1; fi
+  else right="STALE since ${at:0:5}" rc="1;91" stale=1; fi
   # The header sits above the list, which is narrower than the screen when the preview is beside it.
   jq -r --argjson w "$(( ${FZF_PREVIEW_LEFT:-0} > 20 ? FZF_PREVIEW_LEFT - 8 : ${FZF_COLUMNS:-100} - 4 ))" --arg right "$right" --arg rc "$rc" "$LIB $HEADER" "$C/sessions.json"
   if [[ -f $C/r2d2.json ]] && jq -e '.tree | startswith("super-O: none alive")' "$C/r2d2.json" >/dev/null; then
-    printf '\e[31mNo super-O is running on r2d2.\e[0m\n'; fi
-  if [[ -n $stale && $at == never ]]; then printf '\e[31mr2d2 unreachable. Showing pneuma only.\e[0m\n'
-  elif [[ -n $stale ]]; then printf '\e[31mr2d2 unreachable: %s\e[0m\n' "$(<"$C/status")"; fi
+    printf '\e[91mNo super-O is running on r2d2.\e[0m\n'; fi
+  if [[ -n $stale && $at == never ]]; then printf '\e[91mr2d2 unreachable. Showing pneuma only.\e[0m\n'
+  elif [[ -n $stale ]]; then printf '\e[91mr2d2 unreachable: %s\e[0m\n' "$(<"$C/status")"; fi
   [[ -e $C/needs ]] && printf '\e[93mShowing sessions that need you only. n shows all.\e[0m\n'
   ;;
 preview)
   [[ $2 == help ]] && { echo "$HELP"; exit 0; }
-  jq -r --arg k "$2" --argjson title "$([[ ${3:-} == title ]] && echo true || echo false)" "$LIB $PREVIEW" "$C/sessions.json"
+  jq -r --arg k "$2" --argjson pw "$(( ${FZF_PREVIEW_COLUMNS:-60} - 1 ))" --argjson title "$([[ ${3:-} == title ]] && echo true || echo false)" "$LIB $PREVIEW" "$C/sessions.json"
   ;;
 open)
   host=${2%%/*} rest=${2#*/}
   [[ $rest =~ ^[A-Za-z0-9-]+(/[0-9]+)?$ ]]
   if [[ $host == pneuma && $rest == */* ]]; then
-    # Focus the pane where it lives (this also switches to its tab), raise the Ghostty
-    # window attached to that session, then hide the drop-down.
-    zellij -s "${rest%/*}" action focus-pane-id "terminal_${rest#*/}"
-    pid=$(pgrep -x zellij -a | awk -v s="${rest%/*}" '$2 == "attach" && $NF == s { print $1; exit }')
+    # Show the pane where it lives (its tab, then the pane), raise the Ghostty window
+    # attached to that session, then hide the drop-down.
+    tab_id=$(timeout 5 zellij -s "${rest%/*}" action list-panes --all --json | jq -r --argjson p "${rest#*/}" '.[] | select(.id == $p and (.is_plugin | not)) | .tab_id')
+    timeout 5 zellij -s "${rest%/*}" action go-to-tab-by-id "$tab_id"
+    timeout 5 zellij -s "${rest%/*}" action focus-pane-id "terminal_${rest#*/}"
+    pid=$(pgrep -x zellij -a | awk -v s="${rest%/*}" '{ for (i = 2; i <= NF; i++) if ($i == "attach") a = 1; for (i = 2; i <= NF; i++) if (a && $i == s) { print $1; exit } a = 0 }')
     while [[ -n $pid && $pid -gt 1 ]]; do
       addr=$(hyprctl clients -j | jq -r --argjson p "$pid" '[.[] | select(.pid == $p)][0].address // empty')
       [[ -n $addr ]] && break
@@ -207,7 +214,8 @@ open)
     "$HOME/.config/hypr/bin/agents-dropdown" toggle
     exit
   fi
-  tab=${3//[^A-Za-z0-9._-]/_}-$rest
+  name=${3:0:24}
+  tab=${name//[^A-Za-z0-9._-]/_}-$rest
   # A tab can only be created while a client is attached; agents-dropdown starts one.
   for _ in {1..50}; do
     [[ $(zellij -s agents action list-clients 2>/dev/null | wc -l) -gt 1 ]] && break
@@ -235,7 +243,7 @@ open)
   nav='j,k,n,r,q,?,/,tab'
   leave="clear-query+disable-search+change-prompt(  )+hide-input+rebind($nav)"
   next="f=; [[ -e \$C/needs ]] && f=--needs; $self rows \$f | awk -F'\\t' -v p=\$FZF_POS '\$3 == \"needs\" || \$3 == \"failed\" { n[++m] = NR } END { for (i = 1; i <= m; i++) if (n[i] > p) { print \"pos(\" n[i] \")\"; exit } if (m) print \"pos(\" n[1] \")\" }'"
-  enter="if [[ \$FZF_PROMPT == '/ ' && -z \$FZF_QUERY ]]; then echo \"$leave\"; else IFS=\$'\\t' read -r k n _ <<<\"\$FZF_CURRENT_ITEM\"; case \$k in hdr/*) echo down;; gone/*) ;; *) echo \"change-header(opening \$n…)+execute-silent($self open \$k \$n)+transform-header($self header)\";; esac; fi"
+  enter="if [[ \$FZF_PROMPT == '/ ' && -z \$FZF_QUERY ]]; then echo \"$leave\"; else IFS=\$'\\t' read -r k n _ <<<\"\$FZF_CURRENT_ITEM\"; case \$k in hdr/*) echo down;; gone/*) ;; *) echo \"change-header(opening \$n…)+execute-silent($self open {1} {2})+transform-header($self header)\";; esac; fi"
   esc="f=; [[ -e \$C/needs ]] && f=--needs; if [[ \$FZF_PROMPT == '/ ' ]]; then echo \"$leave+reload($self rows \$f)\"; else echo \"execute-silent($hide)\"; fi"
   toggle="if [[ -e \$C/needs ]]; then rm \$C/needs; else : >\$C/needs; fi; $rows"
   key() { printf '\e[1m%s\e[0m \e[2m%s\e[0m  ' "$1" "$2"; }
@@ -243,7 +251,7 @@ open)
   while :; do
     fzf --ansi --disabled --no-sort --track --id-nth=1 --delimiter='\t' --with-nth=4.. --tabstop=4 \
       --height=100% --layout=reverse --header-first --info=hidden --no-scrollbar --highlight-line --scroll-off=2 \
-      --border=rounded --border-label=' agents ' --padding=0,1 --no-input --ellipsis='…' \
+      --border=rounded --border-label=' agents ' --padding=0,1 --no-input --exact --no-hscroll --ellipsis='…' \
       --prompt='  ' --pointer='▌' --marker='' \
       --footer="$footer" --listen="$sock" \
       --color='fg:-1,bg:-1,hl:3:bold,hl+:3:bold,fg+:-1,bg+:8,prompt:4,pointer:3,info:8,header:-1,border:8,label:4:bold,preview-border:8,preview-label:4:bold,input-border:8,gutter:-1,query:-1:bold' \
