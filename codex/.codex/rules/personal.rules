@@ -1,1 +1,2 @@
 prefix_rule(pattern=["gh", "pr", "create"], decision="prompt", justification="PR creation requires explicit user approval.")
+prefix_rule(pattern=["git", "push"], decision="forbidden", justification="Codex never pushes; pushes go through a Claude session that asks the user.")

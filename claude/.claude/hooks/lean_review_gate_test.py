@@ -212,3 +212,67 @@ def test_linked_worktree(repo: Path, tmp_path: Path) -> None:
 
 def test_compound_command(repo: Path) -> None:
     assert_deny(run_hook(repo, 'git status && gh pr create --draft'))
+
+
+BRANCH = 'feat/review'
+
+
+@pytest.fixture
+def aidev(repo: Path) -> Path:
+    path = repo.parent / 'aidev_review.md'
+    path.write_text('ai-dev review: 0 findings\n', encoding='utf-8')
+    return path
+
+
+def gate(*args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(HOOK), *args],
+        stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20, check=False,
+    )
+
+
+def check(repo: Path, aidev: Path, branch: str = BRANCH) -> subprocess.CompletedProcess[str]:
+    return gate('--check', '--repo', str(repo), '--branch', branch, '--aidev', str(aidev))
+
+
+def assert_fail(result: subprocess.CompletedProcess[str], part: str) -> None:
+    assert result.returncode == 1, (result.stdout, result.stderr)
+    assert part in result.stderr
+
+
+def test_no_record(repo: Path, aidev: Path) -> None:
+    assert_fail(check(repo, aidev), "lean-review has not run on this branch's current diff")
+
+
+def test_record_on_older_head(repo: Path, aidev: Path) -> None:
+    record(repo)
+    change(repo, 'changed after review\n')
+    assert_fail(check(repo, aidev), "lean-review has not run on this branch's current diff")
+
+
+@pytest.mark.parametrize('text', [None, ''])
+def test_record_on_head_without_aidev(repo: Path, aidev: Path, text: str | None) -> None:
+    record(repo)
+    if text is None:
+        aidev.unlink()
+    else:
+        aidev.write_text(text, encoding='utf-8')
+    assert_fail(check(repo, aidev), f'ai-dev review file is missing or empty: {aidev}')
+
+
+def test_other_branch(repo: Path, aidev: Path) -> None:
+    record(repo)
+    assert_fail(check(repo, aidev, 'feat/other'), f'is on {BRANCH}, not --branch feat/other')
+
+
+def test_both(repo: Path, aidev: Path) -> None:
+    record(repo)
+    result = check(repo, aidev)
+    assert (result.returncode, result.stdout, result.stderr) == (0, '', '')
+
+
+@pytest.mark.parametrize('head', [['--chek'], ['--check', '-h'], []])
+def test_malformed_call_does_not_pass(repo: Path, aidev: Path, head: list[str]) -> None:
+    record(repo)
+    result = gate(*head, '--repo', str(repo), '--branch', BRANCH, '--aidev', str(aidev))
+    assert (result.returncode, result.stdout) == (2, ''), result.stderr

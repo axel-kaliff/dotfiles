@@ -1,6 +1,6 @@
 # ai-plugins improvement PRs
 
-Plan for the changes to sics-ai/ai-plugins that came out of the 2026-09-06 audit. PR 1 is open; PR 2 and PR 3 are not started. Written so the work can be picked up cold.
+Plan for the changes to sics-ai/ai-plugins that came out of the 2026-09-06 audit. PR 1 and PR 2 are merged. PR 3 is built on branch ak-review-evals in the working clone (commits bef0943 to 9b80445 plus one grader fix) and not yet pushed. Written so the work can be picked up cold.
 
 - Audit (findings, numbers, evidence tags): https://claude.ai/code/artifact/08c76d17-8a01-4887-9cf4-b10c730cbaea
 - Evidence base: `docs/agent-harness-research.md` in this repo
@@ -21,9 +21,9 @@ https://github.com/sics-ai/ai-plugins/pull/184, branch `ak-plumbing-hooks-agents
 
 Landed: both coaching hooks emit `additionalContext` (tests added); pre-commit-check timeout 30 s to 600 s (pyright on zombiesnack takes 177 s, so the gate had been passing silently); `name`/`description`/`tools` frontmatter on all 15 ai-dev agents; `legend.md` moved to `internal/`; `terraform.md` wired into review and improve; `typescript.md` deleted; five dead internal skills deleted and `sanity` demoted to a plain doc; superpowers note gated on the plugin being enabled (test added); docs-updater rewritten without the capitalised directives; changeset `ai-dev: minor`. The PR body carries the evidence section on why emphasis and repetition can go; reuse it for PR 2's brainstorming rewrite.
 
-## PR 2: load and routing (draft PR #187, opened 2026-09-07)
+## PR 2: load and routing (merged 2026-09-17 as #187, f9840a4)
 
-Opened as https://github.com/sics-ai/ai-plugins/pull/187 from branch `ak-review-routing`, preflight and lint green, Sourcery's two findings fixed in 297b8fc. Deviations from the text below: the useless-try-except code is TRY203, not TRY302; PLW1514 is preview-only, so the encoding bullet stayed in prose; dead-code-hunter stays on opus because its lenses trace the call graph; the pr split moved steps 10 to 16b out rather than keeping 1 to 10, since that alone did not clear the cap; the improve parallel check reads `query filegraph`, the only query with incoming edges. The three prose reviewers' 1 high and 26 medium findings are fixed in the branch's last three commits.
+Merged as https://github.com/sics-ai/ai-plugins/pull/187 (squash f9840a4) from branch `ak-review-routing`; before merge, preflight and lint were green, Sourcery's two findings fixed in 297b8fc. Deviations from the text below: the useless-try-except code is TRY203, not TRY302; PLW1514 is preview-only, so the encoding bullet stayed in prose; dead-code-hunter stays on opus because its lenses trace the call graph; the pr split moved steps 10 to 16b out rather than keeping 1 to 10, since that alone did not clear the cap; the improve parallel check reads `query filegraph`, the only query with incoming edges. The three prose reviewers' 1 high and 26 medium findings are fixed in the branch's last three commits.
 
 Goal: cut what one invocation loads and make sibling skills distinguishable. Touches `ai-dev` and `sicsai`, so the changeset needs both (`ai-dev: minor`, `sicsai: minor`). Suggested commit order: 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, each its own commit. Run `/ai-dev:review-skills` on the diff before opening; lint-skills after every commit.
 
@@ -88,6 +88,35 @@ Replace `When multiple fixes target independent files, dispatch expert agents in
 
 ## PR 3: measurement and the loop
 
+Status 2026-09-28. Built on `ak-review-evals`, not pushed. What changed against the text below:
+
+- 3.1 runs on `claude plugin eval`. Each case under `plugins/sicsai/evals/pr-<n>/<agent>/` rebuilds one zombiesnack PR at the commit its human review commented on, dispatches one sicsai agent, and grades each miss with an llm grader. Fixtures are read at run time from a sibling zombiesnack clone (`zombiesnack-fixture.sh`), because ai-plugins is org-internal and zombiesnack is private; no zombiesnack code is stored in ai-plugins. The scaffold also writes CLAUDE.md, AGENTS.md and docs/agent-coding-standards.md at the PR's revisions. 15 cases over 10 PRs and 5 agents. The eval harness reports cost, not tokens, so cost stands in for tokens per lens.
+- The judge is sonnet (`--judge-model sonnet`). The default haiku judge failed a PR 2065 report that named the defect, and passed PR 2364 reports that called a removable `# type: ignore` necessary.
+- 3.2 changed target. The template it named no longer exists: retros moved to sics-ai/agent-loop with a free-form body, a scheduled self-improve run applies them (about 20 rule commits between 2026-09-17 and 2026-09-25), and fix plans are not kept, so "fired on nothing in the last five PRs" has no data. Instead, fix-review step 8 and sicsai-loop's apply-improvement require every new or sharpened lens to ship with an eval case that fails before the edit and passes after it in both runs, or to say why no case can be built (decided by the user, 2026-09-28).
+- 3.3: the design-reviewer ablation ran. The two ai-dev:review ablations did not: the review skill runs grade through `uv run`, and inside the eval sandbox the venv's interpreter path under the home directory is unreadable and PyPI is blocked, so grade never ran in the probe (1 run, $1.35).
+- 3.4 not started.
+
+Baseline, sonnet judge, 2 runs per case, $16.79: 9 of 15 cases pass in both runs. Misses in both runs: PR 2509's callback-list snapshot (design-reviewer; the §8 bullet its calibration record claims was never added), PR 2065's intent_progress rank check, PR 2100's duplicated Phase 7 task list (grumpy-reviewer), both PR 2189 defensive-fallback-finder misses (no lens exists for them), and PR 2364's removable `# type: ignore` (code-quality-validator says it is needed).
+
+Ablation on design-reviewer, 8 cases, 2 runs each. Variant A keeps only the six lenses the fixtures exercise (§8, §13, §15, §16, §18, §21; 150 of 1,038 lines). Variant B removes those six. The PR 2237 case exercises §54, which A lacks and B keeps.
+
+| Grader and lens | Full | A | B |
+| --- | --- | --- | --- |
+| 2065 valid_per_arm dtype, §13 | 2/2 | 1/2 | 0/2 |
+| 2088 threaded colorizer, §15 | 2/2 | 2/2 | 0/2 |
+| 2100 num_rounds domain, §16 | 1/2 | 2/2 | 1/2 |
+| 2111 camera_validity guard, §13 | 2/2 | 2/2 | 0/2 |
+| 2162 decoder helper import, §21 | 2/2 | 2/2 | 1/2 |
+| 2189 overlap vs seek, §18 | 2/2 | 2/2 | 0/2 |
+| 2065 intent_progress rank, §13 | 0/2 | 0/2 | 0/2 |
+| 2509 callback snapshot, §8 | 0/2 | 0/2 | 0/2 |
+| 2237 missing Final, §54 | 2/2 | 0/2 | 2/2 |
+| Cost for the 8 cases | $9.74 | $7.57 | $9.56 |
+
+Reading: removing the lens a miss was calibrated into drops recall on those graders from 11/16 to 2/16, and the §54 control moves the same way, so each calibrated lens carries its own miss. The other 51 lenses did not change recall on these fixtures while costing 22% more; no fixture exercises them, so they are unmeasured rather than shown useless. Two runs per cell is a small sample; read single-run differences (2/2 against 1/2) as noise.
+
+Remaining: push and open the PR after the user approves; the two ai-dev:review ablations, which need grade runnable in the eval sandbox; 3.4.
+
 Goal: stop adding rules without a measurement. Mostly new files; small changeset (`sicsai: minor`).
 
 ### 3.1 Eval fixtures from the calibration corpus
@@ -112,3 +141,5 @@ The template has sections for misses, new rules, and rule updates and none for r
 - `plugins/hyperstar/skills/hyperstar-experiment/SKILL.md` requires `superpowers:*` sub-skills; the plugin is disabled here, but the dependency is undeclared.
 - `CM002` lint warnings on the sicsai and sicsai-loop command descriptions, and `SK003` on `pap-rob` and `systools` skills: outside the two plugins audited.
 - The preflight `docs` lane is skipped for every PR without a proofread receipt; nothing in PR 1 to 3 changes that.
+- sicsai-loop's apply-improvement Step 4 still tells the agent to bump plugin.json versions by hand, which the changeset convention forbids.
+- .changes/ak-review-routing.md (PR 2's changeset) was still unconsumed on 2026-09-28, so PR 2's changes may not be in a released plugin version yet; check the release PR.

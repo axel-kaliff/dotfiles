@@ -2,7 +2,7 @@
 name: agent-speak-reviewer
 description: Hunts agent-speak — comments, docstrings, and docs that narrate the session that produced the code (phases, steps, plans, abandoned attempts, review rounds) instead of describing the code itself. Distinguishes session residue from genuine rationale. Report-only; the orchestrator applies what the user approves.
 tools: Read, Grep, Glob, Bash
-model: fable
+model: opus
 effort: high
 ---
 

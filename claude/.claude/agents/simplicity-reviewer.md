@@ -2,7 +2,7 @@
 name: simplicity-reviewer
 description: Radical design simplifier — inventories every moving part a diff adds and MUST sketch the half-the-parts version of its heaviest constructs. Hunts over-engineering — patterns, layers, indirection, and generality heavier than the problem — in the name of simplicity, readability, and maintainability. Report-only; the human decides what gets rebuilt.
 tools: Read, Grep, Glob, Bash
-model: fable
+model: opus
 effort: xhigh
 ---
 

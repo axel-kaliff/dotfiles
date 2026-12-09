@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Require a recorded lean review before first push or PR creation."""
 
+import argparse
 import json
 import re
 import shlex
@@ -9,6 +10,19 @@ import sys
 import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
+
+# The seven lean-review reviewers (skills/lean-review/SKILL.md) and the ai-dev review.
+SECTIONS = (
+    'veteran-unix-reviewer', 'leanness-reviewer', 'simplicity-reviewer', 'import-boundary-reviewer',
+    'agent-speak-reviewer', 'context-reviewer', 'rethink', 'ai-dev:review',
+)
+# A commit made after --record that is not reviewed again: tests, docs or the reviewer's own fix as stated (CLAUDE.md).
+POST_REVIEW = re.compile(r'^post-review ([0-9a-f]{40}) (?:tests|docs|reviewer-fix):.*$', re.MULTILINE)
+NOT_REVIEWED = (
+    "lean-review has not run on this branch's current diff (or the diff changed since). "
+    'Run /lean-review, apply the recommended fixes, then record with '
+    f'`{Path(__file__).resolve()} --record`.'
+)
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -21,11 +35,18 @@ def git(cwd: Path, *args: str) -> str:
 def review_state(cwd: Path) -> tuple[Path, str]:
     branch = git(cwd, 'symbolic-ref', '--short', 'HEAD')
     common = git(cwd, 'rev-parse', '--path-format=absolute', '--git-common-dir')
+    return Path(common) / 'lean-review' / branch, patch_id_at(cwd, branch_base(cwd), 'HEAD')
+
+
+def branch_base(cwd: Path) -> str:
     default = git(cwd, 'symbolic-ref', 'refs/remotes/origin/HEAD')
-    base = git(cwd, 'merge-base', default, 'HEAD')
+    return git(cwd, 'merge-base', default, 'HEAD')
+
+
+def patch_id_at(cwd: Path, base: str, rev: str) -> str:
     with tempfile.TemporaryFile() as patch:
         subprocess.run(
-            ['git', 'diff', base, 'HEAD'], cwd=cwd, stdout=patch,
+            ['git', 'diff', base, rev], cwd=cwd, stdout=patch,
             stderr=subprocess.PIPE, check=True, timeout=5,
         )
         patch.seek(0)
@@ -36,16 +57,46 @@ def review_state(cwd: Path) -> tuple[Path, str]:
     fields = result.stdout.split()
     if not fields:
         raise ValueError('git patch-id returned no patch ID (empty branch diff)')
-    return Path(common) / 'lean-review' / branch, fields[0]
+    return fields[0]
 
 
-def require_review(cwd: Path) -> None:
+def require_review(cwd: Path) -> str:
     marker, patch_id = review_state(cwd)
     if not marker.is_file() or marker.read_text(encoding='utf-8').strip() != patch_id:
+        raise ValueError(NOT_REVIEWED)
+    return patch_id
+
+
+def post_review_commits(cwd: Path, reviews: Path) -> tuple[str, list[str]]:
+    """Return the recorded patch-id and the --aidev lines naming each commit made after it, oldest first."""
+    marker, _ = review_state(cwd)
+    if not marker.is_file():
+        raise ValueError(NOT_REVIEWED)
+    recorded = marker.read_text(encoding='utf-8').strip()
+    named = {match[1]: match[0] for match in POST_REVIEW.finditer(reviews.read_text(encoding='utf-8'))}
+    base = branch_base(cwd)
+    lines: list[str] = []
+    for commit in git(cwd, 'rev-list', '--first-parent', f'{base}..HEAD').split():
+        if patch_id_at(cwd, base, commit) == recorded:
+            return recorded, lines[::-1]
+        if commit not in named:
+            raise ValueError(
+                f'{NOT_REVIEWED} {commit} was made after the recorded review; if it is tests, docs or the '
+                f"reviewer's own fix as stated, add to {reviews} the line "
+                f'"post-review {commit} <tests|docs|reviewer-fix>: <what it changes>".'
+            )
+        lines.append(named[commit])
+    raise ValueError(NOT_REVIEWED)
+
+
+def require_sections(reviews: Path, patch_id: str) -> None:
+    headings = re.findall(r'^## (\S+) ([0-9a-f]{40})$', reviews.read_text(encoding='utf-8'), re.MULTILINE)
+    missing = [name for name in SECTIONS if (name, patch_id) not in headings]
+    stale = sorted({name for name, seen in headings if name in SECTIONS and seen != patch_id})
+    if missing or stale:
         raise ValueError(
-            "lean-review has not run on this branch's current diff (or the diff changed since). "
-            'Run /lean-review, apply the recommended fixes, then record with '
-            f'`{Path(__file__).resolve()} --record`.'
+            f'{reviews} needs one line "## <section> {patch_id}" for each of {", ".join(SECTIONS)}; '
+            f'without one: {", ".join(missing) or "none"}; at another patch-id: {", ".join(stale) or "none"}'
         )
 
 
@@ -142,12 +193,38 @@ def check_command(cwd: Path, args: list[str]) -> None:
             check_push(cwd, git_args[1:])
 
 
+def check_reviews() -> None:
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument('--check', action='store_true', required=True)
+    parser.add_argument('--repo', type=Path, required=True)
+    parser.add_argument('--branch', required=True)
+    parser.add_argument('--aidev', type=Path, required=True)
+    options = parser.parse_args()
+    head = git(options.repo, 'symbolic-ref', '--short', 'HEAD')
+    if head != options.branch:
+        raise ValueError(f'--repo {options.repo} is on {head}, not --branch {options.branch}')
+    recorded, lines = post_review_commits(options.repo, options.aidev)
+    require_sections(options.aidev, recorded)
+    for line in lines:
+        print(line)
+
+
+def describe(error: OSError | ValueError | subprocess.SubprocessError) -> str:
+    detail = error.stderr if type(error) is subprocess.CalledProcessError else str(error)
+    if type(detail) is bytes:
+        detail = detail.decode(errors='replace')
+    return ' '.join(str(detail or error).splitlines())
+
+
 def main() -> None:
     try:
         if sys.argv[1:] == ['--record']:
             marker, patch_id = review_state(Path.cwd())
             marker.parent.mkdir(parents=True, exist_ok=True)
             marker.write_text(patch_id + '\n', encoding='utf-8')
+            return
+        if sys.argv[1:]:
+            check_reviews()
             return
         event = json.load(sys.stdin)
         if event.get('tool_name') != 'Bash':
@@ -158,11 +235,8 @@ def main() -> None:
         for args in commands(command):
             check_command(Path(event['cwd']), args)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
-        detail = error.stderr if type(error) is subprocess.CalledProcessError else str(error)
-        if type(detail) is bytes:
-            detail = detail.decode(errors='replace')
-        reason = ' '.join(str(detail or error).splitlines())
-        if sys.argv[1:] == ['--record']:
+        reason = describe(error)
+        if sys.argv[1:]:
             print(reason, file=sys.stderr)
             sys.exit(1)
         print(json.dumps({'hookSpecificOutput': {
