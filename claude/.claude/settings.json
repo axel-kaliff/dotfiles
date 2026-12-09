@@ -32,28 +32,7 @@
     "rethink": "user-invocable-only"
   },
   "hooks": {
-    "UserPromptSubmit": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "/home/akaliff/dotfiles/zellij/scripts/claude-status working",
-            "async": true
-          }
-        ]
-      }
-    ],
     "PreToolUse": [
-      {
-        "matcher": "*",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "/home/akaliff/dotfiles/zellij/scripts/claude-status working",
-            "async": true
-          }
-        ]
-      },
       {
         "matcher": "Bash",
         "hooks": [
@@ -69,28 +48,6 @@
           {
             "type": "command",
             "command": "/home/akaliff/dotfiles/claude/.claude/hooks/protect-frozen.sh"
-          }
-        ]
-      }
-    ],
-    "Notification": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "/home/akaliff/dotfiles/zellij/scripts/claude-status waiting",
-            "async": true
-          }
-        ]
-      }
-    ],
-    "Stop": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "/home/akaliff/dotfiles/zellij/scripts/claude-status done",
-            "async": true
           }
         ]
       }

@@ -12,7 +12,7 @@ dispatch() { hyprctl dispatch "$1" >/dev/null; }
 window=$(hyprctl clients -j | jq -c '[.[] | select(.class == "pneuma.agents")][0] // empty')
 
 if [[ -z $window ]]; then
-  setsid -f uwsm-app -- ghostty --gtk-single-instance=false --class=pneuma.agents -e fish -c 'zj remote r2d2 agents' >/dev/null 2>&1
+  setsid -f uwsm-app -- ghostty --gtk-single-instance=false --class=pneuma.agents -e zellij attach -c agents options --default-layout agents >/dev/null 2>&1
   exit 0
 fi
 
