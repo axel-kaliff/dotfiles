@@ -18,10 +18,6 @@ log() { echo "$(date -Is) $1" >> "$LOGFILE"; }
 # suspend, before NetworkManager has re-associated. Wait for the link instead
 # of failing on unresolvable DNS.
 wait_for_network() {
-    if command -v nm-online &>/dev/null; then
-        nm-online -q -t "$NETWORK_WAIT_SECONDS"
-        return
-    fi
     local deadline=$((SECONDS + NETWORK_WAIT_SECONDS))
     while ((SECONDS < deadline)); do
         getent hosts github.com &>/dev/null && return 0
