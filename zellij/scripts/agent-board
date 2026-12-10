@@ -37,7 +37,7 @@ def markc: d({needs: "1;93", failed: "1;91", working: "32", idle: "2", stale: "2
 def namec: d({needs: "1;93", failed: "1;91", working: "0", idle: "0", stale: "2"}[.state]);
 def role: {super: {w: "SUPER", g: "\uf005", c: "1;34", wc: "1;34"}, sub: {w: "SUB", g: "\uf0e8", c: "34", wc: "1;34"},
   worker: {w: "WORK", g: "\uf013", c: "39", wc: "2"}, local: {w: "LOCAL", g: "\uf120", c: "36", wc: "2"}}[.role];
-def group: if .host == "pneuma" then "pneuma" elif .tree then "r2d2" elif old then "Waiting over a day" else "Also waiting" end;
+def group: if .host == "pneuma" then "pneuma" elif .tree then "r2d2" else "Waiting over a day, or stale" end;
 def ago: secs | if . == null then "" elif . < 60 then "\(floor)s" elif . < 3600 then "\(. / 60 | floor)m"
     elif . < 86400 then "\(. / 3600 | floor)h" else "\(. / 86400 | floor)d" end;
 def cpaint: . as $x | .t | paint($x.c);
@@ -82,11 +82,13 @@ export PATH=$REMOTE_PATH
 set -o pipefail
 $(declare -f panes)
 tree=\$(hq tree)
-panes=\$(timeout 10 claude agents --json | panes)
+agents=\$(timeout 10 claude agents --json)
+panes=\$(panes <<<"\$agents")
 printf 'Authorization: Bearer %s' "\$(cat ~/.local/state/hq-dash/token)" |
   curl -fsS -m 5 -H @- http://127.0.0.1:8765/api/snapshot |
-  jq -c --arg tree "\$tree" --argjson panes "\$panes" '(\$tree | [scan("\\\\(([0-9a-f]{8})\\\\)") | .[0]]) as \$ids
-    | {tree: \$tree, panes: \$panes, sessions: [.sessions[]
+  jq -c --arg tree "\$tree" --argjson panes "\$panes" --argjson agents "\$agents" '(\$tree | [scan("\\\\(([0-9a-f]{8})\\\\)") | .[0]]) as \$ids
+    | {tree: \$tree, panes: \$panes,
+       agents: [\$agents[] | {id: (.id // .sessionId[0:8]), name, cwd, startedAt, status, state, waitingFor}], sessions: [.sessions[]
       | select((.state | IN("done", "stopped") | not) or (.shortId | IN(\$ids[])))
       | {shortId, name, state, since, cwd, branch, lastTool, lastText: .lastText.text,
          waiting: (.waitingFor // .ask // "" | if type == "string" then . else tojson end)}]}'
@@ -108,8 +110,8 @@ local_json() {
 
 # Join the tree to the snapshot by short id. The role comes from the tree: line 0 is
 # the super-O, a child marked `alive` is a sub-O, any other child is a worker, and an
-# `exited` parent (no id) is a stale row that keeps its children. Needs-you sessions
-# outside the tree come last, newest first.
+# `exited` parent (no id) is a stale row that keeps its children. Every other live
+# session follows, lanes under the orchestrator whose folder they run in.
 BUILD='
 def board: {prompt: "needs", input: "needs", failed: "failed", working: "working", idle: "idle", stale: "stale"}[.];
 def parse: capture("^(?<ind> *)(?<name>.*) \\((?<id>[0-9a-f]{8})\\)(?: (?<st>[a-z]+))?$")
@@ -130,9 +132,25 @@ def parse: capture("^(?<ind> *)(?<name>.*) \\((?<id>[0-9a-f]{8})\\)(?: (?<st>[a-
       state: (if $n.st == "exited" then "stale" else ((($x.state // empty) | select(. != "done" and . != "stopped") | board)
               // (if $n.st == "busy" then "working" else "idle" end))
               | if . == "idle" and $r[0].panes[$n.id // ""].busy then "working" else . end end)}]
-+ ([$r[0].sessions[] | select(.state | IN("prompt", "input", "failed")) | select([.shortId] | inside($t | map(.id // "")) | not)
-   | {key: "r2d2/\(.shortId)", host: "r2d2", tree: false, role: "worker", parent: null, state: (.state | board)} + rec]
-   | sort_by(.since // "") | reverse)
++ (($r[0].agents // [] | INDEX(.id)) as $a
+   | [(($a | keys) + [$r[0].sessions[] | select(.state | IN("prompt", "input", "failed")) | .shortId] | unique) - ($t | map(.id // ""))
+   | .[] | . as $id | ($s[$id] // {}) as $x | ($a[$id] // {}) as $g
+   | {key: "r2d2/\($id)", host: "r2d2", parent: null}
+     + ($x | rec | with_entries(select(.value != null)))
+     + {id: $id, name: ($x.name // $g.name), cwd: ($x.cwd // $g.cwd),
+        since: ($x.since // (if $g.startedAt then $g.startedAt / 1000 | todate else null end)),
+        waiting: ($x.waiting // ($g.waitingFor // "" | if type == "string" then . else tojson end)),
+        state: ((($x.state // empty) | select(IN("done", "stopped") | not) | board)
+                // (if $g.state == "blocked" then "needs" elif $g.status == "busy" or $g.state == "working" then "working" else "idle" end))}
+     + ($r[0].panes[$id] // {} | {zsession, pane} | with_entries(select(.value != null)))
+   | . + {role: (if .name | startswith("O-") then "sub" else "worker" end),
+          orch: ((.cwd // "" | capture("/orch_jobs/(?<o>O-[^/]+)/").o) // null)}
+   | . + {tree: ((old | not) and .state != "stale")}]
+   | sort_by(.since // "") | reverse
+   | . as $n | map(. as $x | .parent = (if $x.tree and $x.role == "worker" and $x.orch
+       then ([$n[] | select(.tree and .role == "sub" and .name == $x.orch)][0].key // null) else null end))
+   | . as $n | [($n | map(select(.tree and .parent == null)) | sort_by(.role != "sub"))[] | ., (.key as $p | $n[] | select(.parent == $p))]
+     + [$n[] | select(.tree | not)])
 + $l[0]'
 
 ROWS='
@@ -150,7 +168,7 @@ ROWS='
       + (if $nd then " " + (.waiting | gsub("\\s+"; " ") | cut(160) | paint($mc)) else "" end);
   def head($g; $rs): "hdr/\($g)\t\($g)\t-\t" + ($g | trunc($W + 1) | paint("1")) + ($rs | counts(false) | map(cpaint) | join(" · "));
   if ($rows | length) == 0 then "hdr/empty\t-\t-\t" + ("  Nothing needs you." | paint("2"))
-  else ("r2d2", "Also waiting", "Waiting over a day", "pneuma") as $g | ($rows | map(select(group == $g))) as $rs
+  else ("r2d2", "Waiting over a day, or stale", "pneuma") as $g | ($rows | map(select(group == $g))) as $rs
     | select($rs | length > 0) | head($g; $rs), ($rs[] | line) end'
 
 HEADER='
@@ -210,7 +228,10 @@ rows) jq -r --argjson needs "$([[ ${2:-} == --needs ]] && echo true || echo fals
 header)
   [[ -f $C/sessions.json ]] || { echo "loading…"; exit 0; }
   if [[ -f $C/r2d2.json ]]; then at=$(date -d "@$(stat -c %Y "$C/r2d2.json")" +%H:%M:%S); else at=never; fi
-  if [[ $(<"$C/status") == ok ]]; then right=$at rc=2 stale=
+  # A refresh that failed before it rebuilt the list leaves an old sessions.json behind.
+  built=$(stat -c %Y "$C/sessions.json")
+  if (( $(date +%s) - built > 60 )); then right="NOT REFRESHING since $(date -d "@$built" +%H:%M)" rc="1;91" stale=
+  elif [[ $(<"$C/status") == ok ]]; then right=$at rc=2 stale=
   else right="STALE since ${at:0:5}" rc="1;91" stale=1; fi
   # The header sits above the list, which is narrower than the screen when the preview is beside it.
   jq -r --argjson w "$(( ${FZF_PREVIEW_LEFT:-0} > 20 ? FZF_PREVIEW_LEFT - 8 : ${FZF_COLUMNS:-100} - 4 ))" --arg right "$right" --arg rc "$rc" "$LIB $HEADER" "$C/sessions.json"
