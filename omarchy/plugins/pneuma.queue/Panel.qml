@@ -6,10 +6,11 @@ import Quickshell
 import qs.Commons
 import qs.Ui
 
-// The open cards of the hq queue, oldest first, answered from the keyboard:
-// r then Enter takes the recommended option. Nothing is chosen until a key or
-// click chooses it, and nothing is sent by choosing. A command runs only from
-// the confirmation (Confirm.qml), gates included; robot commands run on the web page.
+// The open cards of the hq queue, oldest first, answered from the keyboard.
+// One key, a (or the Accept button), accepts the selected card: a question
+// sends its recommended option, a command or gate runs. r or a digit then
+// Enter sends a chosen option; choosing alone sends nothing. Robot commands
+// run only on the web page.
 // BarWidget.qml owns the data (Queue.qml) and the button to anchor against.
 // The look is the web page's bonfire (Tones.qml): embers rise from a warm glow
 // behind the cards while the panel is open.
@@ -44,14 +45,33 @@ Panel {
   property int chosen: -1
   property string chosenText: ""
   property bool armed: false
-  property bool confirming: false
-  property string confirmSha: ""
   property string error: ""
   property string note: ""
   property var drafts: ({})
   property double now: Date.now()
   // The card a send just settled, so its row burns away rather than fades.
   property string burnId: ""
+  // What the send in flight came from (accept, answer or reject), for its button.
+  property string doing: ""
+  property string runRisk: ""
+
+  // The card as it was last shown: a accepts only that version, and only from
+  // 400 ms after it appeared, so a stray or repeated key cannot accept the card
+  // that slides in after a send.
+  property string shownId: ""
+  property string shownSha: ""
+  property double shownAt: 0
+  property bool changed: false
+  // Set by a press of a and cleared by its real release, so a held key accepts once.
+  property bool aHeld: false
+
+  function show() {
+    var c = cards[indexOfId(selectedId)]
+    shownId = selectedId
+    shownSha = c ? c.sha256 || "" : ""
+    shownAt = Date.now()
+    changed = false
+  }
 
   function indexOfId(id) {
     for (var i = 0; i < cards.length; i++) if (cards[i].id === id) return i
@@ -92,19 +112,23 @@ Panel {
   onCardsChanged: { syncRows(); reselect() }
   Component.onCompleted: { syncRows(); reselect() }
   onSelectedIdChanged: {
+    show()
     chosen = -1
     armed = false
-    confirming = false
     error = ""
     replyField.text = drafts[selectedId] || ""
     list.positionViewAtIndex(Math.max(0, indexOfId(selectedId)), ListView.Contain)
   }
-  onOpenedChanged: if (!opened) { confirming = false; armed = false }
+  onOpenedChanged: {
+    if (opened) show()
+    else { armed = false; aHeld = false }
+  }
 
-  // A card that changed under a choice or an open confirmation must be read again.
+  // A card that changed on the server while shown must be shown again (selected
+  // again, or the panel reopened) before a accepts it.
   onCardChanged: {
-    if (confirming && (!card || card.sha256 !== confirmSha)) {
-      confirming = false
+    if (opened && card && card.id === shownId && (card.sha256 || "") !== shownSha && !changed) {
+      changed = true
       say("The card changed. Read it again.")
     }
     if (chosen >= 0 && (!card || card.options[chosen] !== chosenText)) chosen = -1
@@ -158,6 +182,7 @@ Panel {
       return
     }
     error = ""
+    doing = "answer"
     queue.send("answer", card.id, JSON.stringify({ option: chosen >= 0 ? chosenText : "", text: text }), "")
   }
 
@@ -166,18 +191,28 @@ Panel {
     if (isQuestion) { say("Questions are answered, not rejected"); return }
     if (!armed) { armed = true; armTimer.restart(); return }
     armed = false
+    doing = "reject"
     queue.send("reject", card.id, "", "")
   }
 
-  function openConfirm() {
-    if (!card || !live || isQuestion) return
-    if (isRobot) { say("Run is web-only for robot commands"); return }
-    confirmSha = card.sha256
-    confirming = true
-  }
+  readonly property bool acceptable: isQuestion ? queue.recIndex(card) >= 0 : runnable
 
-  function runConfirmed() {
-    if (confirming && live) queue.send("run", card.id, "", confirmSha)
+  function accept() {
+    if (!card) return
+    if (isRobot) { say("Run is web-only for robot commands"); return }
+    // The status line already says why sending is off.
+    if (queue.stale) { error = ""; shake.restart(); return }
+    if (!live || Date.now() - shownAt < 400) return
+    if (changed) { say("The card changed. Read it again."); return }
+    if (isQuestion && !acceptable) { say("No recommended option"); return }
+    error = ""
+    doing = "accept"
+    if (isQuestion) {
+      queue.send("answer", card.id, JSON.stringify({ option: card.options[queue.recIndex(card)], text: "" }), "")
+    } else {
+      runRisk = card.risk
+      queue.send("run", card.id, "", shownSha)
+    }
   }
 
   function openLink(link) {
@@ -189,15 +224,14 @@ Panel {
     function onPosted(ok, id, route, message) {
       if (!ok) {
         root.error = message
-        if (root.confirming && confirmLoader.item) confirmLoader.item.shake()
-        else shake.restart()
+        shake.restart()
         return
       }
       root.error = ""
       root.burnId = id
-      herald.show(route === "answer" ? "Answer sent" : route === "run" ? "Run started" : "Rejected")
+      herald.show(route === "answer" ? "Answer sent" : route === "run" ? "Running " + id + "  ·  " + root.runRisk : "Rejected")
       if (route === "answer") delete root.drafts[id]
-      if (route === "run") { root.confirming = false; root.say("Started " + id + " on r2d2; output on the web page") }
+      if (route === "run") root.say("Started " + id + " on r2d2; output on the web page")
       if (route === "reject") root.say("Rejected " + id)
     }
     function onSettledElsewhere(id) { root.say(id + " was already settled elsewhere") }
@@ -220,24 +254,20 @@ Panel {
     PanelKeyCatcher {
       id: keyCatcher
       anchors.fill: parent
-      blocked: replyField.activeFocus || (confirmLoader.item !== null && confirmLoader.item.fieldFocused)
-      // Only d straight after d rejects: any other key, or a held d repeating, disarms.
-      Keys.onReleased: function (event) { if (event.text !== "d" || event.isAutoRepeat) root.armed = false }
-      onCloseRequested: { if (root.confirming) root.confirming = false; else root.close() }
-      onMoveRequested: function (dx, dy) { if (dy !== 0 && !root.confirming) root.move(dy) }
-      onReturnRequested: {
-        if (root.confirming) return
-        if (root.isQuestion) root.sendAnswer()
-        else root.openConfirm()
+      blocked: replyField.activeFocus
+      Keys.onReleased: function (event) {
+        // Only d straight after d rejects: any other key, or a held d repeating, disarms.
+        if (event.text !== "d" || event.isAutoRepeat) root.armed = false
+        if (event.text === "a" && !event.isAutoRepeat) root.aHeld = false
       }
-      onDeleteRequested: if (!root.confirming) root.openConfirm()
-      onTabRequested: {
-        if (root.confirming && confirmLoader.item) confirmLoader.item.focusField()
-        else if (root.isQuestion && root.live) replyField.forceActiveFocus()
-      }
+      onCloseRequested: root.close()
+      onMoveRequested: function (dx, dy) { if (dy !== 0) root.move(dy) }
+      onReturnRequested: if (root.isQuestion) root.sendAnswer()
+      onTabRequested: if (root.isQuestion && root.live) replyField.forceActiveFocus()
       onTextKey: function (text, modifiers) {
-        if (root.confirming || (modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) return
-        if (text >= "1" && text <= "9") root.choose(Number(text) - 1)
+        if (modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
+        if (text === "a") { if (!root.aHeld) { root.aHeld = true; root.accept() } }
+        else if (text >= "1" && text <= "9") root.choose(Number(text) - 1)
         else if (text === "r") root.chooseRecommended()
         else if (text === "d") root.reject()
         else if (text === "w") { root.queue.web(); root.close() }
@@ -254,15 +284,13 @@ Panel {
 
         Shape {
           anchors.fill: parent
-          opacity: root.confirming ? 0.45 : 1
-          Behavior on opacity { NumberAnimation { duration: 300 } }
           ShapePath {
             strokeWidth: -1
             fillGradient: RadialGradient {
               centerX: hearth.width / 2; centerY: hearth.height * 1.32
               centerRadius: hearth.height * 0.95
               focalX: centerX; focalY: centerY
-              GradientStop { position: 0; color: tones.alpha(root.confirming ? tones.blood : tones.ember, 0.22) }
+              GradientStop { position: 0; color: tones.alpha(tones.ember, 0.22) }
               GradientStop { position: 0.45; color: tones.alpha(tones.smoulder, 0.85) }
               GradientStop { position: 1; color: tones.alpha(tones.smoulder, 0) }
             }
@@ -273,7 +301,6 @@ Panel {
         Motes {
           anchors.fill: parent
           running: root.opened
-          emitting: !root.confirming
           sources: ["assets/mote-orange.svg"]
           count: 60
           box: Qt.rect(width * 0.04, height - 6, width * 0.92, 6)
@@ -410,9 +437,6 @@ Panel {
             id: listPane
             width: Math.round(parent.width * 0.31)
             height: parent.height
-            opacity: root.confirming ? 0.3 : 1
-            enabled: !root.confirming
-            Behavior on opacity { NumberAnimation { duration: 220 } }
 
             Column {
               x: Style.space(12)
@@ -576,7 +600,7 @@ Panel {
 
             Flickable {
               id: flick
-              visible: root.card !== null && !root.confirming
+              visible: root.card !== null
               anchors.left: parent.left
               anchors.right: parent.right
               anchors.top: parent.top
@@ -813,26 +837,10 @@ Panel {
               }
             }
 
-            Loader {
-              id: confirmLoader
-              active: root.confirming
-              anchors.fill: parent
-              anchors.margins: Style.space(10)
-              sourceComponent: Confirm {
-                card: root.card
-                sending: root.pending
-                error: root.error
-                ink: tones
-                Component.onCompleted: focusField()
-                onConfirmed: root.runConfirmed()
-                onCancelled: root.confirming = false
-              }
-            }
-
             // ---- footer
             Column {
               id: footer
-              visible: !root.confirming && root.card !== null
+              visible: root.card !== null
               anchors.left: parent.left
               anchors.right: parent.right
               anchors.bottom: parent.bottom
@@ -891,27 +899,29 @@ Panel {
               Row {
                 spacing: Style.space(8)
                 EmberButton {
+                  visible: root.acceptable
+                  enabled: root.live || root.pending
+                  pending: root.pending && root.doing === "accept"
+                  text: pending ? "Sending..." : "Accept"
+                  tone: root.isQuestion ? tones.gold : tones.kind(root.card)
+                  strong: true
+                  ink: tones
+                  onClicked: root.accept()
+                }
+                EmberButton {
                   visible: root.isQuestion
                   enabled: root.live || root.pending
-                  pending: root.pending
-                  text: root.pending ? "Sending..." : "Send answer"
+                  pending: root.pending && root.doing === "answer"
+                  text: pending ? "Sending..." : "Send answer"
                   tone: tones.gold
                   ink: tones
                   onClicked: root.sendAnswer()
                 }
                 EmberButton {
-                  visible: root.runnable
-                  enabled: root.live
-                  text: "Run..."
-                  tone: tones.ember
-                  ink: tones
-                  onClicked: root.openConfirm()
-                }
-                EmberButton {
                   visible: root.card !== null && !root.isQuestion
                   enabled: root.live || root.pending
-                  pending: root.pending
-                  text: root.pending ? "Sending..." : root.armed ? "Click again to reject" : "Reject"
+                  pending: root.pending && root.doing === "reject"
+                  text: pending ? "Sending..." : root.armed ? "Click again to reject" : "Reject"
                   tone: tones.bloodLight
                   strong: root.armed
                   ink: tones
@@ -929,9 +939,9 @@ Panel {
                 width: parent.width
                 wrapMode: Text.Wrap
                 text: root.isQuestion
-                  ? "Enter send  ·  1-9 pick  ·  r recommended  ·  / write  ·  w web  ·  Esc close"
-                  : root.runnable ? "x run...  ·  d reject  ·  w web  ·  Esc close"
-                  : "run is web-only  ·  d reject  ·  w web  ·  Esc close"
+                  ? "a accept recommended  ·  1-9 or r, then Enter send  ·  / write  ·  w web  ·  Esc close"
+                  : root.runnable ? "a accept (runs it now)  ·  d d reject  ·  w web  ·  Esc close"
+                  : "run is web-only  ·  d d reject  ·  w web  ·  Esc close"
                 color: tones.ash
                 font.family: tones.mono
                 font.pixelSize: Style.font.caption

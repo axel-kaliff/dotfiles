@@ -5,7 +5,9 @@ import QtQuick
 // at `speed` (give or take `speedVariation`) within `spread` degrees of straight
 // up, wanders sideways by up to `drift` px/s², scales from its start size to
 // `endSize`, fades in and out, and over its life steps through `sources`, one
-// sprite per stage, so a list of sprites is a colour ramp.
+// sprite per stage, so a list of sprites is a colour ramp. Mote state lives in
+// plain JS objects and each tick writes only x, y, scale and opacity, so a tick
+// evaluates no bindings.
 Item {
   id: root
 
@@ -27,62 +29,65 @@ Item {
   property rect box
 
   readonly property real dt: 0.05
+  readonly property int sprite: 32
+  property var motes: []
 
   Timer {
     interval: 50
     repeat: true
     running: root.running
-    onTriggered: {
-      var due = root.emitting ? Math.floor(root.rate * root.dt + Math.random()) : 0
-      for (var i = 0; i < pool.count; i++) {
-        var m = pool.itemAt(i)
-        if (m.age < m.span) m.advance()
-        else if (due > 0) { m.spawn(); due-- }
+    onTriggered: root.step()
+  }
+
+  function spawn(s) {
+    var a = (Math.random() - 0.5) * spread * Math.PI / 180
+    var v = speed + (Math.random() - 0.5) * 2 * speedVariation
+    s.cx = box.x + Math.random() * box.width
+    s.cy = box.y + Math.random() * box.height
+    s.vx = v * Math.sin(a)
+    s.vy = -v * Math.cos(a)
+    s.start = size + (Math.random() - 0.5) * 2 * sizeVariation
+    s.span = life + (Math.random() - 0.5) * 2 * lifeVariation
+    s.age = 0
+  }
+
+  function step() {
+    if (motes.length !== count) motes = Array.from({ length: count }, function () { return { age: 0, span: 0, stage: -1 } })
+    var due = emitting ? Math.floor(rate * dt + Math.random()) : 0
+    for (var i = 0; i < count; i++) {
+      var s = motes[i]
+      var m = pool.itemAt(i)
+      if (s.age < s.span) {
+        s.vx += (Math.random() - 0.5) * 2 * drift * dt
+        s.cx += s.vx * dt
+        s.cy += s.vy * dt
+        s.age += dt * 1000
+      } else if (due > 0) {
+        spawn(s)
+        due--
+      } else {
+        if (m.visible) m.visible = false
+        continue
       }
+      var f = Math.min(1, s.age / s.span)
+      var stage = Math.min(sources.length - 1, Math.floor(f * sources.length))
+      if (stage !== s.stage) { m.source = sources[stage]; s.stage = stage }
+      m.x = s.cx - sprite / 2
+      m.y = s.cy - sprite / 2
+      m.scale = s.start * (1 + (endSize / size - 1) * f) / sprite
+      m.opacity = peak * Math.min(1, f / 0.15, (1 - f) / 0.3)
+      if (!m.visible) m.visible = true
     }
   }
 
   Repeater {
     id: pool
     model: root.count
-
     Image {
-      property real age: 0
-      property real span: 0
-      property real cx: 0
-      property real cy: 0
-      property real vx: 0
-      property real vy: 0
-      property real start: 0
-      readonly property real f: span > 0 ? Math.min(1, age / span) : 1
-
-      visible: f < 1
-      width: start * (1 + (root.endSize / root.size - 1) * f)
-      height: width
-      x: cx - width / 2
-      y: cy - height / 2
-      opacity: root.peak * Math.min(1, f / 0.15, (1 - f) / 0.3)
-      source: root.sources[Math.min(root.sources.length - 1, Math.floor(f * root.sources.length))]
-      sourceSize: Qt.size(32, 32)
-
-      function spawn() {
-        var a = (Math.random() - 0.5) * root.spread * Math.PI / 180
-        var v = root.speed + (Math.random() - 0.5) * 2 * root.speedVariation
-        cx = root.box.x + Math.random() * root.box.width
-        cy = root.box.y + Math.random() * root.box.height
-        vx = v * Math.sin(a)
-        vy = -v * Math.cos(a)
-        start = root.size + (Math.random() - 0.5) * 2 * root.sizeVariation
-        span = root.life + (Math.random() - 0.5) * 2 * root.lifeVariation
-        age = 0
-      }
-
-      function advance() {
-        vx += (Math.random() - 0.5) * 2 * root.drift * root.dt
-        cx += vx * root.dt
-        cy += vy * root.dt
-        age += root.dt * 1000
-      }
+      visible: false
+      width: root.sprite
+      height: root.sprite
+      sourceSize: Qt.size(root.sprite, root.sprite)
     }
   }
 }
