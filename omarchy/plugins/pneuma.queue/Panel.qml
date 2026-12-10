@@ -81,7 +81,8 @@ Panel {
     for (var i = rows.count - 1; i >= 0; i--) if (ids.indexOf(rows.get(i).cid) < 0) rows.remove(i)
     for (var j = 0; j < cards.length; j++) {
       var c = cards[j]
-      var row = { cid: c.id, title: c.title, kind: c.kind, risk: c.risk, created: c.created, origin: c.origin }
+      // The live queue sends created: null for gates; a ListModel cannot hold null.
+      var row = { cid: c.id, title: c.title, kind: c.kind, risk: c.risk, created: c.created || "", origin: c.origin }
       var at = -1
       for (var k = j; k < rows.count; k++) if (rows.get(k).cid === c.id) { at = k; break }
       if (at < 0) rows.insert(j, row)
@@ -117,6 +118,7 @@ Panel {
   Timer { interval: 30000; running: root.opened; repeat: true; onTriggered: root.now = Date.now() }
 
   function age(created) {
+    if (!created) return ""
     var minutes = Math.max(0, Math.floor((now - Date.parse(String(created).replace(/\.\d+/, ""))) / 60000))
     return minutes < 60 ? minutes + "m" : minutes < 1440 ? Math.floor(minutes / 60) + "h" : Math.floor(minutes / 1440) + "d"
   }
@@ -535,7 +537,7 @@ Panel {
                       Text {
                         width: parent.width - Style.space(11)
                         anchors.verticalCenter: parent.verticalCenter
-                        text: row.cid + "  ·  " + root.age(row.created) + (row.origin !== "" ? "  ·  " + row.origin : "")
+                        text: [row.cid, root.age(row.created), row.origin].filter(Boolean).join("  ·  ")
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
                         color: tones.ash
@@ -620,7 +622,7 @@ Panel {
                   }
                   Text {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: root.card ? root.age(root.card.created) + (root.card.origin !== "" ? "  ·  " + root.card.origin : "") : ""
+                    text: root.card ? [root.age(root.card.created), root.card.origin].filter(Boolean).join("  ·  ") : ""
                     color: tones.ash
                     font.family: tones.mono
                     font.pixelSize: Style.font.caption
