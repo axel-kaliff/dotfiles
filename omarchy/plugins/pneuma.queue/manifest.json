@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "pneuma.queue",
+  "name": "Queue",
+  "version": "1.0.0",
+  "author": "Axel Kaliff",
+  "license": "MIT",
+  "description": "Bar sword that burns while the hq queue has an open decision, with a panel to answer it",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Queue",
+    "description": "A sword that burns while a decision waits in the hq queue",
+    "category": "Compositor",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}
