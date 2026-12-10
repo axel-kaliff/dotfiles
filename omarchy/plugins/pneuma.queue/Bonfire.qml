@@ -38,6 +38,7 @@ Item {
   component Layer: Image {
     anchors.fill: parent
     sourceSize: Qt.size(width * root.dpr, height * root.dpr)
+    asynchronous: true
   }
 
   // One tongue of flame: [x offset, base y, height, shape, mirrored, phase], in scene units.
@@ -71,7 +72,6 @@ Item {
   Layer {
     visible: !root.lit
     source: "assets/bonfire-cold.svg"
-    opacity: 0.85
   }
 
   Item {
@@ -111,7 +111,7 @@ Item {
     // A few fine sparks.
     Motes {
       anchors.fill: parent
-      running: root.running
+      running: root.running && root.lit
       sources: ["assets/mote-yellow.svg"]
       count: 12
       box: Qt.rect(root.fireX - root.u * 12, root.u * 215, root.u * 24, root.u * 25)
