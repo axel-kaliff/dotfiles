@@ -1,7 +1,8 @@
 #!/bin/bash
 # Drop-down terminal on r2d2's agents session. The window is floating and
 # pinned (hypr/scratchpads.lua); hidden means parked on special:agents, which
-# is never shown, so nothing dims. Usage: agents-dropdown toggle|show
+# is never shown, so nothing dims. Usage: agents-dropdown toggle|show|board
+# (board: show, then switch to the board tab)
 
 set -euo pipefail
 
@@ -43,7 +44,7 @@ if [[ $(jq -r .workspace.name <<<"$window") == "$pad" ]]; then
   place "$target"
   dispatch "hl.dsp.focus({ window = $target })"
   dispatch "hl.dsp.window.bring_to_top({ window = $target })"
-elif [[ ${1:?toggle|show} == toggle ]]; then
+elif [[ ${1:?toggle|show|board} == toggle ]]; then
   dispatch "hl.dsp.window.pin({ action = \"disable\", window = $target })"
   dispatch "hl.dsp.window.move({ workspace = \"$pad\", follow = false, window = $target })"
 else
@@ -51,3 +52,5 @@ else
   dispatch "hl.dsp.focus({ window = $target })"
   dispatch "hl.dsp.window.bring_to_top({ window = $target })"
 fi
+
+if [[ $1 == board ]]; then timeout 5 zellij -s agents action go-to-tab-name board >/dev/null; fi

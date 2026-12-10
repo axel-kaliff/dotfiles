@@ -49,6 +49,7 @@ is free inside a TUI, Ctrl is not.
 | `Alt c` | agent-pick in a floating pane |
 | `Alt g` | gate-pick in a floating pane |
 | `Enter` `Tab` `n` `r` `/` `?` `q` `Esc` | Agent board (`agents` session): open, next waiting, waiting only, refresh, search, help, hide (`Esc` leaves search first) |
+| `SUPER + A` / `SUPER + SHIFT + A` | Hyprland keys: toggle the agent drop-down / show it on the board tab, from any window or nested session |
 | `Alt Shift z` | Re-enable autolock |
 | `Alt z` | Lock now and tell autolock to stand down |
 

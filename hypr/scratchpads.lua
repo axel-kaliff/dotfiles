@@ -37,3 +37,6 @@ o.window("^pneuma\\.agents$", {
 hl.unbind("SUPER + A") -- was: Select all
 o.bind("SUPER + A", "Agents",
   os.getenv("HOME") .. "/.config/hypr/bin/agents-dropdown toggle")
+hl.unbind("SUPER + SHIFT + A") -- was: ChatGPT
+o.bind("SUPER + SHIFT + A", "Agent board",
+  os.getenv("HOME") .. "/.config/hypr/bin/agents-dropdown board")
