@@ -1,150 +1,133 @@
 import QtQuick
-import QtQuick.Effects
-import QtQuick.Particles
 
-// The queue's coiled sword planted point down in its bonfire. Grey and still
-// when the fire is out; with a decision waiting (`lit`, `animated`) the mound
-// glows, the lower blade heats and flames and embers rise from the mound.
-// `badge` marks a queue that cannot be reached.
+// The queue's coiled sword planted point down in its ash-and-bone mound. Grey
+// and still when the fire is out. With a decision waiting (`lit`) it is in
+// colour; while `animated` a soft ember glow under the mound, the heated blade
+// and two flame tongues flicker irregularly and a spark rises now and then.
+// Every layer is a pre-baked image (the grey art too) and one ~14 fps timer
+// drives the motion, so no effect re-renders per frame. `badge` marks a queue
+// that cannot be reached.
 Item {
   id: root
 
   property bool lit: false
   property bool animated: false
   property bool badge: false
-
-  // The art is 4:5; `length` is its height, and the root is wider to hold the lean.
   property real length: 26
-  readonly property real scale3: Math.ceil(Screen.devicePixelRatio * 3)
 
-  readonly property real artWidth: length * 0.8
-
-  width: length * 1.0
+  width: length
   height: length
 
+  readonly property real dpr: Math.ceil(Screen.devicePixelRatio * 3)
+  // Where the blade's point enters the mound, and the mound's crest.
+  readonly property real tipX: length * 0.6
+  readonly property real tipY: length * 0.8
+  readonly property real crest: length * 0.76
+
+  // Flicker state, stepped by the timer: `heat` wanders toward a target that
+  // jumps at random moments, so the brightness never settles into a pulse.
+  property real heat: 0.8
+  property real heatTarget: 0.8
+  property real lickA: 1
+  property real lickB: 1
+  property var sparks: [{ x: 0, y: 0, life: 0 }, { x: 0, y: 0, life: 0 }]
+
+  function step() {
+    if (Math.random() < 0.22) heatTarget = 0.5 + Math.random() * 0.5
+    heat = Math.max(0.4, Math.min(1, heat + (heatTarget - heat) * 0.45 + (Math.random() - 0.5) * 0.08))
+    lickA = 0.78 + Math.random() * 0.34
+    lickB = 0.72 + Math.random() * 0.4
+    sparks = sparks.map(function (s) {
+      if (s.life > 0) return { x: s.x + (Math.random() - 0.5) * 0.6, y: s.y - root.length * 0.045, life: s.life - 1 }
+      if (Math.random() < 0.07) return { x: root.tipX + (Math.random() - 0.5) * root.length * 0.3, y: root.crest, life: 11 }
+      return s
+    })
+  }
+
+  Timer {
+    interval: 70
+    repeat: true
+    running: root.animated && root.visible
+    onTriggered: root.step()
+  }
+
+  // Lit-only layers fade in, so waking reads as ignition.
+  property real glowIn: lit ? 1 : 0
+  Behavior on glowIn { NumberAnimation { duration: 400 } }
+
   Image {
-    id: swordSource
-    visible: false
-    source: "assets/sword.svg"
-    width: root.artWidth
-    height: root.length
-    sourceSize: Qt.size(width * root.scale3, height * root.scale3)
+    visible: root.glowIn > 0
+    x: root.tipX - width / 2
+    y: root.crest - height * 0.6
+    width: root.length * 1.05
+    height: width / 2
+    source: "assets/glow.svg"
+    sourceSize: Qt.size(width * root.dpr, height * root.dpr)
+    opacity: root.glowIn * (0.2 + 0.6 * root.heat)
   }
 
   Image {
-    id: heatSource
-    visible: false
-    source: "assets/sword-heat.svg"
-    width: root.artWidth
-    height: root.length
-    sourceSize: swordSource.sourceSize
-  }
-
-  Image {
-    id: moundSource
-    visible: false
-    source: "assets/mound.svg"
-    width: root.artWidth
-    height: root.length
-    sourceSize: swordSource.sourceSize
-  }
-
-  // Leaning 30 degrees, hilt to the upper left, the point staying in the mound.
-  Item {
-    x: root.width - root.artWidth
-    width: root.artWidth
-    height: root.length
-    transform: Rotation { origin.x: root.artWidth * 0.5; origin.y: root.length * 0.88; angle: -30 }
-
-    MultiEffect {
-      anchors.fill: parent
-      source: swordSource
-      saturation: root.lit ? 0.9 : -1
-      brightness: root.lit ? 0 : 0.25
-      opacity: root.lit ? 1 : 0.85
-      Behavior on saturation { NumberAnimation { duration: 300 } }
-      Behavior on brightness { NumberAnimation { duration: 300 } }
-      Behavior on opacity { NumberAnimation { duration: 300 } }
-    }
-
-    MultiEffect {
-      anchors.fill: parent
-      source: heatSource
-      opacity: root.lit ? glow : 0
-      property real glow: 0.85
-      Behavior on opacity { enabled: !root.animated; NumberAnimation { duration: 300 } }
-
-      SequentialAnimation on glow {
-        running: root.animated
-        loops: Animation.Infinite
-        NumberAnimation { to: 1.0; duration: 800; easing.type: Easing.InOutSine }
-        NumberAnimation { to: 0.7; duration: 800; easing.type: Easing.InOutSine }
-      }
-    }
-  }
-
-  MultiEffect {
-    x: root.width - root.artWidth
-    width: root.artWidth
-    height: root.length
-    source: moundSource
-    saturation: root.lit ? 0.9 : -1
-    brightness: root.lit ? 0.1 : 0.2
+    id: sword
+    readonly property real h: root.length * 0.86
+    x: root.tipX - width / 2
+    y: root.tipY - h * 0.989
+    width: h * 14 / 46.5
+    height: h
+    source: root.lit ? "assets/sword.svg" : "assets/sword-grey.svg"
+    sourceSize: Qt.size(width * root.dpr, height * root.dpr)
     opacity: root.lit ? 1 : 0.85
-    colorization: root.lit ? 0.3 : 0
-    colorizationColor: "#f27a22"
-    Behavior on saturation { NumberAnimation { duration: 300 } }
-    Behavior on brightness { NumberAnimation { duration: 300 } }
-    Behavior on opacity { NumberAnimation { duration: 300 } }
-    Behavior on colorization { NumberAnimation { duration: 300 } }
+    // Leaning 30 degrees, hilt to the upper left, about the point.
+    transform: Rotation { origin.x: sword.width / 2; origin.y: sword.h * 0.989; angle: -30 }
+
+    Image {
+      anchors.fill: parent
+      visible: root.glowIn > 0
+      source: "assets/sword-heat.svg"
+      sourceSize: parent.sourceSize
+      opacity: root.glowIn * (0.45 + 0.55 * root.heat)
+    }
   }
 
-  ParticleSystem {
-    id: fire
-    running: root.animated
-    visible: root.animated
+  Image {
+    x: root.length * 0.16
+    y: root.length - height
+    width: root.length * 0.84
+    height: width * 12.5 / 36
+    source: root.lit ? "assets/mound.svg" : "assets/mound-grey.svg"
+    sourceSize: Qt.size(width * root.dpr, height * root.dpr)
+    opacity: root.lit ? 1 : 0.85
+  }
 
-    Emitter {
-      system: fire
-      group: "flame"
-      x: root.width - root.artWidth * 0.85; y: root.height * 0.8
-      width: root.artWidth * 0.7; height: 2
-      emitRate: 14
-      lifeSpan: 600
-      lifeSpanVariation: 200
-      size: root.height * 0.22
-      sizeVariation: root.height * 0.05
-      endSize: 1
-      velocity: AngleDirection { angle: -90; angleVariation: 18; magnitude: root.height * 0.4; magnitudeVariation: 3 }
+  Repeater {
+    model: [[-0.13, 0.36, 0.04], [0.1, 0.28, 0.05]]
+    Image {
+      required property var modelData
+      required property int index
+      readonly property real h: root.length * modelData[1]
+      visible: root.glowIn > 0
+      x: root.tipX + root.length * modelData[0] - width / 2
+      y: root.crest + root.length * modelData[2] - height
+      width: h * 0.45
+      height: h * (index === 0 ? root.lickA : root.lickB)
+      source: "assets/flame.svg"
+      sourceSize: Qt.size(h * 0.45 * root.dpr, h * root.dpr)
+      opacity: root.glowIn * (0.62 + 0.38 * root.heat)
     }
+  }
 
-    Emitter {
-      system: fire
-      group: "ember"
-      x: root.width - root.artWidth * 0.7; y: root.height * 0.78
-      width: root.artWidth * 0.4; height: 2
-      emitRate: 3
-      lifeSpan: 1100
-      lifeSpanVariation: 300
-      size: 1.6
-      endSize: 1
-      velocity: AngleDirection { angle: -90; angleVariation: 30; magnitude: root.height * 0.3; magnitudeVariation: 3 }
-    }
-
-    ImageParticle {
-      system: fire
-      groups: ["flame"]
-      source: "assets/flame.png"
-      colorVariation: 0.15
-      entryEffect: ImageParticle.None
-    }
-
-    ImageParticle {
-      system: fire
-      groups: ["ember"]
-      source: "assets/flame.png"
+  Repeater {
+    model: root.animated ? root.sparks.length : 0
+    Rectangle {
+      required property int index
+      readonly property var spark: root.sparks[index]
+      visible: spark.life > 0
+      x: spark.x
+      y: spark.y
+      width: Math.max(1, root.length * 0.06)
+      height: width
+      radius: width / 2
       color: "#ffd27a"
-      entryEffect: ImageParticle.None
+      opacity: spark.life / 11
     }
   }
 

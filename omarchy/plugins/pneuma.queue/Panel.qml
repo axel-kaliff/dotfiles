@@ -1,5 +1,8 @@
 import QtQuick
 import QtQuick.Controls as QQC
+import QtQuick.Effects
+import QtQuick.Particles
+import QtQuick.Shapes
 import Quickshell
 import qs.Commons
 import qs.Ui
@@ -9,6 +12,8 @@ import qs.Ui
 // click chooses it, and nothing is sent by choosing. A command runs only from
 // the confirmation (Confirm.qml); robot commands and gates run on the web page.
 // BarWidget.qml owns the data (Queue.qml) and the button to anchor against.
+// The look is the web page's bonfire (Tones.qml): embers rise from a warm glow
+// behind the cards while the panel is open.
 Panel {
   id: root
   moduleName: "pneuma.queue"
@@ -20,14 +25,8 @@ Panel {
   readonly property var barIdentity: hostWidget || root
 
   readonly property var cards: queue ? queue.cards : []
-  readonly property color foreground: bar ? bar.foreground : Color.foreground
-  readonly property color urgent: bar ? bar.urgent : Color.urgent
-  readonly property color accent: Color.accent
-  readonly property color amber: "#d9a441"
-  readonly property color dim: Qt.darker(foreground, 1.55)
-  readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
 
-  function alpha(c, a) { return Qt.rgba(c.r, c.g, c.b, a) }
+  Tones { id: tones }
 
   // ------------------------------------------------------------ selection
 
@@ -39,7 +38,7 @@ Panel {
   readonly property bool isRobot: card !== null && card.risk === "robot"
   readonly property bool runnable: card !== null && card.kind === "command" && !isRobot
   readonly property bool live: queue !== null && !queue.stale && queue.sending === ""
-  readonly property color tint: !card ? accent : isRobot ? urgent : card.kind === "question" ? accent : amber
+  readonly property bool pending: queue !== null && queue.sending !== ""
 
   readonly property bool emptyState: cards.length === 0 && queue !== null && (queue.stale || queue.loaded)
 
@@ -52,6 +51,8 @@ Panel {
   property string note: ""
   property var drafts: ({})
   property double now: Date.now()
+  // The card a send just settled, so its row burns away rather than fades.
+  property string burnId: ""
 
   function indexOfId(id) {
     for (var i = 0; i < cards.length; i++) if (cards[i].id === id) return i
@@ -71,8 +72,25 @@ Panel {
 
   function move(step) { select(Math.max(0, Math.min(cards.length - 1, (sel < 0 ? 0 : sel) + step))) }
 
-  onCardsChanged: reselect()
-  Component.onCompleted: reselect()
+  // The list draws from `rows`, kept in step with `cards` by id, so a new card
+  // rises in and a settled one leaves through the view's transitions.
+  ListModel { id: rows }
+
+  function syncRows() {
+    var ids = cards.map(function (c) { return c.id })
+    for (var i = rows.count - 1; i >= 0; i--) if (ids.indexOf(rows.get(i).cid) < 0) rows.remove(i)
+    for (var j = 0; j < cards.length; j++) {
+      var c = cards[j]
+      var row = { cid: c.id, title: c.title, kind: c.kind, risk: c.risk, created: c.created, origin: c.origin }
+      var at = -1
+      for (var k = j; k < rows.count; k++) if (rows.get(k).cid === c.id) { at = k; break }
+      if (at < 0) rows.insert(j, row)
+      else { if (at !== j) rows.move(at, j, 1); rows.set(j, row) }
+    }
+  }
+
+  onCardsChanged: { syncRows(); reselect() }
+  Component.onCompleted: { syncRows(); reselect() }
   onSelectedIdChanged: {
     chosen = -1
     armed = false
@@ -168,8 +186,15 @@ Panel {
   Connections {
     target: root.queue
     function onPosted(ok, id, route, message) {
-      if (!ok) { root.error = message; return }
+      if (!ok) {
+        root.error = message
+        if (root.confirming && confirmLoader.item) confirmLoader.item.shake()
+        else shake.restart()
+        return
+      }
       root.error = ""
+      root.burnId = id
+      herald.show(route === "answer" ? "Answer sent" : route === "run" ? "Run started" : "Rejected")
       if (route === "answer") delete root.drafts[id]
       if (route === "run") { root.confirming = false; root.say("Started " + id + " on r2d2; output on the web page") }
       if (route === "reject") root.say("Rejected " + id)
@@ -186,6 +211,8 @@ Panel {
     bar: root.bar
     open: root.opened
     focusTarget: keyCatcher
+    padding: 0
+    borderSpec: Border.flat(tones.border, 1)
     contentWidth: panel.fittedContentWidth(Style.space(760), 0.9 * panel.screenW)
     contentHeight: panel.fittedContentHeight(Style.space(520), 0.7 * panel.screenH)
 
@@ -216,468 +243,757 @@ Panel {
         else if (text === "/" && root.isQuestion && root.live) replyField.forceActiveFocus()
       }
 
-      Row {
-        visible: !root.emptyState
+      // ---- smoulder: a warm glow from below and embers drifting up, behind everything
+      Rectangle {
+        id: hearth
         anchors.fill: parent
-        spacing: 0
+        radius: Math.max(0, Style.cornerRadius - 1)
+        color: tones.bg
+        clip: true
 
-        // ---- list
-        Column {
-          id: listPane
-          width: Math.round(parent.width * 0.3)
-          height: parent.height
-          spacing: Style.space(4)
-
-          PanelSectionHeader {
-            width: parent.width
-            text: "QUEUE  " + root.cards.length + (root.queue && root.queue.stale && root.queue.loaded ? "  ·  " + root.stalePhrase() : "")
-            foreground: root.foreground
-            fontFamily: root.fontFamily
+        Shape {
+          anchors.fill: parent
+          opacity: root.confirming ? 0.45 : 1
+          Behavior on opacity { NumberAnimation { duration: 300 } }
+          ShapePath {
+            strokeWidth: -1
+            fillGradient: RadialGradient {
+              centerX: hearth.width / 2; centerY: hearth.height * 1.32
+              centerRadius: hearth.height * 0.95
+              focalX: centerX; focalY: centerY
+              GradientStop { position: 0; color: tones.alpha(root.confirming ? tones.blood : tones.ember, 0.22) }
+              GradientStop { position: 0.45; color: tones.alpha(tones.smoulder, 0.85) }
+              GradientStop { position: 1; color: tones.alpha(tones.smoulder, 0) }
+            }
+            PathRectangle { width: hearth.width; height: hearth.height }
           }
+        }
 
-          Repeater {
-            model: root.queue && !root.queue.loaded && !root.queue.stale ? 3 : 0
-            Rectangle {
-              width: listPane.width - Style.space(8)
-              height: Style.space(34)
-              radius: Style.cornerRadius
-              color: root.alpha(root.foreground, 0.08)
+        ParticleSystem {
+          id: smoulder
+          anchors.fill: parent
+          running: root.opened
+        }
+        ImageParticle {
+          anchors.fill: parent
+          system: smoulder
+          source: "assets/mote.png"
+          color: tones.ember
+          colorVariation: 0.12
+          alpha: 0.6
+          entryEffect: ImageParticle.Fade
+        }
+        Emitter {
+          system: smoulder
+          enabled: !root.confirming
+          x: parent.width * 0.04; y: parent.height - 6
+          width: parent.width * 0.92; height: 6
+          emitRate: 6
+          lifeSpan: 7000
+          lifeSpanVariation: 2500
+          size: Style.space(4)
+          sizeVariation: Style.space(2)
+          endSize: Style.space(1.5)
+          velocity: AngleDirection { angle: -90; angleVariation: 10; magnitude: Style.space(22); magnitudeVariation: Style.space(10) }
+          acceleration: PointDirection { xVariation: Style.space(5) }
+        }
+      }
+
+      // ---- header: the title, the count, and the herald's place
+      Item {
+        id: header
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        height: Style.space(42)
+
+        Row {
+          anchors.left: parent.left
+          anchors.leftMargin: Style.space(16)
+          anchors.verticalCenter: parent.verticalCenter
+          spacing: Style.space(10)
+
+          Diamond { anchors.verticalCenter: parent.verticalCenter; tint: tones.gold; size: Style.space(7) }
+          Text {
+            anchors.verticalCenter: parent.verticalCenter
+            text: "QUEUE"
+            color: tones.gold
+            font.family: tones.serif
+            font.pixelSize: Style.font.subtitle
+            font.letterSpacing: 4
+          }
+          Text {
+            anchors.verticalCenter: parent.verticalCenter
+            text: root.cards.length
+            color: root.cards.length > 0 ? tones.soapstone : tones.ash
+            font.family: tones.serif
+            font.pixelSize: Style.font.subtitle
+          }
+          Text {
+            visible: root.queue !== null && root.queue.stale && root.queue.loaded
+            anchors.verticalCenter: parent.verticalCenter
+            text: "·  " + (root.queue ? root.stalePhrase() : "")
+            color: tones.bloodLight
+            font.family: tones.serif
+            font.pixelSize: Style.font.caption
+            font.letterSpacing: 2
+          }
+        }
+
+        // A short gold caption after a send, the web page's herald: it takes
+        // no clicks and nothing waits for it.
+        Item {
+          id: herald
+          anchors.centerIn: parent
+          width: parent.width * 0.5
+          height: parent.height
+          opacity: 0
+          visible: opacity > 0
+          property string text: ""
+          property real spread: 2
+
+          function show(words) { text = words; heraldRun.restart() }
+
+          Rectangle {
+            anchors.centerIn: parent
+            width: parent.width
+            height: parent.height * 0.7
+            gradient: Gradient {
+              orientation: Gradient.Horizontal
+              GradientStop { position: 0; color: "transparent" }
+              GradientStop { position: 0.5; color: tones.alpha(tones.gold, 0.14) }
+              GradientStop { position: 1; color: "transparent" }
             }
           }
+          Text {
+            anchors.centerIn: parent
+            text: herald.text
+            color: tones.brightGold
+            font.family: tones.serif
+            font.pixelSize: Style.font.title
+            font.letterSpacing: herald.spread
+            font.capitalization: Font.AllUppercase
+          }
 
-          ListView {
-            id: list
-            width: parent.width
-            height: parent.height - y
-            clip: true
-            model: root.cards
-            boundsBehavior: Flickable.StopAtBounds
-
-            delegate: Rectangle {
-              required property var modelData
-              required property int index
-              readonly property bool selected: index === root.sel
-              width: list.width - Style.space(6)
-              height: Style.space(46)
-              radius: Style.cornerRadius
-              color: selected ? Style.selectedFillFor(root.foreground, root.accent)
-                : rowHover.hovered ? root.alpha(root.foreground, 0.08) : "transparent"
-
-              Rectangle {
-                width: 3
-                height: parent.height - Style.space(10)
-                anchors.verticalCenter: parent.verticalCenter
-                radius: 1.5
-                color: modelData.risk === "robot" ? root.urgent : modelData.kind === "question" ? root.accent : root.amber
-              }
-
-              Column {
-                anchors.left: parent.left
-                anchors.right: glyph.left
-                anchors.verticalCenter: parent.verticalCenter
-                anchors.leftMargin: Style.space(10)
-                anchors.rightMargin: Style.space(4)
-
-                Text {
-                  width: parent.width
-                  text: modelData.title
-                  textFormat: Text.PlainText
-                  elide: Text.ElideRight
-                  color: root.foreground
-                  font.family: root.fontFamily
-                  font.pixelSize: Style.font.body
-                }
-                Text {
-                  width: parent.width
-                  text: root.age(modelData.created) + "  ·  " + (modelData.origin !== "" ? modelData.origin : modelData.id)
-                  textFormat: Text.PlainText
-                  elide: Text.ElideRight
-                  color: root.dim
-                  font.family: root.fontFamily
-                  font.pixelSize: Style.font.caption
-                }
-              }
-
-              Text {
-                id: glyph
-                anchors.right: parent.right
-                anchors.rightMargin: Style.space(6)
-                anchors.verticalCenter: parent.verticalCenter
-                text: String.fromCodePoint(modelData.kind === "question" ? 0xF02D7 : modelData.kind === "gate" ? 0xF02A2 : 0xF018D)
-                color: root.dim
-                font.family: root.fontFamily
-                font.pixelSize: Style.font.body
-              }
-
-              HoverHandler { id: rowHover }
-              TapHandler { onTapped: root.select(index) }
+          ParallelAnimation {
+            id: heraldRun
+            NumberAnimation { target: herald; property: "spread"; from: 2; to: 7; duration: 1500; easing.type: Easing.OutCubic }
+            SequentialAnimation {
+              NumberAnimation { target: herald; property: "opacity"; from: 0; to: 1; duration: 200 }
+              PauseAnimation { duration: 850 }
+              NumberAnimation { target: herald; property: "opacity"; to: 0; duration: 450 }
             }
           }
         }
 
         Rectangle {
-          width: 1
-          height: parent.height
-          color: root.alpha(root.foreground, 0.15)
+          anchors.bottom: parent.bottom
+          width: parent.width
+          height: 1
+          gradient: Gradient {
+            orientation: Gradient.Horizontal
+            GradientStop { position: 0; color: "transparent" }
+            GradientStop { position: 0.5; color: tones.border }
+            GradientStop { position: 1; color: "transparent" }
+          }
         }
+      }
 
-        // ---- detail
-        Item {
-          id: detail
-          width: parent.width - listPane.width - 1
-          height: parent.height
+      Item {
+        id: body
+        anchors.top: header.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
 
-          Flickable {
-            id: flick
-            visible: root.card !== null && !root.confirming
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.top: parent.top
-            anchors.bottom: footer.top
-            anchors.leftMargin: Style.space(12)
-            anchors.bottomMargin: Style.space(6)
-            clip: true
-            contentHeight: column.implicitHeight
-            boundsBehavior: Flickable.StopAtBounds
-            QQC.ScrollBar.vertical: QQC.ScrollBar {}
+        Row {
+          visible: !root.emptyState
+          anchors.fill: parent
+          spacing: 0
+
+          // ---- list
+          Item {
+            id: listPane
+            width: Math.round(parent.width * 0.31)
+            height: parent.height
+            opacity: root.confirming ? 0.3 : 1
+            enabled: !root.confirming
+            Behavior on opacity { NumberAnimation { duration: 220 } }
 
             Column {
-              id: column
-              width: flick.width - Style.space(12)
-              spacing: Style.space(8)
-
-              Text {
-                width: parent.width
-                text: root.card ? root.card.title : ""
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                color: root.foreground
-                font.family: root.fontFamily
-                font.pixelSize: Style.font.title
-                font.bold: true
-              }
-
-              Row {
-                visible: root.card !== null && !root.isQuestion
-                spacing: Style.space(8)
-                Pill {
-                  text: root.card ? (root.card.risk || root.card.kind) : ""
-                  tint: root.tint
-                  fontFamily: root.fontFamily
-                }
-                Text {
-                  text: root.card ? root.card.id : ""
-                  color: root.dim
-                  font.family: root.fontFamily
-                  font.pixelSize: Style.font.caption
-                  anchors.verticalCenter: parent.verticalCenter
-                }
-              }
-
-              Rectangle {
-                visible: root.isRobot
-                width: parent.width
-                height: robotText.implicitHeight + Style.space(12)
-                radius: Style.cornerRadius
-                color: root.alpha(root.urgent, 0.2)
-                border.width: 1
-                border.color: root.urgent
-                Text {
-                  id: robotText
-                  anchors.centerIn: parent
-                  text: "Moves the robot. Run it from the web page."
-                  color: root.urgent
-                  font.family: root.fontFamily
-                  font.pixelSize: Style.font.body
-                  font.bold: true
-                }
-              }
-
-              TextEdit {
-                visible: text !== ""
-                width: parent.width
-                readOnly: true
-                selectByMouse: true
-                textFormat: TextEdit.PlainText
-                wrapMode: TextEdit.Wrap
-                text: root.card ? (root.isQuestion ? root.card.body : root.card.why) : ""
-                color: root.foreground
-                font.family: root.fontFamily
-                font.pixelSize: Style.font.body
-              }
-
+              x: Style.space(12)
+              y: Style.space(12)
+              spacing: Style.space(6)
               Repeater {
-                model: root.card ? root.card.links : []
-                Text {
-                  required property string modelData
-                  width: column.width
-                  text: modelData
-                  textFormat: Text.PlainText
-                  wrapMode: Text.WrapAnywhere
-                  color: /^https:\/\//.test(modelData) ? root.accent : root.dim
-                  font.family: root.fontFamily
-                  font.pixelSize: Style.font.bodySmall
-                  font.underline: /^https:\/\//.test(modelData)
-                  TapHandler { onTapped: root.openLink(modelData) }
+                model: root.queue && !root.queue.loaded && !root.queue.stale ? 3 : 0
+                Rectangle {
+                  width: listPane.width - Style.space(20)
+                  height: Style.space(50)
+                  radius: 2
+                  color: tones.alpha(tones.surface, 0.8)
+                  border.width: 1
+                  border.color: tones.alpha(tones.border, 0.35)
                 }
               }
+            }
 
-              Repeater {
-                id: optionRepeater
-                model: root.isQuestion ? root.card.options : []
+            ListView {
+              id: list
+              anchors.fill: parent
+              anchors.margins: Style.space(10)
+              anchors.leftMargin: Style.space(12)
+              clip: true
+              model: rows
+              spacing: Style.space(6)
+              boundsBehavior: Flickable.StopAtBounds
+              QQC.ScrollBar.vertical: Scroll {}
+
+              add: Transition {
+                NumberAnimation { property: "rise"; from: 0; to: 1; duration: 360; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "shown"; from: 0; to: 1; duration: 360 }
+              }
+              remove: Transition {
+                NumberAnimation { property: "burn"; from: 0; to: 1; duration: 460; easing.type: Easing.InQuad }
+              }
+              displaced: Transition {
+                NumberAnimation { property: "y"; duration: 280; easing.type: Easing.OutCubic }
+              }
+
+              delegate: Item {
+                id: row
+                required property string cid
+                required property string title
+                required property string kind
+                required property string risk
+                required property string created
+                required property string origin
+                readonly property bool selected: cid === root.selectedId
+                readonly property color edge: tones.kind({ kind: kind, risk: risk })
+                property real rise: 1
+                property real shown: 1
+                property real burn: 0
+
+                width: list.width - Style.space(10)
+                height: Style.space(50)
+                opacity: shown * (1 - burn)
+                transform: [
+                  Translate { y: (1 - row.rise) * Style.space(12) },
+                  Scale { origin.y: row.height / 2; yScale: 1 - 0.75 * row.burn }
+                ]
+
+                RectangularShadow {
+                  anchors.fill: plate
+                  visible: row.selected
+                  radius: 2
+                  blur: Style.space(12)
+                  color: tones.alpha(tones.gold, 0.32)
+                }
 
                 Rectangle {
-                  required property string modelData
-                  required property int index
-                  readonly property bool picked: index === root.chosen
-                  width: column.width
-                  height: optionRow.implicitHeight + Style.space(10)
-                  radius: Style.cornerRadius
-                  color: picked ? Style.selectedFillFor(root.foreground, root.accent)
-                    : optionHover.hovered ? root.alpha(root.foreground, 0.08) : "transparent"
-                  border.width: picked ? 1 : 0
-                  border.color: root.accent
+                  id: plate
+                  anchors.fill: parent
+                  radius: 2
+                  color: row.selected || rowHover.hovered ? tones.raised : tones.surface
+                  border.width: 1
+                  border.color: row.selected ? tones.gold : tones.alpha(tones.border, 0.6)
 
-                  Row {
-                    id: optionRow
+                  Rectangle {
+                    x: 1; y: 1
+                    width: 3
+                    height: parent.height - 2
+                    color: row.edge
+                  }
+
+                  Column {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
-                    anchors.margins: Style.space(8)
-                    spacing: Style.space(8)
+                    anchors.leftMargin: Style.space(13)
+                    anchors.rightMargin: Style.space(8)
+                    spacing: Style.space(3)
 
                     Text {
-                      id: optionNumber
-                      text: index + 1
-                      color: root.dim
-                      font.family: root.fontFamily
-                      font.pixelSize: Style.font.body
-                      font.bold: true
-                    }
-                    Text {
-                      width: parent.width - optionNumber.width - (tag.visible ? tag.width + parent.spacing : 0) - parent.spacing
-                      text: modelData
+                      width: parent.width
+                      text: row.title
                       textFormat: Text.PlainText
-                      wrapMode: Text.Wrap
-                      color: root.foreground
-                      font.family: root.fontFamily
+                      elide: Text.ElideRight
+                      color: row.selected ? tones.text : tones.alpha(tones.text, 0.88)
+                      font.family: tones.serif
+                      font.pixelSize: Style.font.title
+                    }
+                    Row {
+                      width: parent.width
+                      spacing: Style.space(6)
+                      Diamond { anchors.verticalCenter: parent.verticalCenter; tint: row.edge; size: Style.space(5) }
+                      Text {
+                        width: parent.width - Style.space(11)
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: row.cid + "  ·  " + root.age(row.created) + (row.origin !== "" ? "  ·  " + row.origin : "")
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        color: tones.ash
+                        font.family: tones.mono
+                        font.pixelSize: Style.font.caption
+                      }
+                    }
+                  }
+
+                  // The ember flash of a card that a send just settled.
+                  Rectangle {
+                    anchors.fill: parent
+                    radius: 2
+                    visible: row.cid === root.burnId && row.burn > 0
+                    opacity: row.burn < 0.3 ? row.burn / 0.3 : (1 - row.burn) / 0.7
+                    gradient: Gradient {
+                      orientation: Gradient.Horizontal
+                      GradientStop { position: 0; color: tones.soapstone }
+                      GradientStop { position: 0.45; color: tones.alpha(tones.ember, 0.8) }
+                      GradientStop { position: 1; color: tones.alpha(tones.blood, 0.2) }
+                    }
+                  }
+                }
+
+                HoverHandler { id: rowHover }
+                TapHandler { onTapped: root.select(root.indexOfId(row.cid)) }
+              }
+            }
+          }
+
+          Rectangle {
+            width: 1
+            height: parent.height
+            gradient: Gradient {
+              GradientStop { position: 0; color: tones.alpha(tones.border, 0.2) }
+              GradientStop { position: 0.5; color: tones.border }
+              GradientStop { position: 1; color: tones.alpha(tones.border, 0.2) }
+            }
+          }
+
+          // ---- detail
+          Item {
+            id: detail
+            width: parent.width - listPane.width - 1
+            height: parent.height
+
+            Flickable {
+              id: flick
+              visible: root.card !== null && !root.confirming
+              anchors.left: parent.left
+              anchors.right: parent.right
+              anchors.top: parent.top
+              anchors.bottom: footer.top
+              anchors.leftMargin: Style.space(18)
+              anchors.topMargin: Style.space(14)
+              anchors.bottomMargin: Style.space(8)
+              clip: true
+              contentHeight: column.implicitHeight
+              boundsBehavior: Flickable.StopAtBounds
+              QQC.ScrollBar.vertical: Scroll {}
+
+              Column {
+                id: column
+                width: flick.width - Style.space(18)
+                spacing: Style.space(10)
+
+                Row {
+                  spacing: Style.space(8)
+                  Diamond { anchors.verticalCenter: parent.verticalCenter; tint: tones.kind(root.card); size: Style.space(6) }
+                  Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: root.card ? root.card.id : ""
+                    color: tones.ash
+                    font.family: tones.mono
+                    font.pixelSize: Style.font.caption
+                  }
+                  Pill {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: root.card ? (root.card.risk || root.card.kind) : ""
+                    tint: tones.kind(root.card)
+                    ink: tones
+                  }
+                  Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: root.card ? root.age(root.card.created) + (root.card.origin !== "" ? "  ·  " + root.card.origin : "") : ""
+                    color: tones.ash
+                    font.family: tones.mono
+                    font.pixelSize: Style.font.caption
+                  }
+                }
+
+                Text {
+                  width: parent.width
+                  text: root.card ? root.card.title : ""
+                  textFormat: Text.PlainText
+                  wrapMode: Text.Wrap
+                  color: tones.text
+                  font.family: tones.serif
+                  font.pixelSize: Style.font.heading + 3
+                }
+
+                Rectangle {
+                  visible: root.isRobot
+                  width: parent.width
+                  height: robotText.implicitHeight + Style.space(16)
+                  radius: 2
+                  color: tones.alpha(tones.blood, 0.22)
+                  border.width: 1
+                  border.color: tones.bloodLight
+                  Text {
+                    id: robotText
+                    anchors.centerIn: parent
+                    text: "MOVES THE ROBOT  ·  RUN IT FROM THE WEB PAGE"
+                    color: tones.bloodLight
+                    font.family: tones.serif
+                    font.pixelSize: Style.font.body
+                    font.letterSpacing: 2
+                  }
+                }
+
+                TextEdit {
+                  visible: text !== ""
+                  width: parent.width
+                  readOnly: true
+                  selectByMouse: true
+                  textFormat: TextEdit.PlainText
+                  wrapMode: TextEdit.Wrap
+                  text: root.card ? (root.isQuestion ? root.card.body : root.card.why) : ""
+                  color: tones.alpha(tones.text, 0.9)
+                  selectionColor: tones.alpha(tones.gold, 0.35)
+                  font.family: tones.serif
+                  font.pixelSize: Style.font.title
+                }
+
+                Repeater {
+                  model: root.card ? root.card.links : []
+                  Text {
+                    required property string modelData
+                    width: column.width
+                    text: modelData
+                    textFormat: Text.PlainText
+                    wrapMode: Text.WrapAnywhere
+                    color: /^https:\/\//.test(modelData) ? tones.gold : tones.muted
+                    font.family: tones.mono
+                    font.pixelSize: Style.font.bodySmall
+                    font.underline: /^https:\/\//.test(modelData)
+                    TapHandler { onTapped: root.openLink(modelData) }
+                  }
+                }
+
+                Repeater {
+                  id: optionRepeater
+                  model: root.isQuestion ? root.card.options : []
+
+                  Rectangle {
+                    required property string modelData
+                    required property int index
+                    readonly property bool picked: index === root.chosen
+                    width: column.width
+                    height: optionRow.implicitHeight + Style.space(16)
+                    radius: 2
+                    color: picked || optionHover.hovered ? tones.raised : tones.surface
+                    border.width: 1
+                    border.color: picked ? tones.alpha(tones.gold, 0.75) : tones.alpha(tones.border, 0.6)
+
+                    Rectangle {
+                      anchors.fill: parent
+                      anchors.margins: 1
+                      visible: parent.picked
+                      gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0; color: tones.alpha(tones.gold, 0.24) }
+                        GradientStop { position: 0.75; color: tones.alpha(tones.gold, 0) }
+                      }
+                    }
+                    Rectangle {
+                      x: 1; y: 1
+                      width: 3
+                      height: parent.height - 2
+                      visible: parent.picked
+                      color: tones.gold
+                    }
+
+                    Row {
+                      id: optionRow
+                      anchors.left: parent.left
+                      anchors.right: parent.right
+                      anchors.verticalCenter: parent.verticalCenter
+                      anchors.leftMargin: Style.space(14)
+                      anchors.rightMargin: Style.space(10)
+                      spacing: Style.space(10)
+
+                      Text {
+                        id: optionNumber
+                        width: Style.space(12)
+                        text: index + 1
+                        color: parent.parent.picked ? tones.brightGold : tones.muted
+                        font.family: tones.serif
+                        font.pixelSize: Style.font.title
+                      }
+                      Text {
+                        width: parent.width - optionNumber.width - (tag.visible ? tag.width + parent.spacing : 0) - parent.spacing
+                        text: modelData
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        color: tones.text
+                        font.family: tones.serif
+                        font.pixelSize: Style.font.title
+                      }
+                      Pill {
+                        id: tag
+                        visible: index === root.queue.recIndex(root.card)
+                        text: "recommended"
+                        tint: tones.soapstone
+                        ink: tones
+                      }
+                    }
+
+                    HoverHandler { id: optionHover }
+                    TapHandler { onTapped: root.choose(index) }
+                  }
+                }
+
+                Text {
+                  visible: root.card !== null && !root.isQuestion
+                  text: "Runs in"
+                  color: tones.ash
+                  font.family: tones.serif
+                  font.pixelSize: Style.font.caption
+                  font.letterSpacing: 2
+                  font.capitalization: Font.AllUppercase
+                }
+                Text {
+                  visible: root.card !== null && !root.isQuestion
+                  width: parent.width
+                  text: root.card ? root.card.cwd : ""
+                  textFormat: Text.PlainText
+                  wrapMode: Text.WrapAnywhere
+                  color: tones.text
+                  font.family: tones.mono
+                  font.pixelSize: Style.font.body
+                }
+                Rectangle {
+                  visible: root.card !== null && !root.isQuestion
+                  width: parent.width
+                  height: Math.min(commandText.implicitHeight + Style.space(16), Style.space(180))
+                  radius: 2
+                  color: tones.alpha("#000000", 0.45)
+                  border.width: 1
+                  border.color: tones.alpha(tones.border, 0.8)
+
+                  Flickable {
+                    id: commandFlick
+                    anchors.fill: parent
+                    anchors.margins: Style.space(8)
+                    clip: true
+                    contentHeight: commandText.implicitHeight
+                    boundsBehavior: Flickable.StopAtBounds
+                    QQC.ScrollBar.vertical: Scroll {}
+
+                    TextEdit {
+                      id: commandText
+                      width: commandFlick.width - Style.space(10)
+                      readOnly: true
+                      selectByMouse: true
+                      textFormat: TextEdit.PlainText
+                      wrapMode: TextEdit.WrapAnywhere
+                      text: root.card ? root.card.command : ""
+                      color: tones.text
+                      selectionColor: tones.alpha(tones.gold, 0.35)
+                      font.family: tones.mono
                       font.pixelSize: Style.font.body
                     }
-                    Pill {
-                      id: tag
-                      visible: index === root.queue.recIndex(root.card)
-                      text: "recommended"
-                      tint: root.accent
-                      fontFamily: root.fontFamily
-                    }
-                  }
-
-                  HoverHandler { id: optionHover }
-                  TapHandler { onTapped: root.choose(index) }
-                }
-              }
-
-              Text {
-                visible: root.runnable || (root.card !== null && root.card.kind === "gate")
-                text: "RUNS IN"
-                color: root.dim
-                font.family: root.fontFamily
-                font.pixelSize: Style.font.caption
-                font.bold: true
-              }
-              Text {
-                visible: root.card !== null && !root.isQuestion
-                width: parent.width
-                text: root.card ? root.card.cwd : ""
-                textFormat: Text.PlainText
-                wrapMode: Text.WrapAnywhere
-                color: root.foreground
-                font.family: root.fontFamily
-                font.pixelSize: Style.font.body
-              }
-              Rectangle {
-                visible: root.card !== null && !root.isQuestion
-                width: parent.width
-                height: Math.min(commandText.implicitHeight + Style.space(12), Style.space(180))
-                radius: Style.cornerRadius
-                color: "transparent"
-                border.width: 1
-                border.color: root.alpha(root.foreground, 0.3)
-
-                Flickable {
-                  id: commandFlick
-                  anchors.fill: parent
-                  anchors.margins: Style.space(6)
-                  clip: true
-                  contentHeight: commandText.implicitHeight
-                  boundsBehavior: Flickable.StopAtBounds
-                  QQC.ScrollBar.vertical: QQC.ScrollBar {}
-
-                  TextEdit {
-                    id: commandText
-                    width: commandFlick.width - Style.space(10)
-                    readOnly: true
-                    selectByMouse: true
-                    textFormat: TextEdit.PlainText
-                    wrapMode: TextEdit.WrapAnywhere
-                    text: root.card ? root.card.command : ""
-                    color: root.foreground
-                    font.family: root.fontFamily
-                    font.pixelSize: Style.font.body
                   }
                 }
-              }
-              Text {
-                visible: root.card !== null && !root.isQuestion
-                text: "sha256 " + (root.card ? root.card.sha256.slice(0, 12) : "")
-                color: root.dim
-                font.family: root.fontFamily
-                font.pixelSize: Style.font.caption
+                Text {
+                  visible: root.card !== null && !root.isQuestion
+                  text: "sha256 " + (root.card ? root.card.sha256.slice(0, 12) : "")
+                  color: tones.ash
+                  font.family: tones.mono
+                  font.pixelSize: Style.font.caption
+                }
               }
             }
-          }
 
-          Loader {
-            id: confirmLoader
-            active: root.confirming
-            anchors.fill: parent
-            anchors.leftMargin: Style.space(12)
-            sourceComponent: Confirm {
-              card: root.card
-              sending: root.queue.sending !== ""
-              error: root.error
-              foreground: root.foreground
-              urgent: root.urgent
-              tint: root.tint
-              fontFamily: root.fontFamily
-              Component.onCompleted: focusField()
-              onConfirmed: root.runConfirmed()
-              onCancelled: root.confirming = false
-            }
-          }
-
-          // ---- footer
-          Column {
-            id: footer
-            visible: !root.confirming && root.card !== null
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.bottom: parent.bottom
-            anchors.leftMargin: Style.space(12)
-            spacing: Style.space(6)
-
-            Item {
-              id: replyWrap
-              visible: root.isQuestion
-              width: parent.width
-              height: replyField.implicitHeight
-
-              SequentialAnimation {
-                id: shake
-                NumberAnimation { target: replyWrap; property: "x"; to: 8; duration: 40 }
-                NumberAnimation { target: replyWrap; property: "x"; to: -8; duration: 80 }
-                NumberAnimation { target: replyWrap; property: "x"; to: 0; duration: 40 }
+            Loader {
+              id: confirmLoader
+              active: root.confirming
+              anchors.fill: parent
+              anchors.margins: Style.space(10)
+              sourceComponent: Confirm {
+                card: root.card
+                sending: root.pending
+                error: root.error
+                ink: tones
+                Component.onCompleted: focusField()
+                onConfirmed: root.runConfirmed()
+                onCancelled: root.confirming = false
               }
+            }
+
+            // ---- footer
+            Column {
+              id: footer
+              visible: !root.confirming && root.card !== null
+              anchors.left: parent.left
+              anchors.right: parent.right
+              anchors.bottom: parent.bottom
+              anchors.leftMargin: Style.space(18)
+              anchors.rightMargin: Style.space(18)
+              anchors.bottomMargin: Style.space(14)
+              spacing: Style.space(8)
 
               TextField {
                 id: replyField
+                visible: root.isQuestion
                 width: parent.width
                 enabled: root.live
                 placeholderText: "Your answer (optional)"
-                font.family: root.fontFamily
+                font.family: tones.serif
+                font.pixelSize: Style.font.title
+                color: tones.text
+                placeholderTextColor: tones.ash
+                selectionColor: tones.alpha(tones.gold, 0.35)
+                selectedTextColor: tones.text
+                background: Rectangle {
+                  radius: 2
+                  color: tones.alpha("#000000", 0.4)
+                  border.width: 1
+                  border.color: replyField.activeFocus ? tones.gold : tones.alpha(tones.border, 0.9)
+                }
                 onTextChanged: root.drafts[root.selectedId] = text
                 onAccepted: root.sendAnswer()
                 Keys.onEscapePressed: keyCatcher.forceActiveFocus()
               }
-            }
 
-            Text {
-              visible: text !== ""
-              width: parent.width
-              wrapMode: Text.Wrap
-              text: root.error !== "" ? root.error
-                : root.queue && root.queue.stale ? "Can't reach the queue (" + root.queue.reason + "); sending is off until it reconnects"
-                : root.note
-              color: root.error !== "" ? root.urgent : root.dim
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.bodySmall
-            }
+              Text {
+                id: status
+                visible: text !== ""
+                width: parent.width
+                wrapMode: Text.Wrap
+                text: root.error !== "" ? root.error
+                  : root.queue && root.queue.stale ? "Can't reach the queue (" + root.queue.reason + "); sending is off until it reconnects"
+                  : root.note
+                color: root.error !== "" ? tones.bloodLight : root.queue && root.queue.stale ? tones.soapstone : tones.muted
+                font.family: tones.serif
+                font.pixelSize: Style.font.body
+                transform: Translate { id: shakeShift }
 
-            Row {
-              spacing: Style.space(8)
-              Button {
-                visible: root.isQuestion
-                enabled: root.live
-                opacity: enabled ? 1 : 0.4
-                text: root.queue && root.queue.sending !== "" ? "Sending..." : "Send answer"
-                bordered: true
-                onClicked: root.sendAnswer()
+                // A refusal shakes the line it is written on.
+                SequentialAnimation {
+                  id: shake
+                  NumberAnimation { target: shakeShift; property: "x"; to: 5; duration: 50 }
+                  NumberAnimation { target: shakeShift; property: "x"; to: -5; duration: 70 }
+                  NumberAnimation { target: shakeShift; property: "x"; to: 5; duration: 70 }
+                  NumberAnimation { target: shakeShift; property: "x"; to: -5; duration: 60 }
+                  NumberAnimation { target: shakeShift; property: "x"; to: 0; duration: 50 }
+                }
               }
-              Button {
-                visible: root.runnable
-                enabled: root.live
-                opacity: enabled ? 1 : 0.4
-                text: "Run..."
-                bordered: true
-                onClicked: root.openConfirm()
-              }
-              Button {
-                visible: root.card !== null && !root.isQuestion
-                enabled: root.live
-                opacity: enabled ? 1 : 0.4
-                text: root.armed ? "Click again to reject" : "Reject"
-                foreground: root.armed ? root.urgent : Color.foreground
-                bordered: true
-                onClicked: root.reject()
-              }
-              Button {
-                text: "Web"
-                bordered: true
-                onClicked: { root.queue.web(); root.close() }
-              }
-            }
 
-            Text {
-              width: parent.width
-              wrapMode: Text.Wrap
-              text: root.isQuestion
-                ? "Enter send  ·  1-9 pick  ·  r recommended  ·  / write  ·  w web  ·  Esc close"
-                : root.runnable ? "x run...  ·  d reject  ·  w web  ·  Esc close"
-                : root.isRobot ? "run is web-only  ·  d reject  ·  w web  ·  Esc close"
-                : "run a gate from the web page  ·  d reject  ·  w web  ·  Esc close"
-              color: root.dim
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.caption
+              Row {
+                spacing: Style.space(8)
+                EmberButton {
+                  visible: root.isQuestion
+                  enabled: root.live || root.pending
+                  pending: root.pending
+                  text: root.pending ? "Sending..." : "Send answer"
+                  tone: tones.gold
+                  ink: tones
+                  onClicked: root.sendAnswer()
+                }
+                EmberButton {
+                  visible: root.runnable
+                  enabled: root.live
+                  text: "Run..."
+                  tone: tones.ember
+                  ink: tones
+                  onClicked: root.openConfirm()
+                }
+                EmberButton {
+                  visible: root.card !== null && !root.isQuestion
+                  enabled: root.live || root.pending
+                  pending: root.pending
+                  text: root.pending ? "Sending..." : root.armed ? "Click again to reject" : "Reject"
+                  tone: tones.bloodLight
+                  strong: root.armed
+                  ink: tones
+                  onClicked: root.reject()
+                }
+                EmberButton {
+                  text: "Web"
+                  tone: tones.muted
+                  ink: tones
+                  onClicked: { root.queue.web(); root.close() }
+                }
+              }
+
+              Text {
+                width: parent.width
+                wrapMode: Text.Wrap
+                text: root.isQuestion
+                  ? "Enter send  ·  1-9 pick  ·  r recommended  ·  / write  ·  w web  ·  Esc close"
+                  : root.runnable ? "x run...  ·  d reject  ·  w web  ·  Esc close"
+                  : root.isRobot ? "run is web-only  ·  d reject  ·  w web  ·  Esc close"
+                  : "run a gate from the web page  ·  d reject  ·  w web  ·  Esc close"
+                color: tones.ash
+                font.family: tones.mono
+                font.pixelSize: Style.font.caption
+              }
             }
           }
         }
-      }
 
-      // ---- empty and unreachable
-      Column {
-        visible: root.emptyState
-        anchors.centerIn: parent
-        spacing: Style.space(10)
+        // ---- empty and unreachable: the bonfire, lit while the queue rests
+        Column {
+          visible: root.emptyState
+          anchors.centerIn: parent
+          spacing: Style.space(12)
 
-        Sword {
-          anchors.horizontalCenter: parent.horizontalCenter
-          length: Style.space(56)
-        }
-        Text {
-          anchors.horizontalCenter: parent.horizontalCenter
-          text: root.queue && root.queue.stale ? "Can't reach the queue" : "Nothing waiting."
-          color: root.foreground
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.title
-        }
-        Text {
-          anchors.horizontalCenter: parent.horizontalCenter
-          text: root.queue && root.queue.stale ? root.queue.reason + "  ·  w web page  ·  Esc close" : "w web page  ·  Esc close"
-          color: root.dim
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.caption
+          Bonfire {
+            anchors.horizontalCenter: parent.horizontalCenter
+            implicitHeight: Math.min(Style.space(250), body.height - Style.space(110))
+            lit: !(root.queue && root.queue.stale)
+            running: root.opened && root.emptyState
+          }
+          Text {
+            anchors.horizontalCenter: parent.horizontalCenter
+            text: root.queue && root.queue.stale ? "CAN'T REACH THE QUEUE" : "NOTHING TO DECIDE"
+            color: root.queue && root.queue.stale ? tones.bloodLight : tones.gold
+            font.family: tones.serif
+            font.pixelSize: Style.font.heading + 2
+            font.letterSpacing: 6
+          }
+          Text {
+            anchors.horizontalCenter: parent.horizontalCenter
+            text: root.queue && root.queue.stale ? root.queue.reason + "  ·  w web page  ·  Esc close" : "w web page  ·  Esc close"
+            color: tones.ash
+            font.family: tones.mono
+            font.pixelSize: Style.font.caption
+          }
         }
       }
     }
+  }
+
+  // A thin gold scrollbar, shown only when there is more to scroll to.
+  component Scroll: QQC.ScrollBar {
+    id: scroll
+    contentItem: Rectangle {
+      implicitWidth: 3
+      radius: 1.5
+      color: tones.gold
+      opacity: scroll.size >= 1 ? 0 : scroll.active ? 0.7 : 0.3
+      Behavior on opacity { NumberAnimation { duration: 200 } }
+    }
+  }
+
+  // A small rotated square, the page's marker before an id.
+  component Diamond: Rectangle {
+    property real size: 6
+    property color tint: "#c9a55a"
+    width: size
+    height: size
+    rotation: 45
+    color: tint
+    antialiasing: true
   }
 }

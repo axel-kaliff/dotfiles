@@ -1,8 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 50">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="13 0 14 46.5">
   <defs>
-    <linearGradient id="h" x1="0" y1="28" x2="0" y2="46" gradientUnits="userSpaceOnUse">
+    <linearGradient id="h" x1="0" y1="27" x2="0" y2="46" gradientUnits="userSpaceOnUse">
       <stop offset="0" stop-color="#f27a22" stop-opacity="0"/>
-      <stop offset="0.6" stop-color="#e0561a" stop-opacity="0.8"/>
+      <stop offset="0.45" stop-color="#d1352b" stop-opacity="0.75"/>
+      <stop offset="0.75" stop-color="#ff8c2e"/>
       <stop offset="1" stop-color="#ffe6a8"/>
     </linearGradient>
   </defs>
