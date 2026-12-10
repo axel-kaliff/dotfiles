@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Controls as QQC
 import QtQuick.Effects
-import QtQuick.Particles
 import QtQuick.Shapes
 import Quickshell
 import qs.Commons
@@ -10,7 +9,7 @@ import qs.Ui
 // The open cards of the hq queue, oldest first, answered from the keyboard:
 // r then Enter takes the recommended option. Nothing is chosen until a key or
 // click chooses it, and nothing is sent by choosing. A command runs only from
-// the confirmation (Confirm.qml); robot commands and gates run on the web page.
+// the confirmation (Confirm.qml), gates included; robot commands run on the web page.
 // BarWidget.qml owns the data (Queue.qml) and the button to anchor against.
 // The look is the web page's bonfire (Tones.qml): embers rise from a warm glow
 // behind the cards while the panel is open.
@@ -36,7 +35,7 @@ Panel {
   readonly property var card: sel >= 0 ? cards[sel] : null
   readonly property bool isQuestion: card !== null && card.kind === "question"
   readonly property bool isRobot: card !== null && card.risk === "robot"
-  readonly property bool runnable: card !== null && card.kind === "command" && !isRobot
+  readonly property bool runnable: card !== null && !isQuestion && !isRobot
   readonly property bool live: queue !== null && !queue.stale && queue.sending === ""
   readonly property bool pending: queue !== null && queue.sending !== ""
 
@@ -172,7 +171,7 @@ Panel {
 
   function openConfirm() {
     if (!card || !live || isQuestion) return
-    if (!runnable) { say(isRobot ? "Run is web-only for robot commands" : "Run a gate from the web page"); return }
+    if (isRobot) { say("Run is web-only for robot commands"); return }
     confirmSha = card.sha256
     confirming = true
   }
@@ -271,33 +270,24 @@ Panel {
           }
         }
 
-        ParticleSystem {
-          id: smoulder
+        Motes {
           anchors.fill: parent
           running: root.opened
-        }
-        ImageParticle {
-          anchors.fill: parent
-          system: smoulder
-          source: "assets/mote.png"
-          color: tones.ember
-          colorVariation: 0.12
-          alpha: 0.6
-          entryEffect: ImageParticle.Fade
-        }
-        Emitter {
-          system: smoulder
-          enabled: !root.confirming
-          x: parent.width * 0.04; y: parent.height - 6
-          width: parent.width * 0.92; height: 6
-          emitRate: 6
-          lifeSpan: 7000
-          lifeSpanVariation: 2500
+          emitting: !root.confirming
+          sources: ["assets/mote-orange.svg"]
+          count: 60
+          box: Qt.rect(width * 0.04, height - 6, width * 0.92, 6)
+          rate: 6
+          life: 7000
+          lifeVariation: 2500
           size: Style.space(4)
           sizeVariation: Style.space(2)
           endSize: Style.space(1.5)
-          velocity: AngleDirection { angle: -90; angleVariation: 10; magnitude: Style.space(22); magnitudeVariation: Style.space(10) }
-          acceleration: PointDirection { xVariation: Style.space(5) }
+          speed: Style.space(22)
+          speedVariation: Style.space(10)
+          spread: 10
+          drift: Style.space(5)
+          peak: 0.6
         }
       }
 
@@ -941,8 +931,7 @@ Panel {
                 text: root.isQuestion
                   ? "Enter send  ·  1-9 pick  ·  r recommended  ·  / write  ·  w web  ·  Esc close"
                   : root.runnable ? "x run...  ·  d reject  ·  w web  ·  Esc close"
-                  : root.isRobot ? "run is web-only  ·  d reject  ·  w web  ·  Esc close"
-                  : "run a gate from the web page  ·  d reject  ·  w web  ·  Esc close"
+                  : "run is web-only  ·  d reject  ·  w web  ·  Esc close"
                 color: tones.ash
                 font.family: tones.mono
                 font.pixelSize: Style.font.caption

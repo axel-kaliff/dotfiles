@@ -1,10 +1,10 @@
 import QtQuick
-import QtQuick.Particles
 
 // The bonfire at rest, drawn large for the panel's empty state from the bar
 // icon's art: the coiled sword planted in its ash-and-bone mound, a living
 // fire (white-yellow at the core to deep red at the tips), embers and smoke.
-// Unlit it is the same scene grey and still. It moves only while `running`.
+// Unlit it is the same scene grey and still. It moves only while `running`,
+// stepped at 20 fps like the panel's embers.
 Item {
   id: root
 
@@ -36,12 +36,6 @@ Item {
     }
   }
 
-  ParticleSystem {
-    id: fire
-    anchors.fill: parent
-    running: root.running && root.lit
-  }
-
   Image {
     visible: root.lit
     x: root.tipX - width / 2
@@ -53,14 +47,22 @@ Item {
     opacity: 0.3 + 0.45 * root.heat
   }
 
-  ImageParticle {
+  Motes {
     anchors.fill: parent
-    system: fire
-    groups: ["smoke"]
-    source: "assets/mote.png"
-    color: "#8a8478"
-    opacity: 0.12
-    entryEffect: ImageParticle.Fade
+    visible: root.lit
+    running: root.running && root.lit
+    sources: ["assets/mote-smoke.svg"]
+    count: 14
+    box: Qt.rect(root.tipX - root.u * 7, root.u * 44, root.u * 14, root.u * 8)
+    rate: 2.5
+    life: 3600
+    lifeVariation: 600
+    size: root.u * 10
+    endSize: root.u * 30
+    speed: root.u * 9
+    speedVariation: root.u * 3
+    spread: 28
+    peak: 0.2
   }
 
   Image {
@@ -108,67 +110,42 @@ Item {
     }
   }
 
-  ImageParticle {
+  // Many small flames, white-yellow where they start to red where they die.
+  Motes {
     anchors.fill: parent
-    system: fire
-    groups: ["flame"]
-    source: "assets/mote.png"
-    colorTable: "assets/fire-ramp.png"
-    // Overlapping particles add up: the dense core burns white-yellow, the sparse tips stay red.
-    color: Qt.rgba(0.42, 0.42, 0.42, 0.3)
-    entryEffect: ImageParticle.Fade
-  }
-
-  ImageParticle {
-    anchors.fill: parent
-    system: fire
-    groups: ["ember"]
-    source: "assets/mote.png"
-    color: "#ffc070"
-    colorVariation: 0.08
-    entryEffect: ImageParticle.Fade
-  }
-
-  Emitter {
-    system: fire
-    group: "flame"
-    x: root.tipX - root.u * 11; y: root.base - root.u * 4
-    width: root.u * 22; height: root.u * 5
-    shape: EllipseShape {}
-    emitRate: 110
-    lifeSpan: 850
-    lifeSpanVariation: 250
+    visible: root.lit
+    running: root.running && root.lit
+    sources: ["assets/mote-core.svg", "assets/mote-yellow.svg", "assets/mote-orange.svg", "assets/mote-red.svg"]
+    count: 70
+    box: Qt.rect(root.tipX - root.u * 11, root.base - root.u * 4, root.u * 22, root.u * 5)
+    rate: 60
+    life: 850
+    lifeVariation: 250
     size: root.u * 13
     sizeVariation: root.u * 4
     endSize: root.u * 4
-    velocity: AngleDirection { angle: -90; angleVariation: 10; magnitude: root.u * 24; magnitudeVariation: root.u * 8 }
-    acceleration: PointDirection { y: -root.u * 14; xVariation: root.u * 4 }
+    speed: root.u * 30
+    speedVariation: root.u * 8
+    spread: 20
+    drift: root.u * 4
+    peak: 0.5
   }
 
-  Emitter {
-    system: fire
-    group: "ember"
-    x: root.tipX - root.u * 10; y: root.base - root.u * 6
-    width: root.u * 20; height: root.u * 4
-    emitRate: 5
-    lifeSpan: 2300
-    lifeSpanVariation: 600
-    size: root.u * 1.1
-    endSize: root.u * 0.5
-    velocity: AngleDirection { angle: -90; angleVariation: 22; magnitude: root.u * 24; magnitudeVariation: root.u * 8 }
-    acceleration: PointDirection { xVariation: root.u * 5 }
-  }
-
-  Emitter {
-    system: fire
-    group: "smoke"
-    x: root.tipX - root.u * 7; y: root.u * 44
-    width: root.u * 14; height: root.u * 8
-    emitRate: 2.5
-    lifeSpan: 3600
-    lifeSpanVariation: 600
-    size: root.u * 10
-    endSize: root.u * 30
-    velocity: AngleDirection { angle: -90; angleVariation: 14; magnitude: root.u * 9; magnitudeVariation: root.u * 3 }
+  Motes {
+    anchors.fill: parent
+    visible: root.lit
+    running: root.running && root.lit
+    sources: ["assets/mote-yellow.svg"]
+    count: 16
+    box: Qt.rect(root.tipX - root.u * 10, root.base - root.u * 6, root.u * 20, root.u * 4)
+    rate: 5
+    life: 2300
+    lifeVariation: 600
+    size: root.u * 1.6
+    endSize: root.u * 0.7
+    speed: root.u * 24
+    speedVariation: root.u * 8
+    spread: 44
+    drift: root.u * 5
   }
 }

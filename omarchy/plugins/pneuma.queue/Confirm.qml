@@ -60,7 +60,9 @@ Item {
     Row {
       spacing: Style.space(12)
       Text {
-        text: "Run on r2d2"
+        // A gate says what running it does; anything else runs a command.
+        text: root.card && root.card.kind === "gate"
+          && ({ "push": "Push to the remote", "github-write": "Write to GitHub" })[root.card.risk] || "Run on r2d2"
         color: ink.bloodLight
         font.family: ink.serif
         font.pixelSize: Style.font.heading + 3
