@@ -88,7 +88,7 @@ Item {
     stderr: StdioCollector { id: pollErr }
     onExited: function (code) {
       if (code !== 0 || !root.applyOpen(pollOut.text))
-        root.fail(pollErr.text.trim() || "queue API error")
+        root.fail(pollErr.text.trim().split("\n").pop() || "queue API error")
     }
   }
 

@@ -178,7 +178,6 @@ Panel {
   }
 
   // ----------------------------------------------------------------- view
-  Timer { id: dbgT; interval: 500; running: root.opened; repeat: true; onTriggered: console.warn('DBG focus catcher=' + keyCatcher.activeFocus + ' winActive=' + keyCatcher.Window.active) }
 
   KeyboardPanel {
     id: panel
@@ -194,6 +193,8 @@ Panel {
       id: keyCatcher
       anchors.fill: parent
       blocked: replyField.activeFocus || (confirmLoader.item !== null && confirmLoader.item.fieldFocused)
+      // Only d straight after d rejects: any other key, or a held d repeating, disarms.
+      Keys.onReleased: function (event) { if (event.text !== "d" || event.isAutoRepeat) root.armed = false }
       onCloseRequested: { if (root.confirming) root.confirming = false; else root.close() }
       onMoveRequested: function (dx, dy) { if (dy !== 0 && !root.confirming) root.move(dy) }
       onReturnRequested: {
@@ -594,7 +595,9 @@ Panel {
               visible: text !== ""
               width: parent.width
               wrapMode: Text.Wrap
-              text: root.error !== "" ? root.error : root.queue && root.queue.stale ? "reconnecting" : root.note
+              text: root.error !== "" ? root.error
+                : root.queue && root.queue.stale ? "Can't reach the queue (" + root.queue.reason + "); sending is off until it reconnects"
+                : root.note
               color: root.error !== "" ? root.urgent : root.dim
               font.family: root.fontFamily
               font.pixelSize: Style.font.bodySmall
@@ -604,18 +607,24 @@ Panel {
               spacing: Style.space(8)
               Button {
                 visible: root.isQuestion
+                enabled: root.live
+                opacity: enabled ? 1 : 0.4
                 text: root.queue && root.queue.sending !== "" ? "Sending..." : "Send answer"
                 bordered: true
                 onClicked: root.sendAnswer()
               }
               Button {
                 visible: root.runnable
+                enabled: root.live
+                opacity: enabled ? 1 : 0.4
                 text: "Run..."
                 bordered: true
                 onClicked: root.openConfirm()
               }
               Button {
                 visible: root.card !== null && !root.isQuestion
+                enabled: root.live
+                opacity: enabled ? 1 : 0.4
                 text: root.armed ? "Click again to reject" : "Reject"
                 foreground: root.armed ? root.urgent : Color.foreground
                 bordered: true
