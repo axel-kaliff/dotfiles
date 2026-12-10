@@ -28,12 +28,12 @@ hl.gesture({ fingers = 4, direction = "down", action = "special", workspace_name
 -- Ghostty instance, shown over whatever workspace is focused. Not a scratchpad
 -- in the music sense: no special workspace is ever displayed (that dims the
 -- desktop). hypr/bin/agents-dropdown parks the window on special:agents to
--- hide it and moves it back to show it. SUPER + A is Select all, so the key
--- carries ALT.
+-- hide it and moves it back to show it.
 o.window("^pneuma\\.agents$", {
   float = true,
   pin = true,
 })
 
-o.bind("SUPER + ALT + A", "Agents",
+hl.unbind("SUPER + A") -- was: Select all
+o.bind("SUPER + A", "Agents",
   os.getenv("HOME") .. "/.config/hypr/bin/agents-dropdown toggle")

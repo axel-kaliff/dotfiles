@@ -66,7 +66,7 @@ REMOTE
 # `agents`: its tabs are views of rows listed elsewhere).
 local_json() {
   {
-    claude agents --json --all | jq -c '.[]
+    timeout 10 claude agents --json --all | sed -n '/^\[/,$p' | jq -c '.[]
       | select(.id != null and (.status | IN("busy", "idle", "blocked")))
       | {key: "pneuma/\(.id)", host: "pneuma", id, name: (.name // .id), role: "local", cwd,
          state: (if .waitingFor or .status == "blocked" then "needs" elif .status == "busy" then "working" else "idle" end),
@@ -188,7 +188,7 @@ header)
     printf '\e[91mNo super-O is running on r2d2.\e[0m\n'; fi
   if [[ -n $stale && $at == never ]]; then printf '\e[91mr2d2 unreachable. Showing pneuma only.\e[0m\n'
   elif [[ -n $stale ]]; then printf '\e[91mr2d2 unreachable: %s\e[0m\n' "$(<"$C/status")"; fi
-  [[ -e $C/needs ]] && printf '\e[93mShowing sessions that need you only. n shows all.\e[0m\n'
+  if [[ -e $C/needs ]]; then printf '\e[93mShowing sessions that need you only. n shows all.\e[0m\n'; fi
   ;;
 preview)
   [[ $2 == help ]] && { echo "$HELP"; exit 0; }
