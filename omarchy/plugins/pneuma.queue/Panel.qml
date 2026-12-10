@@ -79,7 +79,7 @@ Panel {
     confirming = false
     error = ""
     replyField.text = drafts[selectedId] || ""
-    list.positionViewAtIndex(Math.max(0, sel), ListView.Contain)
+    list.positionViewAtIndex(Math.max(0, indexOfId(selectedId)), ListView.Contain)
   }
   onOpenedChanged: if (!opened) { confirming = false; armed = false }
 
