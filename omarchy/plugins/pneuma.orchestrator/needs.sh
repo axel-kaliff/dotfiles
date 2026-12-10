@@ -1,7 +1,7 @@
 #!/bin/bash
 # What needs the user, from hq on r2d2 and from local zellij panes; and the two
 # click actions. The hq token is read on r2d2 and never crosses the wire.
-#   needs.sh r2d2 | local                  rows as JSON lines, then "ok"
+#   needs.sh r2d2 | local                  rows as JSON lines, then "ok" (r2d2: waiting under a day)
 #   needs.sh open-r2d2 <name> <short-id>   focus or create the tab in the local zellij session agents
 #   needs.sh focus-local <session> <pane>  show a pane of a local zellij session
 set -euo pipefail
@@ -16,6 +16,7 @@ set -o pipefail
 printf 'Authorization: Bearer %s' "$(cat ~/.local/state/hq-dash/token)" |
   curl -fsS -m 5 -H @- http://127.0.0.1:8765/api/snapshot |
   jq -c '.sessions[] | select(.state | IN("prompt", "input", "failed"))
+    | select((.since // "") == "" or now - (.since | sub("\\.[0-9]+"; "") | fromdateiso8601) < 86400)
     | {key: ("r2d2/" + .shortId), where: "r2d2", id: .shortId, name, state,
        wait: ((.waitingFor // .ask // "") | if type == "string" then . else tojson end)}'
 echo ok

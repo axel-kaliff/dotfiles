@@ -26,8 +26,9 @@ def wrapw($n): split("\n")[] | reduce split(" ")[] as $w ({l: [], c: ""};
     if .c != "" and (.c | length) + 1 + ($w | length) > $n then .l += [.c] | .c = $w
     else .c = (if .c == "" then $w else .c + " " + $w end) end) | (.l + [.c])[];
 def secs: if (.since // "") == "" then null else now - (.since | sub("\\.[0-9]+"; "") | fromdateiso8601) end;
-# Stray sessions waiting over a week are dimmed.
-def old: .tree == false and .host == "r2d2" and ((secs // 0) > 604800);
+def needs: .state | IN("needs", "failed");
+# A session waiting over a day is old: dimmed, counted apart, skipped by tab.
+def old: needs and .host == "r2d2" and ((secs // 0) > 86400);
 def d($c): if old then "2;" + $c else $c end;
 def mk($s): {needs: "●", failed: "✖", working: "◐", idle: "○", stale: "–"}[$s];
 def word: {needs: " NEEDS ", failed: " FAILED ", working: "working", idle: "idle", stale: "stale"}[.state];
@@ -36,23 +37,43 @@ def markc: d({needs: "1;93", failed: "1;91", working: "32", idle: "2", stale: "2
 def namec: d({needs: "1;93", failed: "1;91", working: "0", idle: "0", stale: "2"}[.state]);
 def role: {super: {w: "SUPER", g: "\uf005", c: "1;34", wc: "1;34"}, sub: {w: "SUB", g: "\uf0e8", c: "34", wc: "1;34"},
   worker: {w: "WORK", g: "\uf013", c: "39", wc: "2"}, local: {w: "LOCAL", g: "\uf120", c: "36", wc: "2"}}[.role];
-def needs: .state | IN("needs", "failed");
-def group: if .host == "pneuma" then "pneuma" elif .tree then "r2d2" else "Waiting, no live orchestrator" end;
+def group: if .host == "pneuma" then "pneuma" elif .tree then "r2d2" elif old then "Waiting over a day" else "Also waiting" end;
 def ago: secs | if . == null then "" elif . < 60 then "\(floor)s" elif . < 3600 then "\(. / 60 | floor)m"
     elif . < 86400 then "\(. / 3600 | floor)h" else "\(. / 86400 | floor)d" end;
 def cpaint: . as $x | .t | paint($x.c);
 def counts($full): map(select(.key | startswith("gone/") | not)) as $r | [("needs", "failed", "working", "idle", "stale") as $s
-  | ($r | map(select(.state == $s)) | length) as $n | select($n > 0)
+  | ($r | map(select(.state == $s and (old | not))) | length) as $n | select($n > 0)
   | {t: "\(mk($s)) \($n)" + (if $full then " \({needs: "need you", failed: "failed", working: "working", idle: "idle", stale: "stale"}[$s])" else "" end),
-     c: {needs: "1;93", failed: "91", working: "32", idle: "2", stale: "2"}[$s]}];
+     c: {needs: "1;93", failed: "91", working: "32", idle: "2", stale: "2"}[$s]}]
+  + ($r | map(select(old)) | length | if . > 0 then [{t: "\(.)" + (if $full then " waiting over a day" else "" end), c: "2"}] else [] end);
 ';
 
-# Interactive sessions and the zellij pane each runs in: {"<short id>": {zsession, pane, busy}}.
+# Interactive sessions and the zellij pane each runs in: {"<short id>": {zsession, pane, busy, since, cwd}}.
 panes() {
-  jq -r '.[] | select(.kind == "interactive") | "\(.pid) \(.sessionId[0:8]) \(.status == "busy")"' | while read -r pid id busy; do
-    tr '\0' '\n' <"/proc/$pid/environ" | jq -Rn --arg id "$id" --argjson busy "$busy" '[inputs | capture("^ZELLIJ_(?<key>SESSION_NAME|PANE_ID)=(?<value>.*)$")]
-      | from_entries | select(.SESSION_NAME) | {($id): {zsession: .SESSION_NAME, pane: (.PANE_ID | tonumber), busy: $busy}}'
+  jq -r '.[] | select(.kind == "interactive") | "\(.pid) \(.sessionId[0:8]) \(.status == "busy") \(.startedAt) \(.cwd)"' | while read -r pid id busy started cwd; do
+    tr '\0' '\n' <"/proc/$pid/environ" | jq -Rn --arg id "$id" --argjson busy "$busy" --argjson started "$started" --arg cwd "$cwd" '[inputs | capture("^ZELLIJ_(?<key>SESSION_NAME|PANE_ID)=(?<value>.*)$")]
+      | from_entries | select(.SESSION_NAME) | {($id): {zsession: .SESSION_NAME, pane: (.PANE_ID | tonumber), busy: $busy, since: ($started / 1000 | todate), cwd: $cwd}}'
   done | jq -s 'add // {}'
+}
+
+# Show a local zellij pane: its tab, then the pane. A pane of `agents` is in the drop-down;
+# any other gets the Ghostty window attached to its session raised (or one opened), and
+# the drop-down hidden.
+show_pane() {
+  local tab_id pid addr=
+  tab_id=$(timeout 5 zellij -s "$1" action list-panes --all --json | jq -r --argjson p "$2" '.[] | select(.id == $p and (.is_plugin | not)) | .tab_id')
+  timeout 5 zellij -s "$1" action go-to-tab-by-id "$tab_id"
+  timeout 5 zellij -s "$1" action focus-pane-id "terminal_$2" || true # fails when the pane already has focus
+  if [[ $1 == agents ]]; then "$HOME/.config/hypr/bin/agents-dropdown" show; return; fi
+  pid=$(pgrep -x zellij -a | awk -v s="$1" '{ for (i = 2; i <= NF; i++) if ($i == "attach") a = 1; for (i = 2; i <= NF; i++) if (a && $i == s) { print $1; exit } a = 0 }')
+  while [[ -n $pid && $pid -gt 1 ]]; do
+    addr=$(hyprctl clients -j | jq -r --argjson p "$pid" '[.[] | select(.pid == $p)][0].address // empty')
+    [[ -n $addr ]] && break
+    pid=$(ps -o ppid= -p "$pid" | tr -d ' ')
+  done
+  if [[ -n $addr ]]; then hyprctl dispatch "hl.dsp.focus({ window = hl.get_window(\"address:$addr\") })" >/dev/null
+  else setsid -f uwsm-app -- ghostty --gtk-single-instance=false -e zellij attach "$1" >/dev/null 2>&1; fi
+  "$HOME/.config/hypr/bin/agents-dropdown" hide
 }
 
 remote() {
@@ -103,7 +124,7 @@ def parse: capture("^(?<ind> *)(?<name>.*) \\((?<id>[0-9a-f]{8})\\)(?: (?<st>[a-
   [range(0; $t | length) as $i | $t[$i] as $n | ($s[$n.id // ""] // {}) as $x
    | ([range(0; $i) | select($t[.].depth == $n.depth - 1)] | last) as $p
    | {key: $n.key, host: "r2d2", tree: true}
-     + ($x | rec) + ($r[0].panes[$n.id // ""] // {}) + {id: $n.id, name: $n.name,
+     + ($r[0].panes[$n.id // ""] // {}) + ($x | rec | with_entries(select(.value != null))) + {id: $n.id, name: $n.name,
       role: (if $n.depth == 0 then "super" elif $n.st == "alive" or ($n.id | not) then "sub" else "worker" end),
       parent: (if $p == null then null else $t[$p].key end),
       state: (if $n.st == "exited" then "stale" else ((($x.state // empty) | select(. != "done" and . != "stopped") | board)
@@ -122,14 +143,14 @@ ROWS='
    | map(select(($needs | not) or needs))) as $rows
 | ([$rows[] | (.guide | length) + 3 + (.name | length)] + [30] | max | if . > 34 then 34 else . end) as $W
 | def line: role as $r | namec as $nc | markc as $mc | wordc as $wc | d($r.wc) as $rc | word as $w | ago as $ag | needs as $nd | ($W - (.guide | length) - 3) as $nw
-    | "\(.key)\t\(.name)\t\(.state)\t" + (mk(.state) | paint($mc)) + "  " + (.guide | paint("2")) + ($r.g | paint($r.c)) + "  "
+    | "\(.key)\t\(.name)\t\(if old then "old" else .state end)\t" + (mk(.state) | paint($mc)) + "  " + (.guide | paint("2")) + ($r.g | paint($r.c)) + "  "
       + (.name | trunc($nw) | paint($nc)) + " " + ($r.w | trunc(5) | paint($rc))
       + " " + (.id // "—" | trunc(8) | paint("2")) + " " + ($w | paint($wc)) + sp(8 - ($w | length))
       + " " + ($ag | trunc(4) | paint("2"))
-      + (if $nd then " " + (.waiting | gsub("\\s+"; " ") | cut(60) | paint($mc)) else "" end);
+      + (if $nd then " " + (.waiting | gsub("\\s+"; " ") | cut(160) | paint($mc)) else "" end);
   def head($g; $rs): "hdr/\($g)\t\($g)\t-\t" + ($g | trunc($W + 1) | paint("1")) + ($rs | counts(false) | map(cpaint) | join(" · "));
   if ($rows | length) == 0 then "hdr/empty\t-\t-\t" + ("  Nothing needs you." | paint("2"))
-  else ("r2d2", "Waiting, no live orchestrator", "pneuma") as $g | ($rows | map(select(group == $g))) as $rs
+  else ("r2d2", "Also waiting", "Waiting over a day", "pneuma") as $g | ($rows | map(select(group == $g))) as $rs
     | select($rs | length > 0) | head($g; $rs), ($rs[] | line) end'
 
 HEADER='
@@ -164,7 +185,11 @@ r      refresh now
 /      search; esc or enter on an empty query returns
 j k    move (arrows too)
 ctrl-d ctrl-u  scroll this panel
-q esc  hide the drop-down'
+q esc  hide the drop-down
+
+super+a        show or hide the drop-down, from anywhere
+super+shift+a  back to this board, from anywhere
+ctrl-o ]       hand the keys back from a nested r2d2 session'
 
 needs_flag() { [[ -e $C/needs ]] && echo --needs || true; }
 
@@ -202,45 +227,40 @@ preview)
 open)
   host=${2%%/*} rest=${2#*/}
   [[ $rest =~ ^[A-Za-z0-9-]+(/[0-9]+)?$ ]]
-  if [[ $host == pneuma && $rest == */* ]]; then
-    # Show the pane where it lives (its tab, then the pane), raise the Ghostty window
-    # attached to that session or open one if none is, then hide the drop-down.
-    tab_id=$(timeout 5 zellij -s "${rest%/*}" action list-panes --all --json | jq -r --argjson p "${rest#*/}" '.[] | select(.id == $p and (.is_plugin | not)) | .tab_id')
-    timeout 5 zellij -s "${rest%/*}" action go-to-tab-by-id "$tab_id"
-    timeout 5 zellij -s "${rest%/*}" action focus-pane-id "terminal_${rest#*/}" || true # fails when the pane already has focus
-    pid=$(pgrep -x zellij -a | awk -v s="${rest%/*}" '{ for (i = 2; i <= NF; i++) if ($i == "attach") a = 1; for (i = 2; i <= NF; i++) if (a && $i == s) { print $1; exit } a = 0 }')
-    while [[ -n $pid && $pid -gt 1 ]]; do
-      addr=$(hyprctl clients -j | jq -r --argjson p "$pid" '[.[] | select(.pid == $p)][0].address // empty')
-      [[ -n $addr ]] && break
-      pid=$(ps -o ppid= -p "$pid" | tr -d ' ')
-    done
-    if [[ -n ${addr:-} ]]; then hyprctl dispatch "hl.dsp.focus({ window = hl.get_window(\"address:$addr\") })" >/dev/null
-    else setsid -f uwsm-app -- ghostty --gtk-single-instance=false -e zellij attach "${rest%/*}" >/dev/null 2>&1; fi
-    "$HOME/.config/hypr/bin/agents-dropdown" toggle
-    exit
-  fi
+  [[ $host == pneuma && $rest == */* ]] && { show_pane "${rest%/*}" "${rest#*/}"; exit; }
   read -r zs pane < <(jq -r --arg k "$2" '.[] | select(.key == $k) | "\(.zsession // "") \(.pane // "")"' "$C/sessions.json")
-  name=${3:0:24}
-  tab=${name//[^A-Za-z0-9._-]/_}-$rest
+  # A session already open in a local pane is shown there; otherwise it gets a tab here.
+  if [[ $host == r2d2 && -n $zs ]]; then
+    # An interactive session lives in a zellij pane on r2d2: show that pane, then attach to its session.
+    [[ $zs =~ ^[A-Za-z0-9_-]+$ && $pane =~ ^[0-9]+$ ]]
+    focus="export PATH=$REMOTE_PATH
+      t=\$(zellij -s $zs action list-panes --all --json | jq -r '.[] | select(.id == $pane and (.is_plugin | not)) | .tab_id')
+      zellij -s $zs action go-to-tab-by-id \$t; zellij -s $zs action focus-pane-id terminal_$pane"
+    cmd=(ssh -t r2d2 "$focus; zellij attach $zs")
+    match='.nested_session_name == $zs and (.pane_command // "" | test("ssh.*r2d2"))'
+  elif [[ $host == r2d2 ]]; then
+    cmd=(ssh -t r2d2 "export PATH=$REMOTE_PATH; claude attach $rest")
+    match='.pane_command // "" | test("ssh.*r2d2.*claude attach \($id)$")'
+  else
+    cmd=(claude attach "$rest")
+    match='.pane_command // "" | test("claude attach \($id)$") and (test("ssh") | not)'
+  fi
+  for s in $(timeout 5 zellij list-sessions -n | awk '!/EXITED/ { print $1 }'); do
+    found=$(timeout 5 zellij -s "$s" action list-panes --all --json | jq -r --arg zs "$zs" --arg id "$rest" \
+      "first(.[] | select((.is_plugin | not) and (.exited | not) and ($match)) | .id)")
+    [[ -z $found ]] && continue
+    if [[ -n $zs ]]; then timeout 10 ssh -o BatchMode=yes -o ConnectTimeout=5 r2d2 "$focus" >/dev/null || true; fi # focus fails when already there
+    show_pane "$s" "$found"
+    exit
+  done
+  if [[ -n $zs ]]; then tab=$host:$zs; else tab=${3:0:24}; fi
   # A tab can only be created while a client is attached; agents-dropdown starts one.
   for _ in {1..50}; do
     [[ $(zellij -s agents action list-clients 2>/dev/null | wc -l) -gt 1 ]] && break
     sleep 0.2
   done
   [[ $(zellij -s agents action list-clients | wc -l) -gt 1 ]] || { echo "no client attached to session agents" >&2; exit 1; }
-  if grep -qxF "$tab" <<<"$(zellij -s agents action query-tab-names)"; then
-    zellij -s agents action go-to-tab-name "$tab" >/dev/null
-  elif [[ $host == r2d2 && -n $zs ]]; then
-    # An interactive session lives in a zellij pane on r2d2: show that pane, then attach to its session.
-    [[ $zs =~ ^[A-Za-z0-9_-]+$ && $pane =~ ^[0-9]+$ ]]
-    zellij -s agents action new-tab --close-on-exit -n "$tab" -- ssh -t r2d2 "export PATH=$REMOTE_PATH
-      t=\$(zellij -s $zs action list-panes --all --json | jq -r '.[] | select(.id == $pane and (.is_plugin | not)) | .tab_id')
-      zellij -s $zs action go-to-tab-by-id \$t; zellij -s $zs action focus-pane-id terminal_$pane; zellij attach $zs" >/dev/null
-  elif [[ $host == r2d2 ]]; then
-    zellij -s agents action new-tab --close-on-exit -n "$tab" -- ssh -t r2d2 "export PATH=$REMOTE_PATH; claude attach $rest" >/dev/null
-  else
-    zellij -s agents action new-tab --close-on-exit -n "$tab" -- claude attach "$rest" >/dev/null
-  fi
+  zellij -s agents action new-tab --close-on-exit -n "$tab" -- "${cmd[@]}" >/dev/null
   ;;
 *)
   [[ -n ${ZELLIJ:-} ]] || { echo "agent-board runs inside zellij; start it with agents-dropdown." >&2; exit 1; }
@@ -251,7 +271,7 @@ open)
   (while sleep 15; do curl -s --unix-socket "$sock" http://fzf -d "$(bash -c "$reload")" >/dev/null || true; done) &
   trap 'kill $!' EXIT
   rows="f=; [[ -e \$C/needs ]] && f=--needs; echo \"reload($self rows \$f)\""
-  hide="$HOME/.config/hypr/bin/agents-dropdown toggle"
+  hide="$HOME/.config/hypr/bin/agents-dropdown hide"
   nav='j,k,n,r,q,?,/,tab'
   leave="clear-query+disable-search+change-prompt(  )+hide-input+rebind($nav)"
   next="f=; [[ -e \$C/needs ]] && f=--needs; $self rows \$f | awk -F'\\t' -v p=\$FZF_POS '\$3 == \"needs\" || \$3 == \"failed\" { n[++m] = NR } END { for (i = 1; i <= m; i++) if (n[i] > p) { print \"pos(\" n[i] \")\"; exit } if (m) print \"pos(\" n[1] \")\" }'"
