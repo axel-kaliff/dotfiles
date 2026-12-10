@@ -2,8 +2,12 @@
 # The hq dashboard queue on r2d2: reads the open cards, posts an answer, a
 # reject or a run, opens the web page. The dashboard token is read on r2d2 and
 # never crosses the wire, appears in an argument list or lands on this machine.
-#   queue.sh open                       open cards as one JSON array, oldest first
-#   queue.sh cached                     the last good `open` output, if any
+#   queue.sh poll                       {"open": open cards, oldest first,
+#                                        "runs": running commands, then those ended in
+#                                        the last 24 h, newest first, at most 20}
+#   queue.sh open                       poll's open cards alone, for the shell still
+#                                        running the QML from before runs were shown
+#   queue.sh cached                     the last good `poll` output, if any
 #   queue.sh post answer <id>           stdin, one line: {"option": "...", "text": "..."}
 #   queue.sh post reject <id>
 #   queue.sh post run <id> <sha256>
@@ -35,26 +39,43 @@ unreachable() {
   exit 11
 }
 
-cmd_open() {
+# The queue holds thousands of settled cards, so the runs are picked on r2d2;
+# a run's output is cut there to its last 8192 characters.
+cmd_poll() {
   local out rc=0
   out=$(r2d2 "$(cat <<'REMOTE'
 set -o pipefail
 printf 'Authorization: Bearer %s' "$(cat "${TOKEN:-$HOME/.local/state/hq-dash/token}")" |
   curl -fsS -m 10 -H @- "${URL:-http://127.0.0.1:8765}/api/queue" |
-  jq -c '[ (.items + .gates)[] | select(.status == "open")
-    | { id, kind, title, body: (.body // ""), options: (.options // []),
-        links: (.links // []), why: (.why // ""), risk: (.risk // ""),
-        cwd: (.cwd // ""), command: (.command // ""), sha256: (.sha256 // ""),
-        created, origin: (.for // "" | if type == "string" then . else tojson end) } ]
-    | sort_by(.created)'
+  jq -c '
+    # A timestamp as the server writes them (2026-12-10T21:00:05.123456+01:00) in epoch seconds.
+    def epoch: (.[0:19] + "Z" | fromdateiso8601) - (.[-6:] as $z
+      | if $z[0:1] == "+" or $z[0:1] == "-"
+        then (($z[1:3] | tonumber) * 3600 + ($z[4:6] | tonumber) * 60) * (if $z[0:1] == "-" then -1 else 1 end)
+        else 0 end);
+    (.items + .gates) as $all
+    | { open: [ $all[] | select(.status == "open")
+          | { id, kind, title, body: (.body // ""), options: (.options // []),
+              links: (.links // []), why: (.why // ""), risk: (.risk // ""),
+              cwd: (.cwd // ""), command: (.command // ""), sha256: (.sha256 // ""),
+              created, origin: (.for // "" | if type == "string" then . else tojson end) } ]
+          | sort_by(.created),
+        runs: ([ $all[] | select(.kind != "question" and .status == "approved") ] | sort_by(.approved) | reverse)
+          + ([ $all[] | select(.kind != "question" and (.status == "done" or .status == "failed")
+                 and (.result.at | type) == "string" and (.result.at | epoch) > now - 86400) ]
+             | sort_by(.result.at | epoch) | reverse | .[:20])
+          | map({ id, kind, title, risk: (.risk // ""), cwd: (.cwd // ""), command: (.command // ""),
+                  status, approved: (.approved // ""),
+                  result: (.result | if . == null then null else
+                    (.output // "") as $o | { rc, at, cut: ($o | length > 8192), output: $o[-8192:] } end) }) }'
 REMOTE
 )") || rc=$?
   ((rc == 0)) || unreachable "$rc"
-  jq -e 'type == "array"' <<<"$out" >/dev/null || { echo "bad queue reply" >&2; exit 11; }
+  jq -e '(.open | type) == "array" and (.runs | type) == "array"' <<<"$out" >/dev/null || { echo "bad queue reply" >&2; exit 11; }
   umask 077
   mkdir -p "$CACHE_DIR"
-  printf '%s\n' "$out" >"$CACHE_DIR/open.json.tmp"
-  mv "$CACHE_DIR/open.json.tmp" "$CACHE_DIR/open.json"
+  printf '%s\n' "$out" >"$CACHE_DIR/poll.json.tmp"
+  mv "$CACHE_DIR/poll.json.tmp" "$CACHE_DIR/poll.json"
   printf '%s\n' "$out"
 }
 
@@ -105,9 +126,10 @@ REMOTE
 }
 
 case ${1:-} in
-open) cmd_open ;;
-cached) cat "$CACHE_DIR/open.json" 2>/dev/null || true ;;
+poll) cmd_poll ;;
+open) cmd_poll | jq -c .open ;;
+cached) cat "$CACHE_DIR/poll.json" 2>/dev/null || true ;;
 post) shift; cmd_post "$@" ;;
 web) exec xdg-open http://127.0.0.1:8765/queue ;;
-*) echo "usage: queue.sh open|cached|post|web" >&2; exit 12 ;;
+*) echo "usage: queue.sh poll|open|cached|post|web" >&2; exit 12 ;;
 esac

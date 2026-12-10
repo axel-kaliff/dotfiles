@@ -10,6 +10,8 @@ import qs.Ui
 // One key, a (or the Accept button), accepts the selected card: a question
 // sends its recommended option, a command, gate or robot command runs. r or a
 // digit then Enter sends a chosen option; choosing alone sends nothing.
+// Under the cards, RUNS lists the commands running and those ended in the
+// last 24 h, with their output; a run takes no keys but j/k, w and Esc.
 // BarWidget.qml owns the data (Queue.qml) and the button to anchor against.
 // The look is the web page's bonfire (Tones.qml): embers rise from a warm glow
 // behind the cards while the panel is open.
@@ -24,6 +26,9 @@ Panel {
   readonly property var barIdentity: hostWidget || root
 
   readonly property var cards: queue ? queue.cards : []
+  readonly property var runs: queue ? queue.runs : []
+  // Open cards, then runs: one list for the view and for j/k.
+  readonly property var entries: cards.concat(runs)
 
   Tones { id: tones }
 
@@ -31,14 +36,20 @@ Panel {
 
   property string selectedId: ""
   property int lastIndex: 0
+  // Whether the selection is an open card, so a card that becomes a run hands it on.
+  property bool atCard: true
   readonly property int sel: indexOfId(selectedId)
-  readonly property var card: sel >= 0 ? cards[sel] : null
+  readonly property var entry: sel >= 0 ? entries[sel] : null
+  // Told apart by their own fields, not by index, which can lag a poll by a binding.
+  readonly property var card: entry !== null && entry.result === undefined ? entry : null
+  readonly property var run: entry !== null && entry.result !== undefined ? entry : null
   readonly property bool isQuestion: card !== null && card.kind === "question"
   readonly property bool isRobot: card !== null && card.risk === "robot"
   readonly property bool live: queue !== null && !queue.stale && queue.sending === ""
   readonly property bool pending: queue !== null && queue.sending !== ""
 
-  readonly property bool emptyState: cards.length === 0 && queue !== null && (queue.stale || queue.loaded)
+  readonly property bool emptyState: entries.length === 0 && queue !== null && (queue.stale || queue.loaded)
+  readonly property bool anyRunning: runs.some(function (r) { return r.status === "approved" })
 
   property int chosen: -1
   property string chosenText: ""
@@ -63,8 +74,15 @@ Panel {
   // Set by a press of a and cleared by its real release, so a held key accepts once.
   property bool aHeld: false
 
+  // Failed runs the user has selected, which lose their dot.
+  property var viewed: ({})
+  // Ended runs announced while the panel was closed, for the next open.
+  property var unheralded: []
+  // The opacity of a running row's mark, stepped by a slow timer.
+  property real pulse: 1
+
   function show() {
-    var c = cards[indexOfId(selectedId)]
+    var c = entries[indexOfId(selectedId)]
     shownId = selectedId
     shownSha = c ? c.sha256 || "" : ""
     shownAt = Date.now()
@@ -72,34 +90,41 @@ Panel {
   }
 
   function indexOfId(id) {
-    for (var i = 0; i < cards.length; i++) if (cards[i].id === id) return i
+    for (var i = 0; i < entries.length; i++) if (entries[i].id === id) return i
     return -1
   }
 
   function reselect() {
     var i = indexOfId(selectedId)
-    if (i < 0) i = Math.min(lastIndex, cards.length - 1)
+    // A card that settled, or just became a run, hands the selection to the open card in its place.
+    if (atCard && i >= cards.length && cards.length > 0) i = -1
+    if (i < 0) i = Math.min(lastIndex, (atCard && cards.length > 0 ? cards.length : entries.length) - 1)
     if (i >= 0) lastIndex = i
-    selectedId = i >= 0 ? cards[i].id : ""
+    atCard = i >= 0 && i < cards.length
+    selectedId = i >= 0 ? entries[i].id : ""
   }
 
   function select(i) {
-    if (i >= 0 && i < cards.length) { lastIndex = i; selectedId = cards[i].id }
+    if (i >= 0 && i < entries.length) { lastIndex = i; atCard = i < cards.length; selectedId = entries[i].id }
   }
 
-  function move(step) { select(Math.max(0, Math.min(cards.length - 1, (sel < 0 ? 0 : sel) + step))) }
+  function move(step) { select(Math.max(0, Math.min(entries.length - 1, (sel < 0 ? 0 : sel) + step))) }
 
-  // The list draws from `rows`, kept in step with `cards` by id, so a new card
-  // rises in and a settled one leaves through the view's transitions.
+  // The list draws from `rows`, kept in step with `entries` by id, so a new card
+  // rises in, an accepted one moves down into RUNS, and a settled one leaves
+  // through the view's transitions.
   ListModel { id: rows }
 
   function syncRows() {
-    var ids = cards.map(function (c) { return c.id })
+    var ids = entries.map(function (c) { return c.id })
     for (var i = rows.count - 1; i >= 0; i--) if (ids.indexOf(rows.get(i).cid) < 0) rows.remove(i)
-    for (var j = 0; j < cards.length; j++) {
-      var c = cards[j]
+    for (var j = 0; j < entries.length; j++) {
+      var c = entries[j]
       // The live queue sends created: null for gates; a ListModel cannot hold null.
-      var row = { cid: c.id, title: c.title, kind: c.kind, risk: c.risk, created: c.created || "", origin: c.origin }
+      var row = { cid: c.id, title: c.title, kind: c.kind, risk: c.risk, created: c.created || "", origin: c.origin || "",
+                  section: j < cards.length ? "" : "runs", status: j < cards.length ? "" : c.status,
+                  since: c.result ? c.result.at : c.approved || "",
+                  rc: c.result && c.result.rc !== null ? String(c.result.rc) : "" }
       var at = -1
       for (var k = j; k < rows.count; k++) if (rows.get(k).cid === c.id) { at = k; break }
       if (at < 0) rows.insert(j, row)
@@ -107,10 +132,13 @@ Panel {
     }
   }
 
-  onCardsChanged: { syncRows(); reselect() }
-  Component.onCompleted: { syncRows(); reselect() }
+  // A poll or a send sets cards and runs one after the other: sync once for both.
+  function resync() { syncRows(); reselect(); markViewed() }
+  onEntriesChanged: Qt.callLater(resync)
+  Component.onCompleted: resync()
   onSelectedIdChanged: {
     show()
+    markViewed()
     chosen = -1
     armed = false
     error = ""
@@ -118,8 +146,26 @@ Panel {
     list.positionViewAtIndex(Math.max(0, indexOfId(selectedId)), ListView.Contain)
   }
   onOpenedChanged: {
-    if (opened) show()
-    else { armed = false; aHeld = false }
+    if (opened) {
+      show()
+      announce(unheralded.filter(function (r) { return Date.now() - root.stamp(r.result.at) < 60000 }))
+      unheralded = []
+    } else { armed = false; aHeld = false }
+  }
+
+  function markViewed() {
+    var e = entries[indexOfId(selectedId)]
+    if (!e || e.status !== "failed" || viewed[e.id]) return
+    var next = Object.assign({}, viewed)
+    next[e.id] = true
+    viewed = next
+  }
+
+  function announce(ended) {
+    if (ended.length === 0) return
+    herald.show(ended.map(function (r) {
+      return r.status === "done" ? "Done " + r.id : "Failed " + r.id + "  ·  " + root.rcText(r.result.rc)
+    }).join("     "), ended.some(function (r) { return r.status === "failed" }) ? tones.bloodLight : tones.brightGold)
   }
 
   // A card that changed on the server while shown must be shown again (selected
@@ -137,10 +183,44 @@ Panel {
   Timer { id: noteTimer; interval: 6000; onTriggered: root.note = "" }
   Timer { id: armTimer; interval: 2000; onTriggered: root.armed = false }
   Timer { interval: 30000; running: root.opened; repeat: true; onTriggered: root.now = Date.now() }
+  // A selected running command counts its seconds.
+  Timer {
+    interval: 1000; repeat: true; triggeredOnStart: true
+    running: root.opened && root.run !== null && root.run.status === "approved"
+    onTriggered: root.now = Date.now()
+  }
+  // Running rows pulse like a pending button, stepped rather than at the display rate.
+  Timer {
+    interval: 100; repeat: true
+    running: root.opened && root.anyRunning
+    onTriggered: root.pulse = 0.45 + 0.2 * (1 + Math.cos(Date.now() / 1100 * Math.PI))
+  }
+
+  // A server timestamp (2026-12-10T21:00:05.123456+01:00) in ms.
+  function stamp(t) { return Date.parse(String(t).replace(/\.\d+/, "")) }
+
+  function clock(t) { return Qt.formatTime(new Date(stamp(t)), "HH:mm") }
+
+  function rcText(rc) { return rc === null ? "did not start" : "rc " + rc }
+
+  function runCaption(status, rc, since) {
+    if (status === "approved") return ["running " + age(since)]
+    return [status === "failed" && rc === "" ? "did not start" : "rc " + rc, age(since)]
+  }
+
+  function runStatus(r) {
+    if (r.status === "approved") {
+      var s = Math.max(0, Math.floor((now - stamp(r.approved)) / 1000))
+      var took = s < 60 ? s + "s" : s < 3600 ? Math.floor(s / 60) + "m " + s % 60 + "s" : Math.floor(s / 3600) + "h " + Math.floor(s % 3600 / 60) + "m"
+      return "Running since " + clock(r.approved) + "  ·  " + took
+    }
+    if (r.result.rc === null) return "FAILED  ·  did not start"
+    return r.status.toUpperCase() + "  ·  rc " + r.result.rc + "  ·  " + clock(r.result.at)
+  }
 
   function age(created) {
     if (!created) return ""
-    var minutes = Math.max(0, Math.floor((now - Date.parse(String(created).replace(/\.\d+/, ""))) / 60000))
+    var minutes = Math.max(0, Math.floor((now - stamp(created)) / 60000))
     return minutes < 60 ? minutes + "m" : minutes < 1440 ? Math.floor(minutes / 60) + "h" : Math.floor(minutes / 1440) + "d"
   }
 
@@ -228,10 +308,14 @@ Panel {
       root.burnId = id
       herald.show(route === "answer" ? "Answer sent" : route === "run" ? "Running " + id + "  ·  " + root.runRisk : "Rejected")
       if (route === "answer") delete root.drafts[id]
-      if (route === "run") root.say("Started " + id + " on r2d2; output on the web page")
+      if (route === "run") root.say("Started " + id + " on r2d2; its output shows under RUNS when it ends")
       if (route === "reject") root.say("Rejected " + id)
     }
     function onSettledElsewhere(id) { root.say(id + " was already settled elsewhere") }
+    function onRunsEnded(ended) {
+      if (root.opened) root.announce(ended)
+      else root.unheralded = root.unheralded.concat(ended)
+    }
   }
 
   // ----------------------------------------------------------------- view
@@ -366,9 +450,10 @@ Panel {
           opacity: 0
           visible: opacity > 0
           property string text: ""
+          property color tint: tones.brightGold
           property real spread: 2
 
-          function show(words) { text = words; heraldRun.restart() }
+          function show(words, tone = tones.brightGold) { text = words; tint = tone; heraldRun.restart() }
 
           Rectangle {
             anchors.centerIn: parent
@@ -377,14 +462,14 @@ Panel {
             gradient: Gradient {
               orientation: Gradient.Horizontal
               GradientStop { position: 0; color: "transparent" }
-              GradientStop { position: 0.5; color: tones.alpha(tones.gold, 0.14) }
+              GradientStop { position: 0.5; color: tones.alpha(herald.tint, 0.14) }
               GradientStop { position: 1; color: "transparent" }
             }
           }
           Text {
             anchors.centerIn: parent
             text: herald.text
-            color: tones.brightGold
+            color: herald.tint
             font.family: tones.serif
             font.pixelSize: Style.font.title
             font.letterSpacing: herald.spread
@@ -426,12 +511,13 @@ Panel {
           visible: !root.emptyState
           anchors.fill: parent
           spacing: 0
-          // Cached as a texture, so the embers moving behind it do not redraw every card each frame.
-          layer.enabled: true
 
           // ---- list
           Item {
             id: listPane
+            // Each pane is cached as a texture, so the embers moving behind do not
+            // redraw it every frame, and a pulsing row redraws the list alone.
+            layer.enabled: true
             width: Math.round(parent.width * 0.31)
             height: parent.height
 
@@ -463,6 +549,24 @@ Panel {
               boundsBehavior: Flickable.StopAtBounds
               QQC.ScrollBar.vertical: Scroll {}
 
+              section.property: "section"
+              section.delegate: Item {
+                required property string section
+                width: list.width - Style.space(10)
+                height: section === "" ? 0 : Style.space(34)
+                Text {
+                  visible: parent.section !== ""
+                  anchors.left: parent.left
+                  anchors.bottom: parent.bottom
+                  anchors.bottomMargin: Style.space(8)
+                  text: "RUNS"
+                  color: tones.ash
+                  font.family: tones.serif
+                  font.pixelSize: Style.font.caption
+                  font.letterSpacing: 4
+                }
+              }
+
               add: Transition {
                 NumberAnimation { property: "rise"; from: 0; to: 1; duration: 360; easing.type: Easing.OutCubic }
                 NumberAnimation { property: "shown"; from: 0; to: 1; duration: 360 }
@@ -478,6 +582,7 @@ Panel {
                   NumberAnimation { property: "y"; duration: 300; easing.type: Easing.OutCubic }
                 }
               }
+              move: Transition { NumberAnimation { property: "y"; duration: 300; easing.type: Easing.OutCubic } }
 
               delegate: Item {
                 id: row
@@ -487,8 +592,17 @@ Panel {
                 required property string risk
                 required property string created
                 required property string origin
+                required property string section
+                required property string status
+                required property string since
+                required property string rc
                 readonly property bool selected: cid === root.selectedId
-                readonly property color edge: tones.kind({ kind: kind, risk: risk })
+                readonly property bool isRun: section !== ""
+                readonly property color edge: status === "approved" ? tones.ember
+                  : status === "done" ? tones.alpha(tones.gold, 0.45)
+                  : status === "failed" ? tones.bloodLight
+                  : tones.kind({ kind: kind, risk: risk })
+                readonly property real mark: status === "approved" ? root.pulse : 1
                 property real rise: 1
                 property real shown: 1
                 property real burn: 0
@@ -522,6 +636,19 @@ Panel {
                     width: 3
                     height: parent.height - 2
                     color: row.edge
+                    opacity: row.mark
+                  }
+
+                  // A failed run the user has not selected yet.
+                  Text {
+                    id: dot
+                    visible: row.status === "failed" && !row.selected && !root.viewed[row.cid]
+                    anchors.right: parent.right
+                    anchors.rightMargin: Style.space(8)
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "●"
+                    color: tones.bloodLight
+                    font.pixelSize: Style.font.caption
                   }
 
                   Column {
@@ -529,7 +656,7 @@ Panel {
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.leftMargin: Style.space(13)
-                    anchors.rightMargin: Style.space(8)
+                    anchors.rightMargin: dot.visible ? Style.space(22) : Style.space(8)
                     spacing: Style.space(3)
 
                     Text {
@@ -537,18 +664,32 @@ Panel {
                       text: row.title
                       textFormat: Text.PlainText
                       elide: Text.ElideRight
-                      color: row.selected ? tones.text : tones.alpha(tones.text, 0.88)
+                      color: row.selected ? tones.text : row.isRun ? tones.muted : tones.alpha(tones.text, 0.88)
                       font.family: tones.serif
                       font.pixelSize: Style.font.title
                     }
                     Row {
                       width: parent.width
                       spacing: Style.space(6)
-                      Diamond { anchors.verticalCenter: parent.verticalCenter; tint: row.edge; size: Style.space(5) }
+                      Diamond {
+                        visible: row.status !== "done"
+                        anchors.verticalCenter: parent.verticalCenter
+                        tint: row.edge
+                        size: Style.space(5)
+                        opacity: row.mark
+                      }
+                      Text {
+                        visible: row.status === "done"
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "✓"
+                        color: tones.alpha(tones.gold, 0.7)
+                        font.pixelSize: Style.font.caption
+                      }
                       Text {
                         width: parent.width - Style.space(11)
                         anchors.verticalCenter: parent.verticalCenter
-                        text: [row.cid, root.age(row.created), row.origin].filter(Boolean).join("  ·  ")
+                        text: [row.cid].concat(row.isRun ? root.runCaption(row.status, row.rc, row.since)
+                          : [root.age(row.created), row.origin]).filter(Boolean).join("  ·  ")
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
                         color: tones.ash
@@ -592,12 +733,13 @@ Panel {
           // ---- detail
           Item {
             id: detail
+            layer.enabled: true
             width: parent.width - listPane.width - 1
             height: parent.height
 
             Flickable {
               id: flick
-              visible: root.card !== null
+              visible: root.entry !== null
               anchors.left: parent.left
               anchors.right: parent.right
               anchors.top: parent.top
@@ -617,23 +759,23 @@ Panel {
 
                 Row {
                   spacing: Style.space(8)
-                  Diamond { anchors.verticalCenter: parent.verticalCenter; tint: tones.kind(root.card); size: Style.space(6) }
+                  Diamond { anchors.verticalCenter: parent.verticalCenter; tint: tones.kind(root.entry); size: Style.space(6) }
                   Text {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: root.card ? root.card.id : ""
+                    text: root.entry ? root.entry.id : ""
                     color: tones.ash
                     font.family: tones.mono
                     font.pixelSize: Style.font.caption
                   }
                   Pill {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: root.card ? (root.card.risk || root.card.kind) : ""
-                    tint: tones.kind(root.card)
+                    text: root.entry ? (root.entry.risk || root.entry.kind) : ""
+                    tint: tones.kind(root.entry)
                     ink: tones
                   }
                   Text {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: root.card ? [root.age(root.card.created), root.card.origin].filter(Boolean).join("  ·  ") : ""
+                    text: root.entry ? [root.age(root.entry.created), root.entry.origin].filter(Boolean).join("  ·  ") : ""
                     color: tones.ash
                     font.family: tones.mono
                     font.pixelSize: Style.font.caption
@@ -642,7 +784,7 @@ Panel {
 
                 Text {
                   width: parent.width
-                  text: root.card ? root.card.title : ""
+                  text: root.entry ? root.entry.title : ""
                   textFormat: Text.PlainText
                   wrapMode: Text.Wrap
                   color: tones.text
@@ -773,7 +915,7 @@ Panel {
                 }
 
                 Text {
-                  visible: root.card !== null && !root.isQuestion
+                  visible: root.entry !== null && !root.isQuestion
                   text: "Runs in"
                   color: tones.ash
                   font.family: tones.serif
@@ -782,9 +924,9 @@ Panel {
                   font.capitalization: Font.AllUppercase
                 }
                 Text {
-                  visible: root.card !== null && !root.isQuestion
+                  visible: root.entry !== null && !root.isQuestion
                   width: parent.width
-                  text: root.card ? root.card.cwd : ""
+                  text: root.entry ? root.entry.cwd : ""
                   textFormat: Text.PlainText
                   wrapMode: Text.WrapAnywhere
                   color: tones.text
@@ -792,7 +934,7 @@ Panel {
                   font.pixelSize: Style.font.body
                 }
                 Rectangle {
-                  visible: root.card !== null && !root.isQuestion
+                  visible: root.entry !== null && !root.isQuestion
                   width: parent.width
                   height: Math.min(commandText.implicitHeight + Style.space(16), Style.space(180))
                   radius: 2
@@ -816,7 +958,7 @@ Panel {
                       selectByMouse: true
                       textFormat: TextEdit.PlainText
                       wrapMode: TextEdit.WrapAnywhere
-                      text: root.card ? root.card.command : ""
+                      text: root.entry ? root.entry.command : ""
                       color: tones.text
                       selectionColor: tones.alpha(tones.gold, 0.35)
                       font.family: tones.mono
@@ -831,13 +973,69 @@ Panel {
                   font.family: tones.mono
                   font.pixelSize: Style.font.caption
                 }
+
+                // ---- a run: its status, then its output, scrolled to the end
+                Text {
+                  visible: root.run !== null
+                  width: parent.width
+                  text: root.run ? root.runStatus(root.run) : ""
+                  wrapMode: Text.Wrap
+                  color: !root.run ? tones.ash : root.run.status === "approved" ? tones.soapstone
+                    : root.run.status === "done" ? tones.gold : tones.bloodLight
+                  font.family: tones.serif
+                  font.pixelSize: Style.font.body
+                  font.letterSpacing: 2
+                }
+                Text {
+                  visible: root.run !== null && root.run.result !== null && root.run.result.cut
+                  text: "earlier output cut"
+                  color: tones.ash
+                  font.family: tones.mono
+                  font.pixelSize: Style.font.caption
+                }
+                Rectangle {
+                  visible: root.run !== null && root.run.result !== null
+                  width: parent.width
+                  height: Math.max(Style.space(120), Math.min(outText.implicitHeight + Style.space(16), flick.height - y))
+                  radius: 2
+                  color: tones.alpha("#000000", 0.45)
+                  border.width: 1
+                  border.color: tones.alpha(root.run && root.run.status === "failed" ? tones.bloodLight : tones.border, 0.8)
+
+                  Flickable {
+                    id: outFlick
+                    anchors.fill: parent
+                    anchors.margins: Style.space(8)
+                    clip: true
+                    contentHeight: outText.implicitHeight
+                    boundsBehavior: Flickable.StopAtBounds
+                    QQC.ScrollBar.vertical: Scroll {}
+                    function toEnd() { contentY = Math.max(0, contentHeight - height) }
+                    onContentHeightChanged: toEnd()
+
+                    TextEdit {
+                      id: outText
+                      width: outFlick.width - Style.space(10)
+                      readOnly: true
+                      selectByMouse: true
+                      textFormat: TextEdit.PlainText
+                      wrapMode: TextEdit.WrapAtWordBoundaryOrAnywhere
+                      text: root.run && root.run.result ? root.run.result.output || "(no output)" : ""
+                      color: root.run && root.run.result && root.run.result.output ? tones.text : tones.ash
+                      selectionColor: tones.alpha(tones.gold, 0.35)
+                      font.family: tones.mono
+                      font.pixelSize: Style.font.bodySmall
+                      onTextChanged: Qt.callLater(outFlick.toEnd)
+                    }
+                  }
+                }
               }
             }
 
             // ---- footer
             Column {
               id: footer
-              visible: root.card !== null
+              visible: root.entry !== null
               anchors.left: parent.left
               anchors.right: parent.right
               anchors.bottom: parent.bottom
@@ -935,8 +1133,8 @@ Panel {
               Text {
                 width: parent.width
                 wrapMode: Text.Wrap
-                text: root.isQuestion
-                  ? "a accept recommended  ·  1-9 or r, then Enter send  ·  / write  ·  w web  ·  Esc close"
+                text: root.run !== null ? "w web  ·  j/k move  ·  Esc close"
+                  : root.isQuestion ? "a accept recommended  ·  1-9 or r, then Enter send  ·  / write  ·  w web  ·  Esc close"
                   : root.isRobot ? "a accept (moves the robot)  ·  d d reject  ·  w web  ·  Esc close"
                   : "a accept (runs it now)  ·  d d reject  ·  w web  ·  Esc close"
                 color: tones.ash
@@ -955,7 +1153,7 @@ Panel {
 
           Bonfire {
             anchors.horizontalCenter: parent.horizontalCenter
-            implicitHeight: Math.min(Style.space(300), body.height - Style.space(110))
+            implicitHeight: Math.min(Style.space(380), body.height - Style.space(110))
             lit: !(root.queue && root.queue.stale)
             running: root.opened && root.emptyState
           }

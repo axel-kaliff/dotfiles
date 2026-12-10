@@ -2,8 +2,9 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-// The open cards of the hq queue, polled through queue.sh, and the three posts
-// that settle one. Panel.qml shows them; BarWidget.qml shows the count.
+// The open cards of the hq queue and its recent runs, polled through queue.sh,
+// and the three posts that settle a card. Panel.qml shows them; BarWidget.qml
+// shows the count of open cards.
 Item {
   id: root
   visible: false
@@ -14,6 +15,11 @@ Item {
 
   property var cards: []
   readonly property int count: cards.length
+  // Running commands, then those ended in the last 24 h, newest first (queue.sh poll).
+  property var runs: []
+  // Ids of runs seen running, so that each end is announced once.
+  property var watching: ({})
+  signal runsEnded(var ended)
   property bool stale: false
   property double staleSince: 0
   property string reason: ""
@@ -60,13 +66,21 @@ Item {
   function applyOpen(text) {
     var next
     try { next = JSON.parse(text) } catch (e) { return false }
-    if (!Array.isArray(next)) return false
-    cards = next
+    if (!next || !Array.isArray(next.open) || !Array.isArray(next.runs)) return false
+    cards = next.open
+    runs = next.runs
+    var ended = next.runs.filter(function (r) {
+      if (r.status === "approved") { root.watching[r.id] = true; return false }
+      if (!root.watching[r.id]) return false
+      delete root.watching[r.id]
+      return true
+    })
+    if (ended.length > 0) runsEnded(ended)
     stale = false
     failures = 0
     loaded = true
     if (refused !== "") {
-      var gone = !next.some(function (c) { return c.id === root.refused })
+      var gone = !next.open.some(function (c) { return c.id === root.refused })
       var id = refused
       refused = ""
       if (gone) settledElsewhere(id)
@@ -83,7 +97,7 @@ Item {
 
   Process {
     id: poll
-    command: [root.script, "open"]
+    command: [root.script, "poll"]
     stdout: StdioCollector { id: pollOut }
     stderr: StdioCollector { id: pollErr }
     onExited: function (code) {
@@ -117,6 +131,13 @@ Item {
       root.sending = ""
       var message = ""
       if (code === 0) {
+        // A run shows as running at once; the next poll confirms it.
+        var c = root.cards.filter(function (x) { return x.id === id })[0]
+        if (route === "run" && c) {
+          root.watching[id] = true
+          root.runs = [{ id: id, kind: c.kind, title: c.title, risk: c.risk, cwd: c.cwd, command: c.command,
+                         status: "approved", approved: new Date().toISOString(), result: null }].concat(root.runs)
+        }
         root.remove(id)
       } else if (code === 10) {
         try { message = JSON.parse(sendOut.text).error } catch (e) { message = "request refused" }
