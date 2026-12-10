@@ -2,9 +2,10 @@ import QtQuick
 import QtQuick.Effects
 import QtQuick.Particles
 
-// The queue's sword. Grey and still at rest; coloured with a heated blade and
-// rising flames while a decision waits (`lit`, `animated`). `badge` marks a
-// queue that cannot be reached.
+// The queue's coiled sword planted point down in its bonfire. Grey and still
+// when the fire is out; with a decision waiting (`lit`, `animated`) the mound
+// glows, the lower blade heats and flames and embers rise from the mound.
+// `badge` marks a queue that cannot be reached.
 Item {
   id: root
 
@@ -12,17 +13,20 @@ Item {
   property bool animated: false
   property bool badge: false
 
-  property real length: 16
+  // The art is 4:5; `length` is its height, and the root is wider to hold the lean.
+  property real length: 26
   readonly property real scale3: Math.ceil(Screen.devicePixelRatio * 3)
 
-  width: length
+  readonly property real artWidth: length * 0.8
+
+  width: length * 1.0
   height: length
 
   Image {
-    id: bladeSource
+    id: swordSource
     visible: false
     source: "assets/sword.svg"
-    width: root.length * 48 / 112
+    width: root.artWidth
     height: root.length
     sourceSize: Qt.size(width * root.scale3, height * root.scale3)
   }
@@ -31,74 +35,125 @@ Item {
     id: heatSource
     visible: false
     source: "assets/sword-heat.svg"
-    width: bladeSource.width
-    height: bladeSource.height
-    sourceSize: bladeSource.sourceSize
+    width: root.artWidth
+    height: root.length
+    sourceSize: swordSource.sourceSize
   }
 
+  Image {
+    id: moundSource
+    visible: false
+    source: "assets/mound.svg"
+    width: root.artWidth
+    height: root.length
+    sourceSize: swordSource.sourceSize
+  }
+
+  // Leaning 30 degrees, hilt to the upper left, the point staying in the mound.
   Item {
-    id: art
-    anchors.centerIn: parent
-    width: bladeSource.width
-    height: bladeSource.height
-    rotation: 45
+    x: root.width - root.artWidth
+    width: root.artWidth
+    height: root.length
+    transform: Rotation { origin.x: root.artWidth * 0.5; origin.y: root.length * 0.88; angle: -30 }
 
     MultiEffect {
       anchors.fill: parent
-      source: bladeSource
+      source: swordSource
       saturation: root.lit ? 0.9 : -1
-      opacity: root.lit ? 1 : 0.75
+      brightness: root.lit ? 0 : 0.25
+      opacity: root.lit ? 1 : 0.85
       Behavior on saturation { NumberAnimation { duration: 300 } }
+      Behavior on brightness { NumberAnimation { duration: 300 } }
       Behavior on opacity { NumberAnimation { duration: 300 } }
     }
 
     MultiEffect {
-      id: heat
       anchors.fill: parent
       source: heatSource
-      opacity: root.lit ? 0.85 : 0
-      Behavior on opacity { NumberAnimation { duration: 300 } }
+      opacity: root.lit ? glow : 0
+      property real glow: 0.85
+      Behavior on opacity { enabled: !root.animated; NumberAnimation { duration: 300 } }
 
-      SequentialAnimation on opacity {
+      SequentialAnimation on glow {
         running: root.animated
         loops: Animation.Infinite
-        NumberAnimation { from: 0.7; to: 1.0; duration: 900; easing.type: Easing.InOutSine }
-        NumberAnimation { from: 1.0; to: 0.7; duration: 900; easing.type: Easing.InOutSine }
+        NumberAnimation { to: 1.0; duration: 800; easing.type: Easing.InOutSine }
+        NumberAnimation { to: 0.7; duration: 800; easing.type: Easing.InOutSine }
       }
     }
   }
 
+  MultiEffect {
+    x: root.width - root.artWidth
+    width: root.artWidth
+    height: root.length
+    source: moundSource
+    saturation: root.lit ? 0.9 : -1
+    brightness: root.lit ? 0.1 : 0.2
+    opacity: root.lit ? 1 : 0.85
+    colorization: root.lit ? 0.3 : 0
+    colorizationColor: "#f27a22"
+    Behavior on saturation { NumberAnimation { duration: 300 } }
+    Behavior on brightness { NumberAnimation { duration: 300 } }
+    Behavior on opacity { NumberAnimation { duration: 300 } }
+    Behavior on colorization { NumberAnimation { duration: 300 } }
+  }
+
   ParticleSystem {
-    id: flames
+    id: fire
     running: root.animated
     visible: root.animated
 
     Emitter {
-      system: flames
-      x: 11; y: 2
-      width: 3; height: 3
-      emitRate: 18
-      lifeSpan: 560
-      lifeSpanVariation: 160
-      size: 4.5
-      sizeVariation: 1.5
-      endSize: 0.5
-      velocity: AngleDirection { angle: -90; angleVariation: 30; magnitude: 9; magnitudeVariation: 3 }
+      system: fire
+      group: "flame"
+      x: root.width - root.artWidth * 0.85; y: root.height * 0.8
+      width: root.artWidth * 0.7; height: 2
+      emitRate: 14
+      lifeSpan: 600
+      lifeSpanVariation: 200
+      size: root.height * 0.22
+      sizeVariation: root.height * 0.05
+      endSize: 1
+      velocity: AngleDirection { angle: -90; angleVariation: 18; magnitude: root.height * 0.4; magnitudeVariation: 3 }
+    }
+
+    Emitter {
+      system: fire
+      group: "ember"
+      x: root.width - root.artWidth * 0.7; y: root.height * 0.78
+      width: root.artWidth * 0.4; height: 2
+      emitRate: 3
+      lifeSpan: 1100
+      lifeSpanVariation: 300
+      size: 1.6
+      endSize: 1
+      velocity: AngleDirection { angle: -90; angleVariation: 30; magnitude: root.height * 0.3; magnitudeVariation: 3 }
     }
 
     ImageParticle {
-      system: flames
+      system: fire
+      groups: ["flame"]
       source: "assets/flame.png"
       colorVariation: 0.15
+      entryEffect: ImageParticle.None
+    }
+
+    ImageParticle {
+      system: fire
+      groups: ["ember"]
+      source: "assets/flame.png"
+      color: "#ffd27a"
       entryEffect: ImageParticle.None
     }
   }
 
   Rectangle {
     visible: root.badge
-    x: 10; y: 10; width: 6; height: 6
-    radius: 3
-    color: "transparent"
+    x: root.width - width + 1; y: root.height - height + 1
+    width: root.height * 0.3; height: width
+    radius: width / 2
+    color: "#14161c"
     border.width: 1.2
     border.color: "#b0b0b0"
   }

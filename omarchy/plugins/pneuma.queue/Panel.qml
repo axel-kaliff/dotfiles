@@ -178,6 +178,7 @@ Panel {
   }
 
   // ----------------------------------------------------------------- view
+  Timer { id: dbgT; interval: 500; running: root.opened; repeat: true; onTriggered: console.warn('DBG focus catcher=' + keyCatcher.activeFocus + ' winActive=' + keyCatcher.Window.active) }
 
   KeyboardPanel {
     id: panel

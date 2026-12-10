@@ -88,7 +88,7 @@ BarWidget {
       }
 
       Sword {
-        length: Style.bar.iconCanvas
+        length: Style.bar.iconSlot - 3
         lit: queue.count > 0
         animated: queue.count > 0 && !queue.stale
         badge: queue.stale

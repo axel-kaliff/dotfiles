@@ -237,6 +237,9 @@ o.bind("SUPER + SHIFT + C", "Calendar", thunderbird .. " -calendar")
 -- not need a keyboard.
 o.bind("SUPER + ALT + E", "Easy mode", os.getenv("HOME") .. "/.config/hypr/bin/easy-mode toggle")
 
+-- The hq queue panel (omarchy/plugins/pneuma.queue), on the monitor with the cursor.
+o.bind("SUPER + CTRL + Q", "Queue", "omarchy-shell -q shell toggle pneuma.queue")
+
 -- SUPER + right-click opens a menu for the window under the pointer; SUPER +
 -- right-drag still resizes. One button doing both needs a drag threshold:
 -- at 0 (the default) every press counts as a drag and the click bind never
