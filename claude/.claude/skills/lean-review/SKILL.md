@@ -11,7 +11,7 @@ Seven report-only reviewers propose; you verify; the user disposes. Nothing is c
 
 The score is two numbers against the merge-base: lines added, to minimize, and lines removed, to maximize. Net delta and total churn are not the score. Swapping 40 added lines for 40 different ones scores zero; deleting 40 pre-existing lines the branch orphaned scores 40 removed. Count with `git diff --numstat <base>...HEAD | awk '{a+=$1; d+=$2} END {print a, d}'`.
 
-Tests and their data hold at most 30 % of a branch's added lines, written line-efficiently: several checks per test, shared fixtures, helpers and parametrize, no trivial tests.
+Tests and their data hold at most 30 % of a branch's added lines, written line-efficiently: several checks per test, shared fixtures, helpers and parametrize, no trivial tests. Even over the cap, a test that is the only evidence for a safety claim the change records, or that a published review reply cites, stays.
 
 Announce: "Summoning the veteran-unix, leanness, simplicity, import-boundary, agent-speak, and context reviewers and the rethink agent..."
 
@@ -34,7 +34,7 @@ Each agent's own file carries its method and output format. The brief adds the t
 
 ## Step 3: Verify every entry yourself
 Do not trust an agent's evidence and do not drop entries silently.
-- Cuts: grep the symbol name repo-wide, including dynamic references (config paths, string dispatch, entry points, doc links). A symbol's own tests are not consumers. A test cut needs the behaviour it pins to be tautological or pinned elsewhere, unless the reviewer counts it toward the 30 % cap (its entries up to #j): then it is CHEAP, its cost naming the check it drops. A merge or parametrize entry keeps every check of the tests it merges, or names the dropped one in its cost. Anything veteran-unix flagged is RISKY at best. Cuts stay inside the target or delete pre-existing code the target left without a consumer.
+- Cuts: grep the symbol name repo-wide, including dynamic references (config paths, string dispatch, entry points, doc links). A symbol's own tests are not consumers. A test cut needs the behaviour it pins to be tautological or pinned elsewhere, unless the reviewer counts it toward the 30 % cap (its entries up to #j): then it is CHEAP, its cost naming the check it drops; a test the cap's exception keeps is REJECTED. A merge or parametrize entry keeps every check of the tests it merges, or names the dropped one in its cost. Anything veteran-unix flagged is RISKY at best. Cuts stay inside the target or delete pre-existing code the target left without a consumer.
 - Completeness: enumerate every function and class the diff adds and grep each for production callers; add a missed dead symbol as ORCHESTRATOR-ADDED, tests included.
 - Redesigns and the rethink: re-derive that every caller and behaviour survives the sketch. Compare the rethink against the branch after SAFE and CHEAP cuts, not the raw diff; not fewer added lines means REJECTED; a sketch that rewrites pre-existing code counts what it adds back. Overlapping entries are alternatives; savings never double-count.
 - Imports: re-run provenance yourself (`git diff -U0 <base>...HEAD -- <file>`, `git log -S'<line>' -- <file>`); name the consumer that receives the unwanted dependency or REJECT; confirm a cycle exists in the current tree; re-count call sites for LOCAL vs STRUCTURAL. Verdicts are CONFIRMED or REJECTED.

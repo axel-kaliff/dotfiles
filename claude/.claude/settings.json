@@ -1,7 +1,8 @@
 {
   "env": {
     "ARCHSCORE_ROOT": "/home/akaliff/sics-cc-plugin",
-    "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet"
+    "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet",
+    "UV_LINK_MODE": "hardlink"
   },
   "permissions": {
     "allow": [
