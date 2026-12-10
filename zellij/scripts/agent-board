@@ -47,38 +47,42 @@ def counts($full): map(select(.key | startswith("gone/") | not)) as $r | [("need
      c: {needs: "1;93", failed: "91", working: "32", idle: "2", stale: "2"}[$s]}];
 ';
 
+# Interactive sessions and the zellij pane each runs in: {"<short id>": {zsession, pane, busy}}.
+panes() {
+  jq -r '.[] | select(.kind == "interactive") | "\(.pid) \(.sessionId[0:8]) \(.status == "busy")"' | while read -r pid id busy; do
+    tr '\0' '\n' <"/proc/$pid/environ" | jq -Rn --arg id "$id" --argjson busy "$busy" '[inputs | capture("^ZELLIJ_(?<key>SESSION_NAME|PANE_ID)=(?<value>.*)$")]
+      | from_entries | select(.SESSION_NAME) | {($id): {zsession: .SESSION_NAME, pane: (.PANE_ID | tonumber), busy: $busy}}'
+  done | jq -s 'add // {}'
+}
+
 remote() {
   timeout 20 ssh -o BatchMode=yes -o ConnectTimeout=5 r2d2 bash -s <<REMOTE
 export PATH=$REMOTE_PATH
 set -o pipefail
+$(declare -f panes)
 tree=\$(hq tree)
+panes=\$(timeout 10 claude agents --json | panes)
 printf 'Authorization: Bearer %s' "\$(cat ~/.local/state/hq-dash/token)" |
   curl -fsS -m 5 -H @- http://127.0.0.1:8765/api/snapshot |
-  jq -c --arg tree "\$tree" '(\$tree | [scan("\\\\(([0-9a-f]{8})\\\\)") | .[0]]) as \$ids
-    | {tree: \$tree, sessions: [.sessions[]
+  jq -c --arg tree "\$tree" --argjson panes "\$panes" '(\$tree | [scan("\\\\(([0-9a-f]{8})\\\\)") | .[0]]) as \$ids
+    | {tree: \$tree, panes: \$panes, sessions: [.sessions[]
       | select((.state | IN("done", "stopped") | not) or (.shortId | IN(\$ids[])))
       | {shortId, name, state, since, cwd, branch, lastTool, lastText: .lastText.text,
          waiting: (.waitingFor // .ask // "" | if type == "string" then . else tojson end)}]}'
 REMOTE
 }
 
-# Local background sessions, and local zellij panes running an agent (not those in
-# `agents`: its tabs are views of rows listed elsewhere).
+# Local sessions: background ones open with `claude attach`, interactive ones in the
+# zellij pane they run in (not those in `agents`: its tabs are views of other rows).
 local_json() {
-  {
-    timeout 10 claude agents --json --all | sed -n '/^\[/,$p' | jq -c '.[]
-      | select(.id != null and (.status | IN("busy", "idle", "blocked")))
-      | {key: "pneuma/\(.id)", host: "pneuma", id, name: (.name // .id), role: "local", cwd,
-         state: (if .waitingFor or .status == "blocked" then "needs" elif .status == "busy" then "working" else "idle" end),
-         waiting: (.waitingFor // "" | if type == "string" then . else tojson end)}'
-    for s in $(timeout 5 zellij list-sessions -n | awk '!/EXITED/ && $1 != "agents" { print $1 }'); do
-      timeout 5 zellij -s "$s" action list-panes --all --json | jq -c --arg s "$s" '.[]
-        | select((.is_plugin | not) and .attention.detail.app)
-        | {key: "pneuma/\($s)/\(.id)", host: "pneuma", name: "\(.title) · \($s)/\(.tab_name)", role: "local",
-           state: ({NeedsYou: "needs", Failed: "failed", Working: "working"}[.attention.status] // "idle"),
-           waiting: .attention.text, zsession: $s, pane: .id}'
-    done
-  } | jq -s .
+  local agents
+  agents=$(timeout 10 claude agents --json --all | sed -n '/^\[/,$p')
+  jq --argjson panes "$(panes <<<"$agents")" '[.[] | select(.status | IN("busy", "idle", "blocked"))
+    | ($panes[.sessionId[0:8]] // {}) as $p | select($p.zsession != "agents") | (.id // .sessionId[0:8]) as $id
+    | {key: (if .id then "pneuma/\(.id)" elif $p.zsession then "pneuma/\($p.zsession)/\($p.pane)" else "gone/\($id)" end),
+       host: "pneuma", id: $id, name: (.name // $id), role: "local", cwd, since: (.startedAt / 1000 | todate),
+       state: (if .waitingFor or .status == "blocked" then "needs" elif .status == "busy" then "working" else "idle" end),
+       waiting: (.waitingFor // "" | if type == "string" then . else tojson end)} + $p]' <<<"$agents"
 }
 
 # Join the tree to the snapshot by short id. The role comes from the tree: line 0 is
@@ -99,11 +103,12 @@ def parse: capture("^(?<ind> *)(?<name>.*) \\((?<id>[0-9a-f]{8})\\)(?: (?<st>[a-
   [range(0; $t | length) as $i | $t[$i] as $n | ($s[$n.id // ""] // {}) as $x
    | ([range(0; $i) | select($t[.].depth == $n.depth - 1)] | last) as $p
    | {key: $n.key, host: "r2d2", tree: true}
-     + ($x | rec) + {id: $n.id, name: $n.name,
+     + ($x | rec) + ($r[0].panes[$n.id // ""] // {}) + {id: $n.id, name: $n.name,
       role: (if $n.depth == 0 then "super" elif $n.st == "alive" or ($n.id | not) then "sub" else "worker" end),
       parent: (if $p == null then null else $t[$p].key end),
       state: (if $n.st == "exited" then "stale" else ((($x.state // empty) | select(. != "done" and . != "stopped") | board)
-              // (if $n.st == "busy" then "working" else "idle" end)) end)}]
+              // (if $n.st == "busy" then "working" else "idle" end))
+              | if . == "idle" and $r[0].panes[$n.id // ""].busy then "working" else . end end)}]
 + ([$r[0].sessions[] | select(.state | IN("prompt", "input", "failed")) | select([.shortId] | inside($t | map(.id // "")) | not)
    | {key: "r2d2/\(.shortId)", host: "r2d2", tree: false, role: "worker", parent: null, state: (.state | board)} + rec]
    | sort_by(.since // "") | reverse)
@@ -199,10 +204,10 @@ open)
   [[ $rest =~ ^[A-Za-z0-9-]+(/[0-9]+)?$ ]]
   if [[ $host == pneuma && $rest == */* ]]; then
     # Show the pane where it lives (its tab, then the pane), raise the Ghostty window
-    # attached to that session, then hide the drop-down.
+    # attached to that session or open one if none is, then hide the drop-down.
     tab_id=$(timeout 5 zellij -s "${rest%/*}" action list-panes --all --json | jq -r --argjson p "${rest#*/}" '.[] | select(.id == $p and (.is_plugin | not)) | .tab_id')
     timeout 5 zellij -s "${rest%/*}" action go-to-tab-by-id "$tab_id"
-    timeout 5 zellij -s "${rest%/*}" action focus-pane-id "terminal_${rest#*/}"
+    timeout 5 zellij -s "${rest%/*}" action focus-pane-id "terminal_${rest#*/}" || true # fails when the pane already has focus
     pid=$(pgrep -x zellij -a | awk -v s="${rest%/*}" '{ for (i = 2; i <= NF; i++) if ($i == "attach") a = 1; for (i = 2; i <= NF; i++) if (a && $i == s) { print $1; exit } a = 0 }')
     while [[ -n $pid && $pid -gt 1 ]]; do
       addr=$(hyprctl clients -j | jq -r --argjson p "$pid" '[.[] | select(.pid == $p)][0].address // empty')
@@ -210,10 +215,11 @@ open)
       pid=$(ps -o ppid= -p "$pid" | tr -d ' ')
     done
     if [[ -n ${addr:-} ]]; then hyprctl dispatch "hl.dsp.focus({ window = hl.get_window(\"address:$addr\") })" >/dev/null
-    else echo "no window found for zellij session ${rest%/*}" >&2; fi
+    else setsid -f uwsm-app -- ghostty --gtk-single-instance=false -e zellij attach "${rest%/*}" >/dev/null 2>&1; fi
     "$HOME/.config/hypr/bin/agents-dropdown" toggle
     exit
   fi
+  read -r zs pane < <(jq -r --arg k "$2" '.[] | select(.key == $k) | "\(.zsession // "") \(.pane // "")"' "$C/sessions.json")
   name=${3:0:24}
   tab=${name//[^A-Za-z0-9._-]/_}-$rest
   # A tab can only be created while a client is attached; agents-dropdown starts one.
@@ -224,6 +230,12 @@ open)
   [[ $(zellij -s agents action list-clients | wc -l) -gt 1 ]] || { echo "no client attached to session agents" >&2; exit 1; }
   if grep -qxF "$tab" <<<"$(zellij -s agents action query-tab-names)"; then
     zellij -s agents action go-to-tab-name "$tab" >/dev/null
+  elif [[ $host == r2d2 && -n $zs ]]; then
+    # An interactive session lives in a zellij pane on r2d2: show that pane, then attach to its session.
+    [[ $zs =~ ^[A-Za-z0-9_-]+$ && $pane =~ ^[0-9]+$ ]]
+    zellij -s agents action new-tab --close-on-exit -n "$tab" -- ssh -t r2d2 "export PATH=$REMOTE_PATH
+      t=\$(zellij -s $zs action list-panes --all --json | jq -r '.[] | select(.id == $pane and (.is_plugin | not)) | .tab_id')
+      zellij -s $zs action go-to-tab-by-id \$t; zellij -s $zs action focus-pane-id terminal_$pane; zellij attach $zs" >/dev/null
   elif [[ $host == r2d2 ]]; then
     zellij -s agents action new-tab --close-on-exit -n "$tab" -- ssh -t r2d2 "export PATH=$REMOTE_PATH; claude attach $rest" >/dev/null
   else

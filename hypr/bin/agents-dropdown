@@ -10,13 +10,13 @@ pad=special:agents
 dispatch() { hyprctl dispatch "$1" >/dev/null; }
 
 # Size and place the window for the focused monitor: half of it, at least 1150 x 760
-# logical px, 16 px from the right edge and 34 px from the top.
+# logical px, centred in the area below the bar.
 place() {
   read -r x y w h < <(hyprctl monitors -j | jq -r '.[] | select(.focused)
     | (.width / .scale) as $mw | (.height / .scale) as $mh | .reserved[1] as $bar
     | ([[$mw * 0.5, 1150] | max, $mw - 32] | min | floor) as $w
     | ([[$mh * 0.6, 760] | max, $mh - $bar - 32] | min | floor) as $h
-    | "\(.x + $mw - $w - 16 | floor) \(.y + 34) \($w) \($h)"')
+    | "\(.x + ($mw - $w) / 2 | floor) \(.y + $bar + ($mh - $bar - $h) / 2 | floor) \($w) \($h)"')
   dispatch "hl.dsp.window.resize({ x = $w, y = $h, exact = true, window = $1 })"
   dispatch "hl.dsp.window.move({ x = $x, y = $y, window = $1 })"
 }
