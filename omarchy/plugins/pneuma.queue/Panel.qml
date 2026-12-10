@@ -96,9 +96,10 @@ Panel {
 
   function reselect() {
     var i = indexOfId(selectedId)
-    // A card that settled, or just became a run, hands the selection to the open card in its place.
-    if (atCard && i >= cards.length && cards.length > 0) i = -1
-    if (i < 0) i = Math.min(lastIndex, (atCard && cards.length > 0 ? cards.length : entries.length) - 1)
+    // A card that settled, or just became a run, hands the selection to the open
+    // card in its place; with none left, nothing is selected and the bonfire shows.
+    if (atCard && i >= cards.length) i = -1
+    if (i < 0 && cards.length > 0) i = selectedId === "" ? 0 : Math.min(lastIndex, cards.length - 1)
     if (i >= 0) lastIndex = i
     atCard = i >= 0 && i < cards.length
     selectedId = i >= 0 ? entries[i].id : ""
@@ -108,7 +109,7 @@ Panel {
     if (i >= 0 && i < entries.length) { lastIndex = i; atCard = i < cards.length; selectedId = entries[i].id }
   }
 
-  function move(step) { select(Math.max(0, Math.min(entries.length - 1, (sel < 0 ? 0 : sel) + step))) }
+  function move(step) { select(sel < 0 ? 0 : Math.max(0, Math.min(entries.length - 1, sel + step))) }
 
   // The list draws from `rows`, kept in step with `entries` by id, so a new card
   // rises in, an accepted one moves down into RUNS, and a settled one leaves
@@ -147,6 +148,7 @@ Panel {
   }
   onOpenedChanged: {
     if (opened) {
+      if (cards.length === 0) selectedId = ""
       show()
       announce(unheralded.filter(function (r) { return Date.now() - root.stamp(r.result.at) < 60000 }))
       unheralded = []
@@ -341,7 +343,11 @@ Panel {
         if (event.text !== "d" || event.isAutoRepeat) root.armed = false
         if (event.text === "a" && !event.isAutoRepeat) root.aHeld = false
       }
-      onCloseRequested: root.close()
+      // With no card open, Esc first puts a selected run away for the bonfire.
+      onCloseRequested: {
+        if (root.cards.length === 0 && root.selectedId !== "") root.selectedId = ""
+        else root.close()
+      }
       onMoveRequested: function (dx, dy) { if (dy !== 0) root.move(dy) }
       onReturnRequested: if (root.isQuestion) root.sendAnswer()
       onTabRequested: if (root.isQuestion && root.live) replyField.forceActiveFocus()
@@ -1133,7 +1139,7 @@ Panel {
               Text {
                 width: parent.width
                 wrapMode: Text.Wrap
-                text: root.run !== null ? "w web  ·  j/k move  ·  Esc close"
+                text: root.run !== null ? "w web  ·  j/k move  ·  Esc " + (root.cards.length === 0 ? "back" : "close")
                   : root.isQuestion ? "a accept recommended  ·  1-9 or r, then Enter send  ·  / write  ·  w web  ·  Esc close"
                   : root.isRobot ? "a accept (moves the robot)  ·  d d reject  ·  w web  ·  Esc close"
                   : "a accept (runs it now)  ·  d d reject  ·  w web  ·  Esc close"
@@ -1145,17 +1151,20 @@ Panel {
           }
         }
 
-        // ---- empty and unreachable: the bonfire, lit while the queue rests
+        // ---- no card open, or unreachable: the bonfire, lit while the queue rests;
+        // over the whole body, or beside the runs while none is selected
         Column {
-          visible: root.emptyState
-          anchors.centerIn: parent
+          id: rest
+          visible: root.entry === null && root.cards.length === 0 && root.queue !== null && (root.queue.stale || root.queue.loaded)
+          x: root.emptyState ? (parent.width - width) / 2 : detail.x + (detail.width - width) / 2
+          anchors.verticalCenter: parent.verticalCenter
           spacing: Style.space(12)
 
           Bonfire {
             anchors.horizontalCenter: parent.horizontalCenter
             implicitHeight: Math.min(Style.space(380), body.height - Style.space(110))
             lit: !(root.queue && root.queue.stale)
-            running: root.opened && root.emptyState
+            running: root.opened && rest.visible
           }
           Text {
             anchors.horizontalCenter: parent.horizontalCenter
@@ -1167,7 +1176,7 @@ Panel {
           }
           Text {
             anchors.horizontalCenter: parent.horizontalCenter
-            text: root.queue && root.queue.stale ? root.queue.reason + "  ·  w web page  ·  Esc close" : "w web page  ·  Esc close"
+            text: (root.queue && root.queue.stale ? root.queue.reason + "  ·  " : "") + (root.runs.length > 0 ? "j/k runs  ·  " : "") + "w web page  ·  Esc close"
             color: tones.ash
             font.family: tones.mono
             font.pixelSize: Style.font.caption
