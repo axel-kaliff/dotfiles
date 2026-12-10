@@ -88,7 +88,7 @@ cmd_post() {
 set -o pipefail
 printf %s '$(printf %s "$body" | base64 -w0)' | base64 -d |
   curl -sS -m 20 -H @<(printf 'Authorization: Bearer %s' "\$(cat "\${TOKEN:-\$HOME/.local/state/hq-dash/token}")") \\
-    -H 'Content-Type: application/json' --data-binary @- -w '\n%{http_code}' \\
+    -H 'Content-Type: application/json' -H "Origin: \${URL:-http://127.0.0.1:8765}" --data-binary @- -w '\n%{http_code}' \\
     "\${URL:-http://127.0.0.1:8765}/api/queue/$route"
 REMOTE
 )") || rc=$?

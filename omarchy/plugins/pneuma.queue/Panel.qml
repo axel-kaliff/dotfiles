@@ -8,9 +8,8 @@ import qs.Ui
 
 // The open cards of the hq queue, oldest first, answered from the keyboard.
 // One key, a (or the Accept button), accepts the selected card: a question
-// sends its recommended option, a command or gate runs. r or a digit then
-// Enter sends a chosen option; choosing alone sends nothing. Robot commands
-// run only on the web page.
+// sends its recommended option, a command, gate or robot command runs. r or a
+// digit then Enter sends a chosen option; choosing alone sends nothing.
 // BarWidget.qml owns the data (Queue.qml) and the button to anchor against.
 // The look is the web page's bonfire (Tones.qml): embers rise from a warm glow
 // behind the cards while the panel is open.
@@ -36,7 +35,6 @@ Panel {
   readonly property var card: sel >= 0 ? cards[sel] : null
   readonly property bool isQuestion: card !== null && card.kind === "question"
   readonly property bool isRobot: card !== null && card.risk === "robot"
-  readonly property bool runnable: card !== null && !isQuestion && !isRobot
   readonly property bool live: queue !== null && !queue.stale && queue.sending === ""
   readonly property bool pending: queue !== null && queue.sending !== ""
 
@@ -195,11 +193,10 @@ Panel {
     queue.send("reject", card.id, "", "")
   }
 
-  readonly property bool acceptable: isQuestion ? queue.recIndex(card) >= 0 : runnable
+  readonly property bool acceptable: isQuestion ? queue.recIndex(card) >= 0 : card !== null
 
   function accept() {
     if (!card) return
-    if (isRobot) { say("Run is web-only for robot commands"); return }
     // The status line already says why sending is off.
     if (queue.stale) { error = ""; shake.restart(); return }
     if (!live || Date.now() - shownAt < 400) return
@@ -664,7 +661,7 @@ Panel {
                   Text {
                     id: robotText
                     anchors.centerIn: parent
-                    text: "MOVES THE ROBOT  ·  RUN IT FROM THE WEB PAGE"
+                    text: "ACCEPTING THIS MOVES THE ROBOT"
                     color: tones.bloodLight
                     font.family: tones.serif
                     font.pixelSize: Style.font.body
@@ -902,7 +899,7 @@ Panel {
                   visible: root.acceptable
                   enabled: root.live || root.pending
                   pending: root.pending && root.doing === "accept"
-                  text: pending ? "Sending..." : "Accept"
+                  text: pending ? "Sending..." : root.isRobot ? "Accept (moves the robot)" : "Accept"
                   tone: root.isQuestion ? tones.gold : tones.kind(root.card)
                   strong: true
                   ink: tones
@@ -940,8 +937,8 @@ Panel {
                 wrapMode: Text.Wrap
                 text: root.isQuestion
                   ? "a accept recommended  ·  1-9 or r, then Enter send  ·  / write  ·  w web  ·  Esc close"
-                  : root.runnable ? "a accept (runs it now)  ·  d d reject  ·  w web  ·  Esc close"
-                  : "run is web-only  ·  d d reject  ·  w web  ·  Esc close"
+                  : root.isRobot ? "a accept (moves the robot)  ·  d d reject  ·  w web  ·  Esc close"
+                  : "a accept (runs it now)  ·  d d reject  ·  w web  ·  Esc close"
                 color: tones.ash
                 font.family: tones.mono
                 font.pixelSize: Style.font.caption
