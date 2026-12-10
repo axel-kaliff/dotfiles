@@ -410,6 +410,8 @@ Panel {
           visible: !root.emptyState
           anchors.fill: parent
           spacing: 0
+          // Cached as a texture, so the embers moving behind it do not redraw every card each frame.
+          layer.enabled: true
 
           // ---- list
           Item {
@@ -452,11 +454,16 @@ Panel {
                 NumberAnimation { property: "rise"; from: 0; to: 1; duration: 360; easing.type: Easing.OutCubic }
                 NumberAnimation { property: "shown"; from: 0; to: 1; duration: 360 }
               }
+              // A settled card burns on top while its neighbours wait, then they close the gap.
               remove: Transition {
+                PropertyAction { property: "z"; value: 1 }
                 NumberAnimation { property: "burn"; from: 0; to: 1; duration: 460; easing.type: Easing.InQuad }
               }
               displaced: Transition {
-                NumberAnimation { property: "y"; duration: 280; easing.type: Easing.OutCubic }
+                SequentialAnimation {
+                  PauseAnimation { duration: 200 }
+                  NumberAnimation { property: "y"; duration: 300; easing.type: Easing.OutCubic }
+                }
               }
 
               delegate: Item {
@@ -950,7 +957,7 @@ Panel {
 
           Bonfire {
             anchors.horizontalCenter: parent.horizontalCenter
-            implicitHeight: Math.min(Style.space(250), body.height - Style.space(110))
+            implicitHeight: Math.min(Style.space(300), body.height - Style.space(110))
             lit: !(root.queue && root.queue.stale)
             running: root.opened && root.emptyState
           }

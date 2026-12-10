@@ -59,19 +59,19 @@ Item {
     groups: ["smoke"]
     source: "assets/mote.png"
     color: "#8a8478"
-    alpha: 0.16
+    opacity: 0.12
     entryEffect: ImageParticle.Fade
   }
 
   Image {
-    readonly property real h: root.u * 72
+    readonly property real h: root.u * 80
     x: root.tipX - width / 2
     y: root.tipY - h * 0.989
     width: h * 14 / 46.5
     height: h
     source: root.lit ? "assets/sword.svg" : "assets/sword-grey.svg"
     sourceSize: Qt.size(width * root.dpr * 2, height * root.dpr * 2)
-    transform: Rotation { id: lean; origin.x: root.u * 72 * 7 / 46.5; origin.y: root.u * 72 * 0.989; angle: -14 }
+    transform: Rotation { origin.x: root.u * 80 * 7 / 46.5; origin.y: root.u * 80 * 0.989; angle: -9 }
     opacity: root.lit ? 1 : 0.6
 
     Image {
@@ -114,8 +114,8 @@ Item {
     groups: ["flame"]
     source: "assets/mote.png"
     colorTable: "assets/fire-ramp.png"
-    color: "white"
-    alpha: 0.85
+    // Overlapping particles add up: the dense core burns white-yellow, the sparse tips stay red.
+    color: Qt.rgba(0.42, 0.42, 0.42, 0.3)
     entryEffect: ImageParticle.Fade
   }
 
@@ -132,17 +132,17 @@ Item {
   Emitter {
     system: fire
     group: "flame"
-    x: root.tipX - root.u * 12; y: root.base - root.u * 3
-    width: root.u * 24; height: root.u * 4
+    x: root.tipX - root.u * 11; y: root.base - root.u * 4
+    width: root.u * 22; height: root.u * 5
     shape: EllipseShape {}
-    emitRate: 42
-    lifeSpan: 700
+    emitRate: 110
+    lifeSpan: 850
     lifeSpanVariation: 250
-    size: root.u * 10
-    sizeVariation: root.u * 3
-    endSize: root.u * 2
-    velocity: AngleDirection { angle: -90; angleVariation: 9; magnitude: root.u * 30; magnitudeVariation: root.u * 9 }
-    acceleration: PointDirection { y: -root.u * 12 }
+    size: root.u * 13
+    sizeVariation: root.u * 4
+    endSize: root.u * 4
+    velocity: AngleDirection { angle: -90; angleVariation: 10; magnitude: root.u * 24; magnitudeVariation: root.u * 8 }
+    acceleration: PointDirection { y: -root.u * 14; xVariation: root.u * 4 }
   }
 
   Emitter {

@@ -4,7 +4,7 @@ import QtQuick
 // and still when the fire is out. With a decision waiting (`lit`) it is in
 // colour; while `animated` a soft ember glow under the mound, the heated blade
 // and two flame tongues flicker irregularly and a spark rises now and then.
-// Every layer is a pre-baked image (the grey art too) and one ~14 fps timer
+// Every layer is a pre-baked image (the grey art too) and one 10 fps timer
 // drives the motion, so no effect re-renders per frame. `badge` marks a queue
 // that cannot be reached.
 Item {
@@ -45,7 +45,7 @@ Item {
   }
 
   Timer {
-    interval: 70
+    interval: 100
     repeat: true
     running: root.animated && root.visible
     onTriggered: root.step()
