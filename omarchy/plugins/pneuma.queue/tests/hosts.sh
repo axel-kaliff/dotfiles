@@ -1,9 +1,11 @@
 #!/bin/bash
-# queue.sh with two hosts against two real hq dashboards, r2d2's and pneuma's,
-# each on its own temp state and token: each host's calls reach its own server
-# only, every card and run carries its host, a bad host exits 12, the caches are
-# separate, and without the test overrides queue.sh reads the default URL and
-# token file (in a private network namespace, with a temp HOME).
+# queue.sh with two hosts, r2d2's and pneuma's, each server on its own temp
+# state and token: each host's calls reach its own server only, every card and
+# run carries its host, a bad host exits 12, the caches are separate, and
+# without the test overrides queue.sh reads the default URL and token file (in
+# a private network namespace, with a temp HOME). Posts go to real hq
+# dashboards; polls and answers to the fake, which serves the widget's routes
+# the installed hq may not have yet (contract.sh holds the two together).
 source "$(dirname "$0")/lib.sh"
 real r2d2
 real pneuma
@@ -11,7 +13,9 @@ seed r2d2 r2d2.json
 seed pneuma pneuma.json
 open_ids() { jq -c '[.open[].id]'; }
 states() { local f; for f in "${STORE[$1]}"/u*.json; do printf '%s:%s ' "$(basename "$f" .json)" "$(jq -r .status "$f")"; done; }
-echo "## Two hosts: queue.sh against real dashboards (r2d2 ${URL[r2d2]}, pneuma ${URL[pneuma]})"
+# fakes: both hosts' servers become fakes, seeded with their fixtures.
+fakes() { stop r2d2; stop pneuma; fake r2d2; fake pneuma; seed r2d2 r2d2.json; seed pneuma pneuma.json; }
+echo "## Two hosts: queue.sh against real dashboards and fakes (r2d2 ${URL[r2d2]}, pneuma ${URL[pneuma]})"
 
 echo "## 1. bad host"
 before="$(states r2d2)| $(states pneuma)"
@@ -24,6 +28,7 @@ check "queue.sh foo post reject exits 12" "$?" 12
 check "no card changed on either server" "$(states r2d2)| $(states pneuma)" "$before"
 
 echo "## 2. poll: each host's own server, every card and run stamped with the host"
+fakes
 o1=$(q r2d2 poll)
 rc1=$?
 o2=$(q pneuma poll)
@@ -54,7 +59,10 @@ rc=$?
 check "pneuma's server stopped: pneuma poll exits 11 ($(tail -1 "$T/err"))" "$rc" 11
 check "pneuma cached still its last good poll" "$(q pneuma cached | cmp -s - <(printf '%s\n' "$o2") && echo same)" same
 check "r2d2 poll unaffected" "$(q r2d2 poll | open_ids)" '["u3001","u3002","u3003","u3004","u3005","u3006"]'
+stop r2d2
+real r2d2
 real pneuma
+seed r2d2 r2d2.json
 seed pneuma pneuma.json
 
 echo "## 4. posts reach their own host's server only"
@@ -81,15 +89,17 @@ q pneuma web
 check "r2d2 web, then pneuma web" "$(tr '\n' '|' <"$T/web.log")" "http://127.0.0.1:8765/queue|http://127.0.0.1:8766/queue|"
 
 echo "## 6. the override applies per host"
-seed pneuma pneuma.json
+fakes
 check "only the pneuma override set: pneuma poll reaches its server" \
   "$(env HOME="$T/home" XDG_RUNTIME_DIR="$T/run" QUEUE_TEST_URL_pneuma="${URL[pneuma]}" QUEUE_TEST_TOKEN_FILE_pneuma="${TOKEN[pneuma]}" timeout 40 "$PLUGIN/queue.sh" pneuma poll | open_ids)" '["u3003","u3001","u3010"]'
 
-# isolated <host> <port> <env args...>: queue.sh <host> poll with no test
-# override, so it takes its real branch, in a private network namespace (no
-# network, its own loopback) where a real dashboard listens on <port>, with
-# its state, token and queue.sh's HOME under $T/ns. r2d2's branch reaches it
-# through an ssh stub that runs the remote script locally.
+# isolated <host> <port> <verb> <tests> <plugin> <env args...>: queue.sh <host>
+# <verb> with no test override, so it takes its real branch, in a private
+# network namespace (no network, its own loopback) where the fake listens on
+# <port> with its state, the token file queue.sh reads by default and one
+# answer under $T/ns/home, queue.sh's HOME; it prints poll's open ids or
+# answer's text, the exit status and the last line on stderr. r2d2's branch
+# reaches it through an ssh stub that runs the remote script locally.
 NS=$T/ns
 mkdir -p "$NS/home/.local/bin"
 printf '#!/bin/bash\n# Test stub for ssh: ignores the options and host, runs the remote command here.\nexec bash -s\n' >"$NS/home/.local/bin/ssh"
@@ -97,29 +107,36 @@ chmod +x "$NS/home/.local/bin/ssh"
 [[ $(env PATH="$NS/home/.local/bin:$PATH" bash -c 'command -v ssh') == "$NS/home/.local/bin/ssh" ]] || { echo "ABORT: the ssh stub is not first on PATH"; exit 1; }
 isolated() {
   timeout 60 unshare -rn bash -c '
-    ns=$1 host=$2 port=$3 tests=$4 plugin=$5; shift 5
+    ns=$1 host=$2 port=$3 verb=$4 tests=$5 plugin=$6; shift 6
     ip link set lo up
     (exec 3<>/dev/tcp/127.0.0.1/$port) 2>/dev/null && { echo "ABORT: port $port already open"; exit 1; }
-    XDG_STATE_HOME=$ns/home/.local/state HQ_STATE_DIR=$ns/home/.local/state/hq HQ_CLAUDE_BIN=false \
-      "$HOME/.local/bin/hq" dash serve --port "$port" >"$ns/server.log" 2>&1 </dev/null &
+    dir=$ns/home/.local/state/hq-dash
+    (umask 077 && mkdir -p "$dir/answers" && head -c 32 /dev/urandom | base64 | tr -d "/+=\n" >"$dir/token")
+    python3 -I "$tests/fake_queue.py" "$dir" "$port" >"$ns/server.log" 2>&1 </dev/null &
     srv=$!
     trap "kill $srv 2>/dev/null" EXIT
     trap "exit 1" TERM
     for _ in $(seq 100); do grep -q "^http://" "$ns/server.log" && break; sleep 0.1; done
-    python3 -I "$tests/fixture.py" store "$tests/fixtures/pneuma.json" "$ns/home/.local/state/hq-dash/queue"
+    python3 -I "$tests/fixture.py" fake "$tests/fixtures/pneuma.json" "$dir/pneuma.json"
+    curl -fsS -m 5 -o /dev/null "http://127.0.0.1:$port/ctl/load?f=pneuma.json"
+    echo "{\"at\": \"2026-12-11T12:00:00Z\", \"text\": \"Sample answer\", \"cut\": false, \"context\": 1}" \
+      >"$dir/answers/00000000-0000-4000-8000-000000000001.json"
     out=$(env -u QUEUE_TEST_URL_$host -u QUEUE_TEST_TOKEN_FILE_$host HOME="$ns/home" XDG_RUNTIME_DIR="$ns/run" "$@" \
-      timeout 40 "$plugin/queue.sh" "$host" poll 2>"$ns/err")
+      timeout 40 "$plugin/queue.sh" "$host" $verb 2>"$ns/err")
     rc=$?
     kill $srv && wait $srv
     trap - EXIT
-    echo "$(jq -c "[.open[].id]" <<<"$out" 2>/dev/null) rc $rc $(tail -1 "$ns/err")"' _ "$NS" "$@" 2>&1
+    echo "$(jq -c "if type == \"object\" and has(\"open\") then [.open[].id] else .text end" <<<"$out" 2>/dev/null) rc $rc $(tail -1 "$ns/err")"' _ "$NS" "$@" 2>&1
 }
+K=00000000-0000-4000-8000-000000000001
 
 echo "## 7. pneuma's own call ignores an exported TOKEN"
-check "no TOKEN in the environment: reaches the namespace's dashboard" "$(isolated pneuma 8766 "$TESTS" "$PLUGIN" env)" '["u3003","u3001","u3010"] rc 0 '
-check "TOKEN=/nonexistent exported: still reads the token file" "$(isolated pneuma 8766 "$TESTS" "$PLUGIN" env TOKEN=/nonexistent)" '["u3003","u3001","u3010"] rc 0 '
+check "no TOKEN in the environment: reaches the namespace's dashboard" "$(isolated pneuma 8766 poll "$TESTS" "$PLUGIN" env)" '["u3003","u3001","u3010"] rc 0 '
+check "TOKEN=/nonexistent exported: still reads the token file" "$(isolated pneuma 8766 poll "$TESTS" "$PLUGIN" env TOKEN=/nonexistent)" '["u3003","u3001","u3010"] rc 0 '
 
-echo "## 8. r2d2's remote call ignores a URL or TOKEN exported on r2d2"
-check "nothing exported: reaches the dashboard through the ssh stub" "$(isolated r2d2 8765 "$TESTS" "$PLUGIN" env)" '["u3003","u3001","u3010"] rc 0 '
-check "URL and TOKEN exported on r2d2: still the default URL and token file" "$(isolated r2d2 8765 "$TESTS" "$PLUGIN" env URL=http://127.0.0.1:9 TOKEN=/nonexistent)" '["u3003","u3001","u3010"] rc 0 '
+echo "## 8. r2d2's remote calls ignore a URL, TOKEN or KEY exported on r2d2"
+check "nothing exported: reaches the dashboard through the ssh stub" "$(isolated r2d2 8765 poll "$TESTS" "$PLUGIN" env)" '["u3003","u3001","u3010"] rc 0 '
+check "URL and TOKEN exported on r2d2: still the default URL and token file" "$(isolated r2d2 8765 poll "$TESTS" "$PLUGIN" env URL=http://127.0.0.1:9 TOKEN=/nonexistent)" '["u3003","u3001","u3010"] rc 0 '
+check "answer, nothing exported: reaches the dashboard through the ssh stub" "$(isolated r2d2 8765 "answer $K" "$TESTS" "$PLUGIN" env)" '"Sample answer" rc 0 '
+check "answer with URL, TOKEN and another KEY exported on r2d2: still its own" "$(isolated r2d2 8765 "answer $K" "$TESTS" "$PLUGIN" env URL=http://127.0.0.1:9 TOKEN=/nonexistent KEY=00000000-0000-4000-8000-000000000002)" '"Sample answer" rc 0 '
 finish "two hosts (queue.sh)"

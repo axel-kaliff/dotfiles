@@ -1,10 +1,16 @@
 # Tests
 
-Run a request suite from anywhere: `bash tests/hosts.sh` (also `headers.sh`, `dry.sh`, `contract.sh`);
-each exits 1 on any FAIL.
+Run a request suite from anywhere: `bash tests/hosts.sh` (also `headers.sh`, `dry.sh`, `contract.sh`,
+`sessions.sh`, `private.sh`, `qml.sh`); each exits 1 on any FAIL.
 
 Needs hq installed at `~/.local/bin/hq` (each suite starts its own `hq dash serve` on a temp
-state dir), `python3`, `curl`, `jq`, and for `hosts.sh` `unshare` with user namespaces.
+state dir), `python3`, `curl`, `jq`, for `hosts.sh` `unshare` with user namespaces, and for
+`qml.sh` `quickshell` and `Xvfb` (it runs `Queue.qml` headless, with its runtime dir under
+`TMPDIR`, which must be short enough for quickshell's IPC socket path).
+
+Polls and answers go to the fake (`fake_queue.py`), since the installed hq may not serve
+`/api/widget` and `/api/answer` yet; `contract.sh` compares the fake with it on each route the
+installed hq serves and prints a SKIP line for the others.
 
 ## Panel tests (`ui/`)
 

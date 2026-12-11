@@ -1,12 +1,16 @@
 #!/bin/bash
-# A command card's dry-run receipt (hq's `dry`) on a real dashboard: the
-# listing returns it as stored, and queue.sh poll keeps {at, none} of it.
+# A command card's dry-run receipt (hq's `dry`): a real dashboard's listing
+# returns it as stored, and queue.sh poll keeps {at, none} of it (from the
+# fake, which picks it as the real server's widget reply does; contract.sh
+# compares the two).
 source "$(dirname "$0")/lib.sh"
-real r2d2
+real dash
+fake r2d2
+seed dash dry.json
 seed r2d2 dry.json
-echo "## Dry-run receipt through a real dashboard (${URL[r2d2]})"
+echo "## Dry-run receipt through a real dashboard (${URL[dash]}) and the fake (${URL[r2d2]})"
 
-listed=$(curl -fsS -m 5 -H @<(printf 'Authorization: Bearer %s' "$(cat "${TOKEN[r2d2]}")") "${URL[r2d2]}/api/queue")
+listed=$(curl -fsS -m 5 -H @<(printf 'Authorization: Bearer %s' "$(cat "${TOKEN[dash]}")") "${URL[dash]}/api/queue")
 check "the listing returns each stored dry as it is" \
   "$(jq -cS '[.items[] | {id, dry}]' <<<"$listed")" "$(jq -cS '[.items[] | {id, dry}]' "$TESTS/fixtures/dry.json")"
 

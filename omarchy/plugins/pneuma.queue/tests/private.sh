@@ -1,0 +1,32 @@
+#!/bin/bash
+# What stays private: a canary in an answer's second line, and another in a
+# session's ask and a card's title and body, show in no stderr of poll or
+# answer, and the answer's lands in no file under the cache dir; no file of the
+# plugin's tree holds a session UUID other than the fixtures' made-up ones, or a
+# path under someone's home directory.
+source "$(dirname "$0")/lib.sh"
+fake r2d2
+seed r2d2 sessions.json
+SAID=canary-ask-3f9e1c ANSWERED=canary-answer-8b2d47
+K1=00000000-0000-4000-8000-000000000001
+vary r2d2 sessions.json --arg c "$SAID" '.sessions[1].ask += " " + $c | .items[0].title += " " + $c | .items[0].body += " " + $c'
+answer_file r2d2 $K1 "Sample answer title"$'\n'"The second line, $ANSWERED."
+echo "## Privacy: queue.sh against the fake (${URL[r2d2]})"
+
+leaks() { grep -c -e "$SAID" -e "$ANSWERED" "$@"; }
+o=$(q r2d2 poll 2>"$T/err")
+check "poll: exit 0, the ask canary in its reply" "$? $(grep -c "$SAID" <<<"$o")" "0 1"
+check "  its stderr holds neither canary" "$(leaks "$T/err")" 0
+check "  no file under the cache dir holds the answer's" "$(grep -rl "$ANSWERED" "$T/run" | wc -l)" 0
+o=$(q r2d2 answer $K1 2>"$T/err")
+check "answer: exit 0, the answer canary in its reply" "$? $(grep -c "$ANSWERED" <<<"$o")" "0 1"
+check "  its stderr holds neither canary" "$(leaks "$T/err")" 0
+check "  no file under the cache dir holds the answer's" "$(grep -rl "$ANSWERED" "$T/run" | wc -l)" 0
+
+echo "## The plugin's files (tracked, and new ones not ignored)"
+tree() { git -C "$PLUGIN" ls-files -z --cached --others --exclude-standard | (cd "$PLUGIN" && xargs -0 grep -HnoIE "$@"); }
+check "no UUID but 00000000-0000-4000-8000-<12 hex>" \
+  "$(tree '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}' | grep -viE ':00000000-0000-4000-8000-[0-9a-f]{12}$')" ""
+check "no path under a home directory (Homebrew's /home/linuxbrew aside)" \
+  "$(tree '(^|[^A-Za-z0-9_}$.-])(/var/home|/home|/Users)/[A-Za-z0-9._-]+' | grep -v '/home/linuxbrew$')" ""
+finish "privacy"
