@@ -34,6 +34,10 @@ pick u1001; k a; sleep 0.06; shot burn1; sleep 0.08; shot burn2; sleep 0.25; sho
 mode get-fail; $H/ipc.sh refresh; for _ in $(seq 20); do [[ $(st stale) == True ]] && break; sleep 0.25; done; sleep 0.5
 pick u1010; shot stale-card; mode ok; $H/ipc.sh refresh; sleep 2
 
+# dry-run receipts: robot cards without one, with a reason and with a pass; a command card's pass
+both fixture_dry.json fixture_empty.json; park
+pick u8009; shot dry-robot-none; pick u8003; shot dry-robot-reason; pick u8007; shot dry-robot-pass; pick u8001; shot dry-command-pass
+
 # two hosts: both host pills
 both fixture_few.json fixture_pneuma.json; pick pneuma/u3003; shot hosts
 
