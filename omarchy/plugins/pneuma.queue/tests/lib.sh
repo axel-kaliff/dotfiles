@@ -93,6 +93,22 @@ seed() {
   fi
 }
 
+# vary <name> <fixture> <jq args...>: that fake's queue becomes the fixture, as
+# seeded, changed by the jq filter.
+vary() {
+  jq "${@:3}" "${STORE[$1]}/$2" >"${STORE[$1]}/varied.json" &&
+    curl -fsS -m 5 -o /dev/null "${URL[$1]}/ctl/load?f=varied.json"
+}
+
+# answer_file <name> <key> <text>: that server holds <text> as session <key>'s
+# last answer, in the file hq's Stop hook writes.
+answer_file() {
+  local dir=$T/$1/answers
+  [[ ${KIND[$1]} == real ]] && dir=$T/$1/state/hq/answers
+  (umask 077 && mkdir -p "$dir" &&
+    jq -n --arg text "$3" '{at: (now | todateiso8601), text: $text, cut: false, context: 61234}' >"$dir/$2.json")
+}
+
 # q <host> <args...>: queue.sh with each host's remote half on the server of
 # that name, or on a closed port when this suite started none.
 q() {

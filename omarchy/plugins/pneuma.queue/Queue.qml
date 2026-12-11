@@ -2,9 +2,10 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-// The open cards of one host's hq queue and its recent runs, polled through
-// queue.sh, and the three posts that settle a card. Panel.qml shows them;
-// BarWidget.qml shows the count of open cards.
+// The open cards of one host's hq queue, its recent runs, sessions and plan
+// usage, polled through queue.sh; the three posts that settle a card, and one
+// session's last answer on request. Panel.qml shows them; BarWidget.qml shows
+// the count of open cards.
 Item {
   id: root
   visible: false
@@ -19,6 +20,19 @@ Item {
   readonly property int count: cards.length
   // Running commands, then those ended in the last 24 h, newest first (queue.sh poll).
   property var runs: []
+  // The dashboard's sessions that are live or answered in the last 24 h, each
+  // with its host, and its plan usage per account (queue.sh poll).
+  property var sessions: []
+  property var quota: []
+  // Why the dashboard's last session listing failed, "" when it did not; the
+  // sessions are then the ones it listed last.
+  property string sessionsError: ""
+  // The ETag of the reply shown; the next poll sends it, and an unchanged queue
+  // comes back as {"unchanged":true}.
+  property string etag: ""
+  // The answer of fetchAnswer(key): ok and the reply {key, at, text, cut}, or
+  // not ok and the reason.
+  signal answerFetched(string key, bool ok, var reply)
   // Ids of runs seen running, so that each end is announced once.
   property var watching: ({})
   signal runsEnded(var ended)
@@ -72,21 +86,28 @@ Item {
   function applyOpen(text) {
     var next
     try { next = JSON.parse(text) } catch (e) { return false }
-    if (!next || !Array.isArray(next.open) || !Array.isArray(next.runs)) return false
-    cards = next.open
-    runs = next.runs
-    var ended = next.runs.filter(function (r) {
-      if (r.status === "approved") { root.watching[r.id] = true; return false }
-      if (!root.watching[r.id]) return false
-      delete root.watching[r.id]
-      return true
-    })
-    if (ended.length > 0) runsEnded(ended)
+    if (!next) return false
+    if (next.unchanged !== true) {
+      if (!Array.isArray(next.open) || !Array.isArray(next.runs) || !Array.isArray(next.sessions) || !Array.isArray(next.quota)) return false
+      cards = next.open
+      runs = next.runs
+      sessions = next.sessions
+      quota = next.quota
+      sessionsError = next.sessionsError || ""
+      etag = next.etag
+      var ended = next.runs.filter(function (r) {
+        if (r.status === "approved") { root.watching[r.id] = true; return false }
+        if (!root.watching[r.id]) return false
+        delete root.watching[r.id]
+        return true
+      })
+      if (ended.length > 0) runsEnded(ended)
+    }
     stale = false
     failures = 0
     loaded = true
     if (refused !== "") {
-      var gone = !next.open.some(function (c) { return c.id === root.refused })
+      var gone = !cards.some(function (c) { return c.id === root.refused })
       var id = refused
       refused = ""
       if (gone) settledElsewhere(id)
@@ -101,9 +122,34 @@ Item {
     failures++
   }
 
+  // One fetch at a time: a key asked for meanwhile is fetched when it ends.
+  property string answerWanted: ""
+  function fetchAnswer(key) {
+    answerWanted = key
+    if (fetcher.running) return
+    fetcher.command = [script, host, "answer", key]
+    fetcher.running = true
+  }
+
+  Process {
+    id: fetcher
+    stdout: StdioCollector { id: fetchOut }
+    stderr: StdioCollector { id: fetchErr }
+    onExited: function (code) {
+      var key = command[3]
+      var reply = null
+      try { reply = JSON.parse(fetchOut.text) } catch (e) {}
+      if (code === 0 && reply)
+        root.answerFetched(key, true, reply)
+      else
+        root.answerFetched(key, false, code === 10 && reply ? reply.error : fetchErr.text.trim().split("\n").pop() || "queue API error")
+      if (root.answerWanted !== key) root.fetchAnswer(root.answerWanted)
+    }
+  }
+
   Process {
     id: poll
-    command: [root.script, root.host, "poll"]
+    command: root.etag !== "" ? [root.script, root.host, "poll", root.etag] : [root.script, root.host, "poll"]
     stdout: StdioCollector { id: pollOut }
     stderr: StdioCollector { id: pollErr }
     onExited: function (code) {

@@ -1,18 +1,23 @@
 """Fake hq queue server for the fault states a real dashboard cannot produce.
 
-GET /api/queue, POST /api/queue/{answer,reject,run} after the real server's
-rules (contract.sh compares the two); every POST is appended to posts.log (no
-token). The control file `mode` switches behaviour: ok, slow, slow-post,
-get-fail (502), refuse-run, refuse-answer.
+GET /api/queue, GET /api/widget (ETag, 304 on a matching If-None-Match),
+GET /api/answer?key=<session uuid>, POST /api/queue/{answer,reject,run} after
+the real server's rules (contract.sh compares the two); every POST is appended
+to posts.log and every API GET to gets.log (no token). The control file `mode`
+switches behaviour: ok, slow, slow-post, get-fail (502), refuse-run,
+refuse-answer, old (a dashboard without /api/widget: 404).
+/api/widget's cards and runs are the fixture's, picked as the real server
+picks them; its sessions, sessionsError and quota are the fixture's as they
+are. /api/answer reads answers/<key>.json, as hq's Stop hook writes it.
 An accepted run turns "approved", then after runplan.json's delay (default 3 s)
 "done" (rc 0) or "failed" with runplan.json's rc and output, as the live server
 does when the command ends.
 /ctl/load?f=<fixture>, /ctl/settle?id=<id>, /ctl/mutate?id=<id> change state
 without being logged as posts (they are logged to ctl.log).
 Usage: fake_queue.py <state dir> [port]; the state dir holds token, mode,
-runplan.json, the fixtures, posts.log and ctl.log. It listens on 127.0.0.1, on
-the port given (ui/, whose harness has the URLs fixed) or one the kernel picks,
-and prints its URL; the queue starts empty.
+runplan.json, the fixtures, answers/, posts.log, gets.log and ctl.log. It
+listens on 127.0.0.1, on the port given (ui/, whose harness has the URLs fixed)
+or one the kernel picks, and prints its URL; the queue starts empty.
 """
 
 import datetime
@@ -29,8 +34,10 @@ import urllib.parse
 STATE_DIR = pathlib.Path(sys.argv[1])
 TOKEN = (STATE_DIR / "token").read_text().strip()
 POSTS = STATE_DIR / "posts.log"
+GETS = STATE_DIR / "gets.log"
 CTL = STATE_DIR / "ctl.log"
 ID_RE = re.compile(r"^[ug][0-9]{1,9}$")
+KEY_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 HOST_RE = re.compile(r"(?:127\.0\.0\.1|localhost|\[::1\])(?::[0-9]+)?")
 STATE: dict = {"items": [], "gates": [], "name": ""}
 
@@ -140,6 +147,111 @@ def run(body: dict):
     return 202, {"status": "approved"}
 
 
+def epoch(text: str) -> float:
+    return datetime.datetime.fromisoformat(text).timestamp()
+
+
+def newest_first(cards: list, key) -> list:
+    """jq's `sort_by(key) | reverse`: ties keep jq's order too."""
+    return sorted(cards, key=key)[::-1]
+
+
+def open_card(card: dict) -> dict:
+    origin = card.get("for") or ""
+    dry = card.get("dry")
+    return {
+        "id": card.get("id"),
+        "kind": card.get("kind"),
+        "title": card.get("title"),
+        "body": card.get("body") or "",
+        "options": card.get("options") or [],
+        "links": card.get("links") or [],
+        "why": card.get("why") or "",
+        "risk": card.get("risk") or "",
+        "cwd": card.get("cwd") or "",
+        "command": card.get("command") or "",
+        "sha256": card.get("sha256") or "",
+        "created": card.get("created"),
+        "origin": origin
+        if isinstance(origin, str)
+        else json.dumps(origin, separators=(",", ":"), ensure_ascii=False),
+        "dry": {"at": dry.get("at"), "none": dry.get("none")}
+        if isinstance(dry, dict)
+        else None,
+    }
+
+
+def run_card(card: dict) -> dict:
+    result = card.get("result")
+    if result is not None:
+        output = result.get("output") or ""
+        result = {
+            "rc": result.get("rc"),
+            "at": result.get("at"),
+            "cut": len(output) > 8192,
+            "output": output[-8192:],
+        }
+    return {
+        "id": card.get("id"),
+        "kind": card.get("kind"),
+        "title": card.get("title"),
+        "risk": card.get("risk") or "",
+        "cwd": card.get("cwd") or "",
+        "command": card.get("command") or "",
+        "status": card.get("status"),
+        "approved": card.get("approved") or "",
+        "result": result,
+    }
+
+
+def widget() -> bytes:
+    """The open cards, oldest first; running commands, then those ended in the
+    last 24 h, newest first, at most 20, output cut to its last 8192 characters."""
+    cards = STATE["items"] + STATE["gates"]
+    commands = [card for card in cards if card["kind"] != "question"]
+    running = newest_first(
+        [card for card in commands if card["status"] == "approved"],
+        lambda card: card["approved"],
+    )
+    ended = newest_first(
+        [
+            card
+            for card in commands
+            if card["status"] in ("done", "failed")
+            and isinstance((card.get("result") or {}).get("at"), str)
+            and epoch(card["result"]["at"]) > time.time() - 86400
+        ],
+        lambda card: epoch(card["result"]["at"]),
+    )[:20]
+    reply = {
+        "open": sorted(
+            (open_card(card) for card in cards if card["status"] == "open"),
+            key=lambda card: card["created"],
+        ),
+        "runs": [run_card(card) for card in running + ended],
+        "sessions": STATE.get("sessions", []),
+        "sessionsError": STATE.get("sessionsError"),
+        "quota": STATE.get("quota", []),
+    }
+    return json.dumps(reply).encode()
+
+
+def last_answer(query: str):
+    keys = urllib.parse.parse_qs(query, keep_blank_values=True).get("key", [])
+    if len(keys) != 1 or not KEY_RE.fullmatch(keys[0]):
+        return 400, {"error": "key must be a full session UUID"}
+    try:
+        saved = json.loads((STATE_DIR / "answers" / f"{keys[0]}.json").read_text())
+    except FileNotFoundError:
+        return 404, {"error": "no answer"}
+    return 200, {
+        "key": keys[0],
+        "at": saved["at"],
+        "text": saved["text"],
+        "cut": saved["cut"],
+    }
+
+
 ROUTES = {
     "/api/queue/answer": answer,
     "/api/queue/reject": reject,
@@ -172,21 +284,57 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if url.path.startswith("/ctl/"):
             self.control(url)
             return
+        code, body, etag = self.get(url)
+        with GETS.open("a") as f:
+            f.write(
+                json.dumps(
+                    {
+                        "t": time.time(),
+                        "path": self.path,
+                        "if_none_match": self.headers.get("If-None-Match"),
+                        "status": code,
+                    }
+                )
+                + "\n"
+            )
+        self.send_response(code)
+        if etag is not None:
+            self.send_header("ETag", etag)
+        if code != 304:
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def get(self, url) -> tuple[int, bytes, str | None]:
+        """A GET's status, body and ETag, after the live server's checks in its order."""
+        refusal = self.refused()
+        if refusal is not None:
+            code, payload = refusal
+        elif url.path == "/api/widget" and mode() != "old":
+            body = widget()
+            etag = f'"{hashlib.sha256(body).hexdigest()[:16]}"'
+            if self.headers.get("If-None-Match") == etag:
+                return 304, b"", etag
+            return 200, body, etag
+        elif url.path == "/api/queue":
+            code, payload = 200, {"items": STATE["items"], "gates": STATE["gates"]}
+        elif url.path == "/api/answer":
+            code, payload = last_answer(url.query)
+        else:
+            code, payload = 404, {"error": "not found"}
+        return code, json.dumps(payload).encode(), None
+
+    def refused(self) -> tuple[int, dict] | None:
         if not self.host_ok():
-            self.reply(403, {"error": "forbidden host"})
-            return
+            return 403, {"error": "forbidden host"}
         if mode() == "slow":
             time.sleep(30)
         if mode() == "get-fail":
-            self.reply(502, {"error": "bad gateway"})
-            return
+            return 502, {"error": "bad gateway"}
         if not self.authorised():
-            self.reply(401, {"error": "unauthorized"})
-            return
-        if url.path != "/api/queue":
-            self.reply(404, {"error": "not found"})
-            return
-        self.reply(200, {"items": STATE["items"], "gates": STATE["gates"]})
+            return 401, {"error": "unauthorized"}
+        return None
 
     def control(self, url) -> None:
         query = dict(urllib.parse.parse_qsl(url.query))

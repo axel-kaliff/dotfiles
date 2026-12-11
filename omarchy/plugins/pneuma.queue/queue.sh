@@ -1,19 +1,24 @@
 #!/bin/bash
 # An hq dashboard queue, on r2d2 (over ssh) or on this machine, pneuma: reads
-# the open cards, posts an answer, a reject or a run, opens the web page. The
-# dashboard token is read on the queue's own host and never crosses the wire or
-# appears in an argument list; r2d2's never lands on this machine.
-#   queue.sh <host> poll                {"open": open cards, oldest first,
-#                                        "runs": running commands, then those ended in
-#                                        the last 24 h, newest first, at most 20;
-#                                        each card and run with "host": <host>}
+# the open cards, sessions and plan usage, and one session's last answer, posts
+# an answer, a reject or a run, opens the web page. The dashboard token is read
+# on the queue's own host and never crosses the wire or appears in an argument
+# list; r2d2's never lands on this machine.
+#   queue.sh <host> poll [<etag>]       the dashboard's /api/widget reply ({"open": open cards,
+#                                        oldest first, "runs": running commands, then those ended
+#                                        in the last 24 h, newest first, at most 20, "sessions",
+#                                        "sessionsError", "quota"), each card, run and session with
+#                                        "host": <host>, and "etag": its ETag; {"unchanged":true}
+#                                        when that is still <etag>
 #   queue.sh <host> cached              the last good `poll` output, if any
+#   queue.sh <host> answer <key>        {"key", "at", "text", "cut"}: session <key>'s last answer
 #   queue.sh <host> post answer <id>    stdin, one line: {"option": "...", "text": "..."}
 #   queue.sh <host> post reject <id>
 #   queue.sh <host> post run <id> <sha256>
 #   queue.sh <host> web                 r2d2's page through the local forward of 8765, pneuma's on 8766
-# post: exit 0 prints {"status": ...}; 10 an HTTP error, body {"error": ...} on
-# stdout; 11 ssh or network failure; 12 refused here before any request.
+# Exit 0; 10 an HTTP error (answer, post), body {"error": ...} on stdout; 11 ssh
+# or network failure, an HTTP error (poll) or a dashboard without /api/widget
+# ("dashboard too old"), the reason on stderr; 12 refused here before any request.
 # QUEUE_TEST_URL_<host> and QUEUE_TEST_TOKEN_FILE_<host> point that host's
 # remote half at a local fake server for tests; nothing else sets them.
 set -euo pipefail
@@ -23,7 +28,7 @@ host=${1:-}
 case $host in
 r2d2) port=8765 ;;
 pneuma) port=8766 ;;
-*) echo "usage: queue.sh r2d2|pneuma poll|cached|post|web" >&2; exit 12 ;;
+*) echo "usage: queue.sh r2d2|pneuma poll|cached|answer|post|web" >&2; exit 12 ;;
 esac
 test_url=QUEUE_TEST_URL_$host test_token=QUEUE_TEST_TOKEN_FILE_$host
 CACHE_DIR=${XDG_RUNTIME_DIR:-/tmp}/pneuma-queue${!test_url:+-test}
@@ -48,47 +53,66 @@ unreachable() {
   exit 11
 }
 
-# The queue holds thousands of settled cards, so the runs are picked on its
-# host; a run's output is cut there to its last 8192 characters.
+# The dashboard picks the cards, runs and sessions on its own host. The ETag
+# comes from the caller, which holds the reply it names: one Queue per monitor
+# polls each host, so a shared one would answer 304 to a Queue that never saw
+# that reply. ETAG and KEY are set in the remote script, never taken from r2d2's
+# environment, and pass the checks below before they go in.
 cmd_poll() {
-  local out rc=0
-  out=$(remote "$(cat <<'REMOTE'
+  local etag=${1:-} out rc=0 code line tag="" body
+  [[ -z $etag || $etag =~ ^[0-9a-f\"-]+$ ]] || { echo "bad etag" >&2; exit 12; }
+  out=$(remote "ETAG='$etag'"$'\n'"$(cat <<'REMOTE'
 set -o pipefail
-printf 'Authorization: Bearer %s' "$(cat "${TOKEN:-$HOME/.local/state/hq-dash/token}")" |
-  curl -fsS -m 10 -H @- "${URL:-http://127.0.0.1:8765}/api/queue" |
-  jq -c '
-    # A timestamp as the server writes them (2026-12-10T21:00:05.123456+01:00) in epoch seconds.
-    def epoch: (.[0:19] + "Z" | fromdateiso8601) - (.[-6:] as $z
-      | if $z[0:1] == "+" or $z[0:1] == "-"
-        then (($z[1:3] | tonumber) * 3600 + ($z[4:6] | tonumber) * 60) * (if $z[0:1] == "-" then -1 else 1 end)
-        else 0 end);
-    (.items + .gates) as $all
-    | { open: [ $all[] | select(.status == "open")
-          | { id, kind, title, body: (.body // ""), options: (.options // []),
-              links: (.links // []), why: (.why // ""), risk: (.risk // ""),
-              cwd: (.cwd // ""), command: (.command // ""), sha256: (.sha256 // ""),
-              created, origin: (.for // "" | if type == "string" then . else tojson end),
-              # The dry-run receipt of a command card: when its dry run passed, or why it has none.
-              dry: (.dry | if type == "object" then { at, none } else null end) } ]
-          | sort_by(.created),
-        runs: ([ $all[] | select(.kind != "question" and .status == "approved") ] | sort_by(.approved) | reverse)
-          + ([ $all[] | select(.kind != "question" and (.status == "done" or .status == "failed")
-                 and (.result.at | type) == "string" and (.result.at | epoch) > now - 86400) ]
-             | sort_by(.result.at | epoch) | reverse | .[:20])
-          | map({ id, kind, title, risk: (.risk // ""), cwd: (.cwd // ""), command: (.command // ""),
-                  status, approved: (.approved // ""),
-                  result: (.result | if . == null then null else
-                    (.output // "") as $o | { rc, at, cut: ($o | length > 8192), output: $o[-8192:] } end) }) }'
+printf 'Authorization: Bearer %s\n%s' "$(cat "${TOKEN:-$HOME/.local/state/hq-dash/token}")" "${ETAG:+If-None-Match: $ETAG}" |
+  curl -sS -m 10 -D - -H @- "${URL:-http://127.0.0.1:8765}/api/widget"
 REMOTE
 )") || rc=$?
   ((rc == 0)) || unreachable "$rc"
-  out=$(jq -ce --arg host "$host" 'select((.open | type) == "array" and (.runs | type) == "array")
-    | .open[].host = $host | .runs[].host = $host' <<<"$out") || { echo "bad queue reply" >&2; exit 11; }
+  # The status line, the headers up to the blank line, then the body.
+  {
+    read -r _ code _
+    while IFS= read -r line && [[ $line != $'\r' ]]; do
+      [[ $line =~ ^[Ee][Tt][Aa][Gg]:\ *([0-9a-f\"-]+)$'\r'$ ]] && tag=${BASH_REMATCH[1]}
+    done
+    body=$(cat)
+  } <<<"$out"
+  case $code in
+  200) ;;
+  304) echo '{"unchanged":true}'; return ;;
+  404) echo "dashboard too old" >&2; exit 11 ;;
+  *) echo "queue API error (HTTP $code)" >&2; exit 11 ;;
+  esac
+  out=$(jq -ce --arg host "$host" --arg etag "$tag" 'select([.open, .runs, .sessions, .quota | type] == ["array", "array", "array", "array"])
+    | .open[].host = $host | .runs[].host = $host | .sessions[].host = $host | .etag = $etag' <<<"$body") ||
+    { echo "bad queue reply" >&2; exit 11; }
   umask 077
   mkdir -p "$CACHE_DIR"
   printf '%s\n' "$out" >"$CACHE_DIR/poll-$host.json.tmp"
   mv "$CACHE_DIR/poll-$host.json.tmp" "$CACHE_DIR/poll-$host.json"
   printf '%s\n' "$out"
+}
+
+cmd_answer() {
+  local key=${1:-} out rc=0 code
+  [[ $key =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || { echo "bad session key" >&2; exit 12; }
+  out=$(remote "KEY=$key"$'\n'"$(cat <<'REMOTE'
+set -o pipefail
+printf 'Authorization: Bearer %s' "$(cat "${TOKEN:-$HOME/.local/state/hq-dash/token}")" |
+  curl -sS -m 10 -H @- -w '\n%{http_code}' "${URL:-http://127.0.0.1:8765}/api/answer?key=$KEY"
+REMOTE
+)") || rc=$?
+  ((rc == 0)) || unreachable "$rc"
+  code=${out##*$'\n'}
+  out=${out%$'\n'*}
+  [[ $code == 200 ]] || refused "$code" "$out"
+  printf '%s\n' "$out"
+}
+
+# Exit 10 with the server's {"error"} for HTTP status $1 and body $2 on stdout.
+refused() {
+  jq -c --arg code "$1" 'if type == "object" and has("error") then {error} else {error: ("HTTP " + $code)} end' <<<"$2" 2>/dev/null ||
+    jq -cn --arg code "$1" '{error: ("HTTP " + $code)}'
+  exit 10
 }
 
 cmd_post() {
@@ -128,19 +152,15 @@ REMOTE
   ((rc == 0)) || unreachable "$rc"
   code=${out##*$'\n'}
   out=${out%$'\n'*}
-  if [[ $code == 2?? ]]; then
-    printf '%s\n' "$out"
-  else
-    jq -c --arg code "$code" 'if type == "object" and has("error") then {error} else {error: ("HTTP " + $code)} end' <<<"$out" 2>/dev/null ||
-      jq -cn --arg code "$code" '{error: ("HTTP " + $code)}'
-    exit 10
-  fi
+  [[ $code == 2?? ]] || refused "$code" "$out"
+  printf '%s\n' "$out"
 }
 
 case ${2:-} in
-poll) cmd_poll ;;
+poll) cmd_poll "${3:-}" ;;
 cached) cat "$CACHE_DIR/poll-$host.json" 2>/dev/null || true ;;
+answer) cmd_answer "${3:-}" ;;
 post) shift 2; cmd_post "$@" ;;
 web) exec xdg-open "http://127.0.0.1:$port/queue" ;;
-*) echo "usage: queue.sh r2d2|pneuma poll|cached|post|web" >&2; exit 12 ;;
+*) echo "usage: queue.sh r2d2|pneuma poll|cached|answer|post|web" >&2; exit 12 ;;
 esac

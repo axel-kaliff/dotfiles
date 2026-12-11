@@ -1,7 +1,8 @@
 """Load a fixture (fixtures/*.json, {"items": [cards with ids]}) into a server.
 
   fixture.py store <fixture> <queue store dir>  the cards as hq's store files, <id>.json, replacing those there
-  fixture.py fake <fixture> <file>              the fixture as fake_queue.py loads it
+  fixture.py fake <fixture> <file>              the fixture as fake_queue.py loads it, with its
+                                                sessions, sessionsError and quota if it has them
 A string "now-<n>s" becomes the time n seconds ago, as hq writes times.
 """
 
@@ -45,10 +46,13 @@ def main() -> None:
         pathlib.Path(sys.argv[2]),
         pathlib.Path(sys.argv[3]),
     )
-    items = resolve(json.loads(fixture.read_text())["items"])
+    data = json.loads(fixture.read_text())
     if mode == "fake":
-        write(target, {"items": items, "gates": []})
+        write(
+            target, {key: resolve(value) for key, value in data.items()} | {"gates": []}
+        )
         return
+    items = resolve(data["items"])
     for old in target.iterdir():
         if CARD.fullmatch(old.name):
             old.unlink()

@@ -11,19 +11,22 @@ echo "## Contract: fake ${URL[fake]} against real ${URL[real]}"
 # send <server> <method> <path> <body> [option...]: the status code. By default a
 # request carries the server's token, and a POST its Origin and Content-Type;
 # the options take one out (-auth, -origin) or set it (origin=, type=, site=,
-# host=, token=).
+# host=, token=, etag= for If-None-Match); `match` sends the ETag that server
+# gives its widget reply now.
 send() {
-  local server=$1 method=$2 path=$3 body=$4 token origin type site host option args=()
+  local server=$1 method=$2 path=$3 body=$4 token origin type site host etag option args=()
   shift 4
-  token=$(cat "${TOKEN[$server]}") origin=${URL[$server]} type=application/json site="" host=""
+  token=$(cat "${TOKEN[$server]}") origin=${URL[$server]} type=application/json site="" host="" etag=""
   for option in "$@"; do
     case $option in
     -auth) token="" ;;
     -origin) origin="" ;;
-    origin=* | type=* | site=* | host=* | token=*) printf -v "${option%%=*}" %s "${option#*=}" ;;
+    match) etag=$(curl -sS -m 10 -D - -o /dev/null -H @<(printf 'Authorization: Bearer %s' "$token") "${URL[$server]}/api/widget" | tr -d '\r' | sed -n 's/^[Ee][Tt][Aa][Gg]: //p') ;;
+    origin=* | type=* | site=* | host=* | token=* | etag=*) printf -v "${option%%=*}" %s "${option#*=}" ;;
     esac
   done
   [[ -n $host ]] && args+=(-H "Host: $host")
+  [[ -n $etag ]] && args+=(-H "If-None-Match: $etag")
   if [[ $method == POST ]]; then
     [[ -n $origin ]] && args+=(-H "Origin: $origin")
     [[ -n $site ]] && args+=(-H "Sec-Fetch-Site: $site")
@@ -70,4 +73,38 @@ same "POST without a token or Origin" POST /api/queue/reject '{"id":"u3005"}' -a
 same "POST a body over 8192 bytes" POST /api/queue/answer "$(answer u3002 '' "$(head -c 9000 /dev/zero | tr '\0' x)")"
 same "POST invalid JSON" POST /api/queue/reject '{"id":'
 same "POST an unknown route" POST /api/queue/nope '{"id":"u3005"}'
+
+# The widget's two routes, each compared once the installed hq serves it.
+if [[ $(send real GET /api/widget "") == 404 ]]; then
+  echo "  SKIP  /api/widget: the installed hq ($HOME/.local/bin/hq) does not serve it yet"
+else
+  seed fake r2d2.json
+  seed real r2d2.json
+  same "GET the widget" GET /api/widget ""
+  same "GET the widget without a token" GET /api/widget "" -auth
+  same "GET the widget with its current ETag" GET /api/widget "" match
+  same "GET the widget with its current ETag, without a token" GET /api/widget "" match -auth
+  same "GET the widget with another ETag" GET /api/widget "" 'etag="0123456789abcdef"'
+  # widget <server>: its cards and runs.
+  widget() { curl -fsS -m 10 -H @<(printf 'Authorization: Bearer %s' "$(cat "${TOKEN[$1]}")") "${URL[$1]}/api/widget" | jq -cS '{open, runs}'; }
+  for fixture in r2d2.json dry.json; do
+    seed fake $fixture
+    seed real $fixture
+    check "$fixture: the widget's cards and runs, fake against real" "$(widget fake)" "$(widget real)"
+  done
+fi
+if [[ $(send real GET "/api/answer?key=nope" "") == 404 ]]; then
+  echo "  SKIP  /api/answer: the installed hq ($HOME/.local/bin/hq) does not serve it yet"
+else
+  key=00000000-0000-4000-8000-000000000001
+  answer_file fake $key "Sample answer title"
+  answer_file real $key "Sample answer title"
+  same "GET an answer" GET "/api/answer?key=$key" ""
+  same "GET an answer without a token" GET "/api/answer?key=$key" "" -auth
+  same "GET an answer, a key that is not a UUID" GET "/api/answer?key=nope" ""
+  same "GET an answer, an uppercase key" GET "/api/answer?key=00000000-0000-4000-8000-00000000000A" ""
+  same "GET an answer, two keys" GET "/api/answer?key=$key&key=$key" ""
+  same "GET an answer, no key" GET /api/answer ""
+  same "GET an answer, none captured" GET "/api/answer?key=00000000-0000-4000-8000-000000000002" ""
+fi
 finish "contract"

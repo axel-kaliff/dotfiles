@@ -1,0 +1,63 @@
+{
+ "items": [
+  {
+   "id": "u4001",
+   "kind": "question",
+   "status": "open",
+   "title": "Pick a name for the sample report",
+   "body": "Which name should the demo report use?",
+   "options": [
+    "Lorem (recommended)",
+    "Ipsum"
+   ],
+   "links": [],
+   "created": "2026-12-10T16:00:00.000001Z",
+   "for": "demo-lane"
+  },
+  {
+   "id": "u4002",
+   "kind": "command",
+   "status": "open",
+   "title": "Rebuild the sample cache",
+   "why": "",
+   "cwd": "/srv/example/project",
+   "command": "echo sample-cache",
+   "risk": "other",
+   "sha256": "88caf29ab1453733a1997b830156a987e93f07bb5c704f8dea3fc4d55731dc73",
+   "created": "2026-12-10T16:10:00.000002Z",
+   "for": null
+  }
+ ],
+ "sessions": [
+  {"key": "00000000-0000-4000-8000-000000000001", "id": "00000000", "name": "sample-super", "role": "super",
+   "state": "prompt", "waitingFor": "permission prompt", "ask": null,
+   "since": "now-300s", "started": "now-7200s", "context": 182000,
+   "answer": {"at": "now-400s", "title": "Sample answer title", "bytes": 2210}},
+  {"key": "00000000-0000-4000-8000-000000000002", "id": "00000000", "name": "demo-lane", "role": "lane",
+   "state": "input", "waitingFor": "input needed", "ask": "Sample question for the demo lane.",
+   "since": "now-720s", "started": "now-3600s", "context": 96000, "answer": null},
+  {"key": "00000000-0000-4000-8000-000000000003", "id": "00000000", "name": "lorem-lane", "role": "lane",
+   "state": "limited", "waitingFor": null, "ask": null,
+   "since": "now-60s", "started": "now-1800s", "context": 74000, "answer": null},
+  {"key": "00000000-0000-4000-8000-000000000004", "id": "00000000", "name": "ipsum-lane", "role": "lane",
+   "state": "limited", "waitingFor": null, "ask": null,
+   "since": "now-60s", "started": "now-1700s", "context": 71000, "answer": null},
+  {"key": "00000000-0000-4000-8000-000000000005", "id": "00000000", "name": "dolor-sub", "role": "sub",
+   "state": "working", "waitingFor": null, "ask": null,
+   "since": null, "started": "now-3000s", "context": 121000, "answer": null},
+  {"key": "00000000-0000-4000-8000-000000000006", "id": "00000000", "name": "amet-lane", "role": "lane",
+   "state": "failed", "waitingFor": null, "ask": null,
+   "since": "now-900s", "started": "now-5000s", "context": null, "answer": null},
+  {"key": "00000000-0000-4000-8000-000000000007", "id": "00000000", "name": "sit-lane", "role": "",
+   "state": "done", "waitingFor": null, "ask": null,
+   "since": null, "started": "now-18000s", "context": 88000,
+   "answer": {"at": "now-9000s", "title": "Another sample title", "bytes": 640}}
+ ],
+ "sessionsError": null,
+ "quota": [
+  {"account": "default", "fiveHour": {"used": 91.4, "resetsAt": "2026-12-11T16:20:00Z"},
+   "sevenDay": {"used": 63.0, "resetsAt": "2026-12-14T09:00:00Z"}, "at": "now-100s", "error": null},
+  {"account": "work", "fiveHour": {"used": 22.0, "resetsAt": "2026-12-11T15:05:00Z"},
+   "sevenDay": {"used": 89.9, "resetsAt": "2026-12-17T11:00:00Z"}, "at": "now-100s", "error": null}
+ ]
+}
