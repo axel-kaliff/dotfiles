@@ -67,7 +67,9 @@ printf 'Authorization: Bearer %s' "$(cat "${TOKEN:-$HOME/.local/state/hq-dash/to
           | { id, kind, title, body: (.body // ""), options: (.options // []),
               links: (.links // []), why: (.why // ""), risk: (.risk // ""),
               cwd: (.cwd // ""), command: (.command // ""), sha256: (.sha256 // ""),
-              created, origin: (.for // "" | if type == "string" then . else tojson end) } ]
+              created, origin: (.for // "" | if type == "string" then . else tojson end),
+              # The dry-run receipt of a command card: when its dry run passed, or why it has none.
+              dry: (.dry | if . == null then null else { at, none } end) } ]
           | sort_by(.created),
         runs: ([ $all[] | select(.kind != "question" and .status == "approved") ] | sort_by(.approved) | reverse)
           + ([ $all[] | select(.kind != "question" and (.status == "done" or .status == "failed")
