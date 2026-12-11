@@ -33,8 +33,11 @@ log "## 2. r2d2 fails: LAST SEEN and a countdown that decreases"
 mode get-fail; $H/ipc.sh refresh; waitfor r2d2 stale True
 a=$(text '·  R2D2') seen=$(date -d @$(( $(hst r2d2 lastGoodAt | cut -d. -f1) / 1000 )) +%H:%M)
 check "the header: R2D2 LAST SEEN <the last good poll's clock> · RETRYING IN n S" "$(like "·  R2D2 LAST SEEN $seen · RETRYING IN [0-9]+ S" "$a")" yes
-sleep 1.3; b=$(text '·  R2D2')
-check "1.3 s later it counts down (or retries now)" "$(( $(secs "$b") < $(secs "$a") ))" 1
+# Two reads 2.2 s apart from a countdown of 6 s or more (the third failure's
+# 10 s), so no retry falls between them however late the second's tick.
+for _ in $(seq 80); do a=$(text '·  R2D2'); (( $(secs "$a") >= 6 )) && break; sleep 0.25; done
+sleep 2.2; b=$(text '·  R2D2')
+check "2.2 s later it counts down" "$(( $(secs "$b") < $(secs "$a") ))" 1
 check "r2d2's rows dim to 0.6, pneuma's stay at 1" "$(opacity)" "[('pneuma', 1), ('r2d2', 0.6)]"
 sel r2d2/u3001
 check "the footer keeps the reason" "$(text "Can't reach the queue on r2d2")" "Can't reach the queue on r2d2 ($(hst r2d2 reason)); sending is off until it reconnects"
@@ -73,7 +76,8 @@ both fixture_empty.json fixture_empty.json
 mode get-fail; $H/ipc.sh refresh; waitfor r2d2 stale True; sleep 0.3
 a=$(text 'R2D2 LAST SEEN')
 check "CAN'T REACH THE QUEUE, the countdown line under it" "$(text "CAN'T REACH") | $(like 'R2D2 LAST SEEN [0-9:]+ · RETRYING (IN [0-9]+ S|NOW)' "$a")" "CAN'T REACH THE QUEUE | yes"
-sleep 1.3
+for _ in $(seq 80); do a=$(text 'R2D2 LAST SEEN'); (( $(secs "$a") >= 6 )) && break; sleep 0.25; done
+sleep 2.2
 check "it counts down too" "$(( $(secs "$(text 'R2D2 LAST SEEN')") < $(secs "$a") ))" 1
 check "the key line names the reason, as plain text" "$(text 'r2d2: ') | $(format 'r2d2: ')" "r2d2: $(hst r2d2 reason)  ·  w web page  ·  t theme  ·  Esc close | 0"
 $H/shot.sh L2-link-empty-stale 990x720+935+30 >/dev/null
