@@ -9,7 +9,8 @@
 #                                        in the last 24 h, newest first, at most 20, "sessions",
 #                                        "sessionsError", "quota"), each card, run and session with
 #                                        "host": <host>, and "etag": its ETag; {"unchanged":true}
-#                                        when that is still <etag>
+#                                        when that is still <etag>; sends the desktop notices
+#                                        (notify below)
 #   queue.sh <host> cached              the last good `poll` reply, if any, with "seen": when a
 #                                        poll last confirmed it (ms since the epoch)
 #   queue.sh <host> answer <key>        {"key", "at", "text", "cut"}: session <key>'s last answer
@@ -88,9 +89,41 @@ REMOTE
     { echo "bad queue reply" >&2; exit 11; }
   umask 077
   mkdir -p "$CACHE_DIR"
-  printf '%s\n' "$out" >"$CACHE_DIR/poll-$host.json.tmp"
-  mv "$CACHE_DIR/poll-$host.json.tmp" "$CACHE_DIR/poll-$host.json"
+  # Each poll its own temp file: two Queues may poll at once.
+  printf '%s\n' "$out" >"$CACHE_DIR/poll-$host.json.$$"
+  mv "$CACHE_DIR/poll-$host.json.$$" "$CACHE_DIR/poll-$host.json"
+  notify "$out"
   printf '%s\n' "$out"
+}
+
+# notify <poll reply>: one desktop notice for each condition in the reply that
+# was not in the last one: a session at a permission prompt, a blocked session,
+# sessions at the limit (one notice for all), a quota window at 90 % or more,
+# an open card. The body is the host; the summary holds no ask, answer or title.
+# The lock and the file of the last reply's keys keep two Queues, or two polls,
+# from sending one twice. Under a test override only a stub in HOME is run.
+notify() {
+  local notifier=notify-send known=$CACHE_DIR/notified-$host.json notices key summary
+  [[ -z ${!test_url:-} ]] || notifier=$HOME/.local/bin/notify-send
+  notices=$(jq -c 'def name: if (.name // "") != "" then .name else .id end;
+    [ (.sessions[] | select(.state == "prompt") | {key: "prompt/\(.key)", summary: "\(name) waits: \(.waitingFor)"}),
+      (.sessions[] | select(.state == "input") | {key: "blocked/\(.key)", summary: "\(name) is blocked"}),
+      ([.sessions[] | select(.state == "limited")] | length | select(. > 0)
+        | {key: "limited", summary: (if . == 1 then "1 session waits" else "\(.) sessions wait" end) + " at the limit"}),
+      (.quota[] as $a | ["fiveHour", "5-hour"], ["sevenDay", "7-day"] | . as [$window, $label]
+        | $a[$window] | select(. != null and .used >= 90)
+        | {key: "quota/\($a.account)/\($window)", summary: "\($a.account): \($label) use at \(.used | floor) %"}),
+      (.open[] | {key: "card/\(.id)", summary: "New \(.kind) card \(.id)"}) ]
+    | map(.summary |= (gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;")))' <<<"$1")
+  exec 9>"$CACHE_DIR/notified-$host.lock"
+  flock -w 10 9 || { echo "notices skipped: $host's notice lock is busy" >&2; return; }
+  while IFS=$'\t' read -r key summary; do
+    timeout 5 "$notifier" -a "hq queue" -u normal -- "$summary" "$host" || echo "notice not sent: $key" >&2
+  done < <(jq -r --slurpfile known <(cat "$known" 2>/dev/null || echo '[]') \
+    '.[] | select(.key | IN($known[0][]) | not) | [.key, .summary] | @tsv' <<<"$notices")
+  jq -c 'map(.key)' <<<"$notices" >"$known.tmp"
+  mv "$known.tmp" "$known"
+  exec 9>&-
 }
 
 cmd_answer() {

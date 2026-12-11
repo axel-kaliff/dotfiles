@@ -21,11 +21,13 @@ cleanup() {
 trap cleanup EXIT
 
 # queue.sh's HOME: its token-file default lands here, and its PATH finds these
-# stubs first: xdg-open logs the URL, ssh refuses (a call meant for r2d2 never leaves).
+# stubs first: xdg-open logs the URL, ssh refuses (a call meant for r2d2 never
+# leaves), notify-send logs one line per notice, each argument in brackets.
 mkdir -p "$T/home/.local/bin" "$T/run"
 printf '#!/bin/sh\necho "$*" >>"%s/web.log"\n' "$T" >"$T/home/.local/bin/xdg-open"
 printf '#!/bin/sh\necho "ssh stub: refused" >&2\nexit 255\n' >"$T/home/.local/bin/ssh"
-chmod +x "$T/home/.local/bin/xdg-open" "$T/home/.local/bin/ssh"
+printf '#!/bin/sh\nfor a in "$@"; do printf "[%%s]" "$a"; done >>"%s/notify.log"\necho >>"%s/notify.log"\n' "$T" "$T" >"$T/home/.local/bin/notify-send"
+chmod +x "$T/home/.local/bin/xdg-open" "$T/home/.local/bin/ssh" "$T/home/.local/bin/notify-send"
 
 check() { # check <description> <actual> <expected>
   if [[ $2 == "$3" ]]; then
