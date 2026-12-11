@@ -17,7 +17,7 @@ import qs.Ui
 // BarWidget.qml owns the data (Queue.qml) and the button to anchor against.
 // The look is the web page's bonfire (Tones.qml): embers rise from a warm glow
 // behind the cards while the panel is open. t switches to the second look, eva:
-// flat black, amber and vermilion, a hex field in place of the bonfire.
+// flat black lit in many hues, a hex field in place of the bonfire.
 Panel {
   id: root
   moduleName: "pneuma.queue"
@@ -467,7 +467,7 @@ Panel {
             font.pixelSize: Style.font.subtitle
             font.letterSpacing: 4
           }
-          Kanji { anchors.verticalCenter: parent.verticalCenter; text: "待ち行列"; color: tones.gold }
+          Kanji { anchors.verticalCenter: parent.verticalCenter; text: "待ち行列"; color: tones.live }
           Text {
             anchors.verticalCenter: parent.verticalCenter
             text: tones.eva ? String(root.cards.length).padStart(2, "0") : root.cards.length
@@ -542,6 +542,18 @@ Panel {
             GradientStop { position: 0; color: "transparent" }
             GradientStop { position: 0.5; color: tones.border }
             GradientStop { position: 1; color: "transparent" }
+          }
+        }
+        // The queue's mix at a glance, eva only: a tick per waiting card, in list
+        // order, in its kind's colour.
+        Row {
+          anchors.bottom: parent.bottom
+          anchors.right: parent.right
+          anchors.rightMargin: Style.space(16)
+          spacing: 2
+          Repeater {
+            model: tones.eva && root.opened ? root.cards : 0
+            Rectangle { required property var modelData; width: 3; height: 3; color: tones.kind(modelData) }
           }
         }
       }
@@ -651,8 +663,8 @@ Panel {
                 required property string rc
                 readonly property bool selected: key === root.selectedId
                 readonly property bool isRun: section !== ""
-                readonly property color edge: status === "approved" ? tones.ember
-                  : status === "done" ? tones.alpha(tones.gold, 0.45)
+                readonly property color edge: status === "approved" ? tones.live
+                  : status === "done" ? tones.alpha(tones.ok, 0.45)
                   : status === "failed" ? tones.bloodLight
                   : tones.kind({ kind: kind, risk: risk })
                 readonly property real mark: status === "approved" ? root.pulse : 1
@@ -673,7 +685,7 @@ Panel {
                   visible: row.selected
                   radius: tones.radius
                   blur: Style.space(12)
-                  color: tones.alpha(tones.gold, 0.32)
+                  color: tones.alpha(tones.focus, 0.32)
                 }
 
                 Rectangle {
@@ -682,7 +694,7 @@ Panel {
                   radius: tones.radius
                   color: row.selected || rowHover.hovered ? tones.raised : tones.surface
                   border.width: 1
-                  border.color: row.selected ? tones.gold : tones.alpha(tones.border, 0.6)
+                  border.color: row.selected ? tones.focus : tones.alpha(tones.border, 0.6)
 
                   Rectangle {
                     x: 1; y: 1
@@ -735,14 +747,14 @@ Panel {
                         visible: row.status === "done"
                         anchors.verticalCenter: parent.verticalCenter
                         text: "✓"
-                        color: tones.alpha(tones.gold, 0.7)
+                        color: tones.alpha(tones.ok, 0.7)
                         font.pixelSize: Style.font.caption
                       }
                       Pill {
                         id: hostPill
                         anchors.verticalCenter: parent.verticalCenter
                         text: row.host
-                        tint: tones.muted
+                        tint: row.host === "pneuma" ? tones.local : tones.muted
                         ink: tones
                       }
                       Text {
@@ -830,7 +842,7 @@ Panel {
                   Pill {
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.entry ? root.entry.host : ""
-                    tint: tones.muted
+                    tint: root.entry && root.entry.host === "pneuma" ? tones.local : tones.muted
                     ink: tones
                   }
                   Pill {
@@ -865,7 +877,7 @@ Panel {
                   radius: tones.radius
                   color: tones.eva ? tones.blood : tones.alpha(tones.blood, 0.22)
                   border.width: 1
-                  border.color: tones.bloodLight
+                  border.color: tones.eva ? tones.blood : tones.bloodLight
                   // Hazard bands above and below: the only stripes on screen.
                   Image { visible: tones.eva; anchors.bottom: parent.top; width: parent.width; height: 6; source: "assets/eva-stripes.svg"; fillMode: Image.Tile }
                   Image { visible: tones.eva; anchors.top: parent.bottom; width: parent.width; height: 6; source: "assets/eva-stripes.svg"; fillMode: Image.Tile }
@@ -929,7 +941,7 @@ Panel {
                     radius: tones.radius
                     color: picked || optionHover.hovered ? tones.raised : tones.surface
                     border.width: 1
-                    border.color: picked ? tones.alpha(tones.gold, 0.75) : tones.alpha(tones.border, 0.6)
+                    border.color: picked ? tones.alpha(tones.ok, 0.75) : tones.alpha(tones.border, 0.6)
 
                     Rectangle {
                       anchors.fill: parent
@@ -937,8 +949,8 @@ Panel {
                       visible: parent.picked
                       gradient: Gradient {
                         orientation: Gradient.Horizontal
-                        GradientStop { position: 0; color: tones.alpha(tones.gold, 0.24) }
-                        GradientStop { position: 0.75; color: tones.alpha(tones.gold, 0) }
+                        GradientStop { position: 0; color: tones.alpha(tones.ok, 0.24) }
+                        GradientStop { position: 0.75; color: tones.alpha(tones.ok, 0) }
                       }
                     }
                     Rectangle {
@@ -946,7 +958,7 @@ Panel {
                       width: tones.eva ? 6 : 3
                       height: parent.height - 2
                       visible: parent.picked
-                      color: tones.gold
+                      color: tones.ok
                     }
 
                     Row {
@@ -1055,8 +1067,8 @@ Panel {
                   width: parent.width
                   text: root.run ? root.runStatus(root.run) : ""
                   wrapMode: Text.Wrap
-                  color: !root.run ? tones.ash : root.run.status === "approved" ? tones.soapstone
-                    : root.run.status === "done" ? tones.gold : tones.bloodLight
+                  color: !root.run ? tones.ash : root.run.status === "approved" ? (tones.eva ? tones.live : tones.soapstone)
+                    : root.run.status === "done" ? tones.ok : tones.bloodLight
                   font.family: tones.serif
                   font.pixelSize: Style.font.body
                   font.letterSpacing: 2
@@ -1135,7 +1147,7 @@ Panel {
                   radius: tones.radius
                   color: tones.alpha("#000000", 0.4)
                   border.width: 1
-                  border.color: replyField.activeFocus ? tones.gold : tones.alpha(tones.border, 0.9)
+                  border.color: replyField.activeFocus ? tones.focus : tones.alpha(tones.border, 0.9)
                 }
                 onTextChanged: root.drafts[root.selectedId] = text
                 // The field is disabled while its answer is sent, so its Return release
@@ -1255,12 +1267,12 @@ Panel {
             spacing: Style.space(10)
             Text {
               text: root.staleQueues.length > 0 ? "CAN'T REACH THE QUEUE" : tones.eva ? "STANDBY" : "NOTHING TO DECIDE"
-              color: root.staleQueues.length > 0 ? tones.bloodLight : tones.gold
+              color: root.staleQueues.length > 0 ? tones.bloodLight : tones.ok
               font.family: tones.serif
               font.pixelSize: Style.font.heading + 2
               font.letterSpacing: 6
             }
-            Kanji { visible: tones.eva && root.staleQueues.length === 0; anchors.verticalCenter: parent.verticalCenter; text: "待機"; color: tones.gold }
+            Kanji { visible: tones.eva && root.staleQueues.length === 0; anchors.verticalCenter: parent.verticalCenter; text: "待機"; color: tones.ok }
           }
           Text {
             anchors.horizontalCenter: parent.horizontalCenter
@@ -1280,7 +1292,7 @@ Panel {
     contentItem: Rectangle {
       implicitWidth: 3
       radius: 1.5
-      color: tones.gold
+      color: tones.focus
       opacity: scroll.size >= 1 ? 0 : scroll.active ? 0.7 : 0.3
       Behavior on opacity { NumberAnimation { duration: 200 } }
     }
