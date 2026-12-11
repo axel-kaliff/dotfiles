@@ -28,9 +28,9 @@ check "no phrase for either host" "$(text '·  R2D2') $(text '·  PNEUMA')" "non
 check "rows of both hosts at opacity 1" "$(opacity)" "[('pneuma', 1), ('r2d2', 1)]"
 
 log "## 2. r2d2 fails: LAST SEEN and a countdown that decreases"
-seen=$(date +%H:%M); mode get-fail; $H/ipc.sh refresh; waitfor r2d2 stale True
-a=$(text '·  R2D2')
-check "the header: R2D2 LAST SEEN <the last good poll's clock> · RETRYING IN n S" "$(like "·  R2D2 LAST SEEN ($seen|$(date +%H:%M)) · RETRYING IN [0-9]+ S" "$a")" yes
+mode get-fail; $H/ipc.sh refresh; waitfor r2d2 stale True
+a=$(text '·  R2D2') seen=$(date -d @$(( $(hst r2d2 lastGoodAt | cut -d. -f1) / 1000 )) +%H:%M)
+check "the header: R2D2 LAST SEEN <the last good poll's clock> · RETRYING IN n S" "$(like "·  R2D2 LAST SEEN $seen · RETRYING IN [0-9]+ S" "$a")" yes
 sleep 1.3; b=$(text '·  R2D2')
 check "1.3 s later it counts down (or retries now)" "$(( $(secs "$b") < $(secs "$a") ))" 1
 check "r2d2's rows dim to 0.6, pneuma's stay at 1" "$(opacity)" "[('pneuma', 1), ('r2d2', 0.6)]"
