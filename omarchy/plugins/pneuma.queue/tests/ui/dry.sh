@@ -58,7 +58,7 @@ check "  the plate's texts fit inside it" "$(jq -c '[.left >= 0, .right <= .widt
 log "    plate: $p"
 
 log "## 4. a robot card without a passed dry run: NO DRY RUN on the plate"
-for id in u8009 u8010 u8011 u8012 u8013 u8014; do
+for id in u8009 u8010 u8011 u8012 u8013 u8014 u8015 u8016; do
   pick $id
   check "$id ($(jq -c --arg id $id '.items[] | select(.id == $id) | .dry // "no dry"' $S/fake/fixture_dry.json)): plate says NO DRY RUN; no pill, no line" \
     "$(plated) $(pills | jq -c 'map(select(startswith("DRY")))') $(info 'NO DRY RUN:')" '1 [] none'

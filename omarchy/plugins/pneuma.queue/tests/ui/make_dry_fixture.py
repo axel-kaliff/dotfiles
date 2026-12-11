@@ -135,7 +135,14 @@ def main() -> None:
         card(
             n, n - 8000, f"Turn the sample wrist {n}", "robot", f"echo sample-{n}", dry
         )
-        for n, dry in [(8011, "yes"), (8012, 1), (8013, ["at"]), (8014, True)]
+        for n, dry in [
+            (8011, "yes"),
+            (8012, 1),
+            (8013, ["at"]),
+            (8014, True),
+            (8015, {"at": "garbage"}),
+            (8016, {"at": True}),
+        ]
     ]
     (OUT / "fixture_dry.json").write_text(
         json.dumps({"items": items, "gates": []}, ensure_ascii=False, indent=1)
