@@ -1,11 +1,14 @@
 import QtQuick
 import QtQuick.Controls as QQC
+import Quickshell
+import Quickshell.Io
 import qs.Commons
 
 // The panel's sessions tab (Panel.qml): both hosts' Claude Code sessions in
 // one list, grouped by what they need from the user, the selected one's detail
-// beside it, and each host's plan usage per account on the bottom line. A
-// session's name, ask and answer title come from the session: plain text only.
+// beside it, and each host's plan usage per account on the bottom line. Return
+// opens the selected session's last answer in the reader. A session's name,
+// ask and answer come from the session: plain text only.
 Item {
   id: root
 
@@ -29,12 +32,12 @@ Item {
   readonly property var groups: ["NEEDS YOU", "WORKING", "IDLE", "FINISHED"]
 
   // Both hosts' sessions by group: NEEDS YOU waiting longest first, WORKING and
-  // IDLE by name, FINISHED newest answer first.
+  // IDLE by name, FINISHED unread first, then newest answer first.
   readonly property var rows: panel.queues.reduce(function (all, q) { return all.concat(q.sessions) }, []).sort(function (a, b) {
     var g = root.states[a.state].group, h = root.states[b.state].group
     if (g !== h) return g - h
     if (g === 0) return root.panel.stamp(a.since) - root.panel.stamp(b.since)
-    if (g === 3) return root.answerTime(b) - root.answerTime(a)
+    if (g === 3) return (root.unread(b) - root.unread(a)) || (root.answerTime(b) - root.answerTime(a))
     return root.label(a).localeCompare(root.label(b))
   })
   readonly property int needYou: rows.filter(function (s) { return root.states[s.state].group === 0 }).length
@@ -59,6 +62,27 @@ Item {
     return (day ? "" : ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getDay()] + " ") + Qt.formatTime(d, "HH:mm")
   }
 
+  // --------------------------------------------------------------- unread
+
+  // The answers read, {"<host>/<key>": "<answer at>"}, beside the look file and
+  // shared with the other monitors' panels. Session ids and times only.
+  FileView {
+    id: readFile
+    path: Quickshell.env("HOME") + "/.local/state/pneuma/queue-read.json"
+    watchChanges: true
+    printErrors: false
+    onFileChanged: reload()
+  }
+  readonly property var seen: readFile.text() !== "" ? JSON.parse(readFile.text()) : ({})
+  function unread(s) { return s.answer !== null && seen[keyOf(s)] !== s.answer.at }
+  // Stores the answer's time, dropping the sessions neither host lists any more.
+  function markRead(s) {
+    var next = {}
+    rows.forEach(function (r) { if (root.seen[root.keyOf(r)] !== undefined) next[root.keyOf(r)] = root.seen[root.keyOf(r)] })
+    next[keyOf(s)] = s.answer.at
+    readFile.setText(JSON.stringify(next))
+  }
+
   // ------------------------------------------------------------ selection
 
   property string selectedKey: ""
@@ -71,7 +95,11 @@ Item {
     selectedKey = keyOf(rows[i])
     list.positionViewAtIndex(i, ListView.Contain)
   }
-  function move(step) { if (rows.length > 0) select(Math.max(0, Math.min(rows.length - 1, sel + step))) }
+  // j/k: the next or previous session, or a line in the reader.
+  function move(step) {
+    if (reading !== null) scrollTo(answerView.contentY + step * lineHeight)
+    else if (rows.length > 0) select(Math.max(0, Math.min(rows.length - 1, sel + step)))
+  }
   // A new list keeps the selected session, or the place of one that left it,
   // in view.
   function keep() {
@@ -79,6 +107,43 @@ Item {
     else if (rows.length > 0) select(Math.min(lastIndex, rows.length - 1))
   }
   onRowsChanged: Qt.callLater(keep)
+
+  // --------------------------------------------------------------- reader
+
+  // The session open in the reader, its answer {key, at, text, cut} once
+  // fetched, or why the fetch failed. The text goes when the reader closes.
+  property var reading: null
+  property var reply: null
+  property string failure: ""
+  readonly property real lineHeight: answerText.lineCount > 0 ? answerText.contentHeight / answerText.lineCount : 0
+
+  // Return: opens the selected session's answer, or fetches it again after a failure.
+  function read() {
+    if (reading === null) {
+      if (!session || !session.answer) return
+      reading = session
+      markRead(session)
+    } else if (failure === "") return
+    failure = ""
+    panel.queues.filter(function (q) { return q.host === root.reading.host })[0].fetchAnswer(reading.key)
+  }
+  function fetched(host, key, ok, r) {
+    if (reading === null || reading.host !== host || reading.key !== key) return
+    if (ok) reply = r
+    else failure = r
+  }
+  function closeReader() { reading = null; reply = null; failure = "" }
+  function scrollTo(y) { answerView.contentY = Math.max(0, Math.min(answerView.contentHeight - answerView.height, y)) }
+  // Space and b: a page down or up, keeping one line.
+  function turn(step) { scrollTo(answerView.contentY + step * (answerView.height - lineHeight)) }
+  // The reader's letters: b, g and G the top and the end, y copies the whole text.
+  function key(text) {
+    if (reading === null) return
+    if (text === "b") turn(-1)
+    else if (text === "g") scrollTo(0)
+    else if (text === "G") scrollTo(answerView.contentHeight)
+    else if (text === "y") { answerText.selectAll(); answerText.copy(); answerText.deselect() }
+  }
 
   // ----------------------------------------------------------------- view
 
@@ -90,7 +155,7 @@ Item {
     // ---- list
     Item {
       id: listPane
-      visible: root.rows.length > 0
+      visible: root.rows.length > 0 && root.reading === null
       // Cached as a texture, as the card list is, so the embers do not redraw it.
       layer.enabled: true
       width: Math.round(parent.width * 0.5)
@@ -145,6 +210,7 @@ Item {
               height: parent.height - 2
               color: root.ink[row.look.tone]
             }
+            Dot { visible: root.unread(row.modelData); x: Style.space(6) }
 
             Row {
               anchors.fill: parent
@@ -204,7 +270,7 @@ Item {
     // ---- detail
     Item {
       id: detail
-      visible: root.session !== null
+      visible: root.session !== null && root.reading === null
       layer.enabled: true
       x: listPane.width + 1
       width: parent.width - x
@@ -299,13 +365,17 @@ Item {
 
         Item { width: 1; height: Style.space(6) }
 
-        Text {
+        Row {
           visible: root.session !== null && root.session.answer !== null
-          text: root.session && root.session.answer ? "LAST ANSWER  " + root.panel.dayClock(root.panel.stamp(root.session.answer.at)) : ""
-          color: root.ink.ash
-          font.family: root.ink.serif
-          font.pixelSize: Style.font.caption
-          font.letterSpacing: 2
+          spacing: Style.space(10)
+          Text {
+            text: root.session && root.session.answer ? "LAST ANSWER  " + root.panel.dayClock(root.panel.stamp(root.session.answer.at)) : ""
+            color: root.ink.ash
+            font.family: root.ink.serif
+            font.pixelSize: Style.font.caption
+            font.letterSpacing: 2
+          }
+          Dot { visible: root.session !== null && root.unread(root.session) }
         }
         Text {
           visible: text !== ""
@@ -326,7 +396,126 @@ Item {
         anchors.leftMargin: Style.space(18)
         anchors.bottomMargin: Style.space(10)
         wrapMode: Text.Wrap
-        text: "j/k move  ·  h/l tabs  ·  w web  ·  t theme  ·  Esc close"
+        text: (root.session && root.session.answer ? "Return read  ·  " : "") + "j/k move  ·  h/l tabs  ·  w web  ·  t theme  ·  Esc close"
+        color: root.ink.ash
+        font.family: root.ink.mono
+        font.pixelSize: Style.font.caption
+      }
+    }
+
+    // ---- the answer reader, over both panes
+    Item {
+      visible: root.reading !== null
+      anchors.fill: parent
+      anchors.leftMargin: Style.space(18)
+      anchors.rightMargin: Style.space(18)
+      anchors.topMargin: Style.space(14)
+      anchors.bottomMargin: Style.space(10)
+
+      Item {
+        id: readHead
+        width: parent.width
+        height: readName.implicitHeight
+        Row {
+          spacing: Style.space(8)
+          Rectangle {
+            anchors.verticalCenter: parent.verticalCenter
+            width: Style.space(6)
+            height: width
+            rotation: root.ink.eva ? 0 : 45
+            antialiasing: true
+            color: root.reading ? root.ink[root.states[root.reading.state].tone] : root.ink.gold
+          }
+          Text {
+            id: readName
+            width: Math.min(implicitWidth, readHead.width - readWhere.implicitWidth - readMeta.implicitWidth - Style.space(60))
+            text: root.reading ? root.label(root.reading) : ""
+            textFormat: Text.PlainText
+            elide: Text.ElideRight
+            color: root.ink.text
+            font.family: root.ink.serif
+            font.pixelSize: Style.font.heading + 3
+          }
+          Text {
+            id: readWhere
+            anchors.verticalCenter: parent.verticalCenter
+            text: root.reading ? [root.reading.role, root.reading.host].filter(Boolean).join("  ·  ") : ""
+            textFormat: Text.PlainText
+            color: root.ink.ash
+            font.family: root.ink.mono
+            font.pixelSize: Style.font.caption
+          }
+        }
+        // The answer's time and size, and the lines in view.
+        Text {
+          id: readMeta
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          text: root.reply ? root.panel.dayClock(root.panel.stamp(root.reply.at)) + " · " + (root.reply.text.length / 1024).toFixed(1) + " KB · line "
+            + (Math.round(answerView.contentY / root.lineHeight) + 1) + "-"
+            + Math.min(answerText.lineCount, Math.round((answerView.contentY + answerView.height) / root.lineHeight)) + " of " + answerText.lineCount : ""
+          color: root.ink.ash
+          font.family: root.ink.mono
+          font.pixelSize: Style.font.caption
+        }
+      }
+      Rectangle {
+        id: readRule
+        y: readHead.height + Style.space(8)
+        width: parent.width
+        height: 1
+        color: root.ink.alpha(root.ink.border, 0.8)
+      }
+
+      Flickable {
+        id: answerView
+        y: readRule.y + Style.space(9)
+        width: parent.width
+        height: footRule.y - y - Style.space(8)
+        clip: true
+        contentHeight: answerText.implicitHeight
+        boundsBehavior: Flickable.StopAtBounds
+        QQC.ScrollBar.vertical: Scroll {}
+
+        TextEdit {
+          id: answerText
+          width: answerView.width - Style.space(10)
+          readOnly: true
+          selectByMouse: true
+          textFormat: TextEdit.PlainText
+          wrapMode: TextEdit.Wrap
+          text: root.reply ? root.reply.text + (root.reply.cut ? "\n[cut at 64 KiB; the full text is in the session]" : "") : ""
+          color: root.ink.text
+          selectionColor: root.ink.alpha(root.ink.gold, 0.35)
+          font.family: root.ink.mono
+          font.pixelSize: Style.font.body
+        }
+      }
+      Text {
+        visible: root.reply === null
+        anchors.centerIn: answerView
+        width: answerView.width
+        horizontalAlignment: Text.AlignHCenter
+        wrapMode: Text.Wrap
+        text: root.failure !== "" ? root.failure + "  ·  Return retries" : "FETCHING"
+        textFormat: Text.PlainText
+        color: root.failure !== "" ? root.ink.bloodLight : root.ink.ash
+        font.family: root.ink.serif
+        font.pixelSize: Style.font.body
+        font.letterSpacing: root.failure !== "" ? 0 : 4
+      }
+
+      Rectangle {
+        id: footRule
+        y: parent.height - readFoot.height - Style.space(8)
+        width: parent.width
+        height: 1
+        color: root.ink.alpha(root.ink.border, 0.8)
+      }
+      Text {
+        id: readFoot
+        anchors.bottom: parent.bottom
+        text: "j/k line  ·  Space/b page  ·  g/G top/end  ·  y copy all  ·  Esc back"
         color: root.ink.ash
         font.family: root.ink.mono
         font.pixelSize: Style.font.caption
@@ -335,7 +524,7 @@ Item {
 
     // ---- no session on either host: the bonfire, above the quota strip
     Column {
-      visible: root.panel.heard && root.rows.length === 0
+      visible: root.panel.heard && root.rows.length === 0 && root.reading === null
       anchors.centerIn: parent
       spacing: Style.space(12)
 
@@ -440,6 +629,14 @@ Item {
     color: root.ink.ash
     font.family: root.ink.mono
     font.pixelSize: Style.font.caption
+  }
+
+  // An unread answer's mark.
+  component Dot: Text {
+    anchors.verticalCenter: parent.verticalCenter
+    text: "●"
+    color: root.ink.gold
+    font.pixelSize: Style.font.caption - 3
   }
 
   // One window's use: a meter, its percent and when it resets; — before a good

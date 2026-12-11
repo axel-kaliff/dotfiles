@@ -199,7 +199,7 @@ Panel {
       show()
       announce(unheralded.filter(function (r) { return Date.now() - root.stamp(r.result.at) < 60000 }))
       unheralded = []
-    } else { armed = false; aHeld = false; tHeld = false; enterHeld = false }
+    } else { armed = false; aHeld = false; tHeld = false; enterHeld = false; sessionsView.closeReader() }
   }
 
   function markViewed() {
@@ -376,6 +376,7 @@ Panel {
       function onSettledElsewhere(id) { root.say(id + " was already settled elsewhere on " + modelData.host) }
       // A try that starts or is scheduled restarts the countdown from now.
       function onNextTryAtChanged() { root.now = Date.now() }
+      function onAnswerFetched(key, ok, reply) { sessionsView.fetched(modelData.host, key, ok, reply) }
       function onRunsEnded(ended) {
         if (root.opened) root.announce(ended)
         else root.unheralded = root.unheralded.concat(ended)
@@ -408,9 +409,11 @@ Panel {
         if (event.text === "t" && !event.isAutoRepeat) root.tHeld = false
         if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !event.isAutoRepeat) root.enterHeld = false
       }
-      // With no card open, Esc first puts a selected run away for the bonfire.
+      // Esc first closes the answer reader; with no card open it first puts a
+      // selected run away for the bonfire.
       onCloseRequested: {
-        if (!root.sessionsTab && root.cards.length === 0 && root.selectedId !== "") root.selectedId = ""
+        if (root.sessionsTab && sessionsView.reading !== null) sessionsView.closeReader()
+        else if (!root.sessionsTab && root.cards.length === 0 && root.selectedId !== "") root.selectedId = ""
         else root.close()
       }
       // h/l (Left/Right) switch tabs; j/k move in the tab shown.
@@ -419,12 +422,20 @@ Panel {
         else if (root.sessionsTab) sessionsView.move(dy)
         else root.move(dy)
       }
-      onReturnRequested: if (!root.sessionsTab && root.isQuestion && !root.enterHeld) { root.enterHeld = true; root.accept() }
+      onReturnRequested: {
+        if (root.sessionsTab) sessionsView.read()
+        else if (root.isQuestion && !root.enterHeld) { root.enterHeld = true; root.accept() }
+      }
+      // Space pages the answer reader down; elsewhere it is the catcher's.
+      Keys.onSpacePressed: function (event) {
+        if (root.sessionsTab && sessionsView.reading !== null) sessionsView.turn(1)
+        else event.accepted = false
+      }
       onTabRequested: if (!root.sessionsTab && root.isQuestion && root.live) replyField.forceActiveFocus()
       onTextKey: function (text, modifiers) {
         if (modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
-        // The queue's keys act on the queue tab only; w and t on both.
-        if (root.sessionsTab && text !== "w" && text !== "t") return
+        // The queue's keys act on the queue tab only, the reader's on the sessions tab; w and t on both.
+        if (root.sessionsTab && text !== "w" && text !== "t") { sessionsView.key(text); return }
         if (text === "a") { if (!root.aHeld) { root.aHeld = true; root.accept() } }
         else if (text >= "1" && text <= "9") root.choose(Number(text) - 1)
         else if (text === "r") root.chooseRecommended()
