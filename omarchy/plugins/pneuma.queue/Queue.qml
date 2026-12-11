@@ -41,6 +41,13 @@ Item {
   property string reason: ""
   property bool loaded: false
   property int failures: 0
+  // When the next poll starts (ms since the epoch; the current one's start while
+  // it runs): 5 s after a good poll with the panel open, 20 s closed, and 2, 5,
+  // 10, 20, 30, then 60 s after the 1st, 2nd, ... failure in a row.
+  property double nextTryAt: 0
+  // When a poll last got the queue (ms since the epoch); after a restart, until
+  // one does, when one last confirmed the cached view; 0 before either.
+  property double lastGoodAt: 0
 
   // The card being posted, "" when none; one post at a time.
   property string sending: ""
@@ -68,7 +75,15 @@ Item {
   function web() { Quickshell.execDetached([script, host, "web"]) }
 
   function refresh() {
-    if (!poll.running) poll.running = true
+    if (poll.running) return
+    nextTryAt = Date.now()
+    poll.running = true
+  }
+
+  function schedule() {
+    timer.interval = failures > 0 ? [2000, 5000, 10000, 20000, 30000, 60000][Math.min(failures, 6) - 1] : panelOpen ? 5000 : 20000
+    timer.restart()
+    nextTryAt = Date.now() + timer.interval
   }
 
   function send(route, id, payload, sha) {
@@ -153,21 +168,27 @@ Item {
     stdout: StdioCollector { id: pollOut }
     stderr: StdioCollector { id: pollErr }
     onExited: function (code) {
-      if (code !== 0 || !root.applyOpen(pollOut.text))
+      if (code === 0 && root.applyOpen(pollOut.text))
+        root.lastGoodAt = Date.now()
+      else
         root.fail(pollErr.text.trim().split("\n").pop() || "queue API error")
+      root.schedule()
     }
   }
 
   // What the last good poll saw, so a restarted shell shows it marked stale
-  // rather than an empty queue.
+  // rather than an empty queue; it is not a failed poll.
   Process {
     id: cached
     command: [root.script, root.host, "cached"]
     running: true
     stdout: StdioCollector { id: cachedOut }
     onExited: {
-      if (root.loaded || cachedOut.text.trim() === "") return
-      if (root.applyOpen(cachedOut.text)) root.fail("not refreshed yet")
+      if (root.loaded || cachedOut.text.trim() === "" || !root.applyOpen(cachedOut.text)) return
+      root.stale = true
+      root.staleSince = Date.now()
+      root.reason = "not refreshed yet"
+      root.lastGoodAt = JSON.parse(cachedOut.text).seen
     }
   }
 
@@ -204,11 +225,13 @@ Item {
     }
   }
 
+  // Restarted by schedule() as each poll ends; the first poll starts at once.
   Timer {
-    interval: root.panelOpen ? 5000 : Math.min(20000 * Math.pow(2, Math.max(0, root.failures - 2)), 120000)
+    id: timer
+    interval: 20000
     running: true
     repeat: true
-    triggeredOnStart: true
     onTriggered: root.refresh()
   }
+  Component.onCompleted: refresh()
 }

@@ -51,13 +51,13 @@ o2=$(q pneuma poll)
 C=$T/run/pneuma-queue-test
 check "poll-r2d2.json holds r2d2's last poll" "$(cmp -s <(printf '%s\n' "$o1") "$C/poll-r2d2.json" && echo same)" same
 check "poll-pneuma.json holds pneuma's last poll" "$(cmp -s <(printf '%s\n' "$o2") "$C/poll-pneuma.json" && echo same)" same
-check "r2d2 cached = r2d2's poll" "$(q r2d2 cached | cmp -s - <(printf '%s\n' "$o1") && echo same)" same
-check "pneuma cached = pneuma's poll" "$(q pneuma cached | cmp -s - <(printf '%s\n' "$o2") && echo same)" same
+check "r2d2 cached = r2d2's poll" "$(q r2d2 cached | jq -c 'del(.seen)' | cmp -s - <(printf '%s\n' "$o1") && echo same)" same
+check "pneuma cached = pneuma's poll" "$(q pneuma cached | jq -c 'del(.seen)' | cmp -s - <(printf '%s\n' "$o2") && echo same)" same
 stop pneuma
 q pneuma poll >/dev/null 2>"$T/err"
 rc=$?
 check "pneuma's server stopped: pneuma poll exits 11 ($(tail -1 "$T/err"))" "$rc" 11
-check "pneuma cached still its last good poll" "$(q pneuma cached | cmp -s - <(printf '%s\n' "$o2") && echo same)" same
+check "pneuma cached still its last good poll" "$(q pneuma cached | jq -c 'del(.seen)' | cmp -s - <(printf '%s\n' "$o2") && echo same)" same
 check "r2d2 poll unaffected" "$(q r2d2 poll | open_ids)" '["u3001","u3002","u3003","u3004","u3005","u3006"]'
 stop r2d2
 real r2d2

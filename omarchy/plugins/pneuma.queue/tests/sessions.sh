@@ -28,9 +28,11 @@ seed r2d2 sessions.json
 echo "## 2. an unchanged queue"
 o=$(q r2d2 poll)
 etag=$(jq -r .etag <<<"$o")
+touch -d @1765400000 "$T/run/pneuma-queue-test/poll-r2d2.json"
+check "cached: the last 200, and seen, the cache's mtime in ms" "$(q r2d2 cached | jq -c --argjson o "$o" '[del(.seen) == $o, .seen]')" '[true,1765400000000]'
 check "poll with the reply's ETag: {\"unchanged\":true}" "$(q r2d2 poll "$etag")" '{"unchanged":true}'
 check "  the server answered 304 to that ETag" "$(tail -1 "$F/gets.log" | jq -r --arg e "$etag" '"\(.status) \(.if_none_match == $e)"')" "304 true"
-check "  the cache still holds the last 200" "$(q r2d2 cached)" "$(jq -c . <<<"$o")"
+check "  the cache still holds the last 200, seen now" "$(q r2d2 cached | jq -c --argjson o "$o" --argjson now "$(date +%s%3N)" '[del(.seen) == $o, $now - .seen < 5000]')" '[true,true]'
 check "poll without an ETag: the whole reply" "$(q r2d2 poll | jq -c '[.open[].id]')" '["u4001","u4002"]'
 q r2d2 post reject u4002 >/dev/null
 check "after a change, poll with the old ETag: the new reply" "$(q r2d2 poll "$etag" | jq -c '[.open[].id]')" '["u4001"]'
@@ -61,7 +63,7 @@ o=$(q r2d2 poll)
 echo old >"$F/mode"
 q r2d2 poll >/dev/null 2>"$T/err"
 check "no /api/widget (404): exit 11, dashboard too old" "$? $(tail -1 "$T/err")" "11 dashboard too old"
-check "  the cache still holds the last good poll" "$(q r2d2 cached)" "$(jq -c . <<<"$o")"
+check "  the cache still holds the last good poll" "$(q r2d2 cached | jq -c 'del(.seen)')" "$(jq -c . <<<"$o")"
 echo get-fail >"$F/mode"
 q r2d2 poll >/dev/null 2>"$T/err"
 check "a 502: exit 11 and the status" "$? $(tail -1 "$T/err")" "11 queue API error (HTTP 502)"
