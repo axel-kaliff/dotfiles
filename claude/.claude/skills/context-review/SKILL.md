@@ -1,6 +1,6 @@
 ---
 name: context-review
-description: Checks a change against the whole project it lands in. One report-only reviewer on Fable builds the project's context (purpose, existing mechanisms, in-flight work, the user's goals) and flags re-built mechanisms, special cases beside a general form, fights with the architecture, changes that make the next one touch many files, and code placed at a path narrower or wider than what it serves; you verify every finding. Use on a PR number, a branch or a path when a change may solve its immediate problem without the bigger picture. Do not use to strip a diff (/lean-review, which runs this reviewer among its seven) or for a correctness review (/code-review).
+description: Checks a change against the whole project it lands in. One report-only reviewer on Fable builds the project's context (purpose, existing mechanisms, in-flight work, the user's goals) and flags re-built mechanisms, special cases beside a general form, fights with the architecture, changes that make the next one touch many files, and code placed at a path narrower or wider than what it serves; you verify every finding. Use on a PR number, a branch or a path when a change may solve its immediate problem without the bigger picture. Do not use to strip a diff (/lean-review, which runs this reviewer among its five) or for a correctness review (/code-review).
 argument-hint: "[PR number, branch, or path]"
 user-invocable: true
 ---
