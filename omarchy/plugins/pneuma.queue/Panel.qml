@@ -1264,6 +1264,7 @@ Panel {
                 text: root.error !== "" ? root.error
                   : root.queue && root.queue.stale ? "Can't reach the queue on " + root.queue.host + " (" + root.queue.reason + "); sending is off until it reconnects"
                   : root.note
+                textFormat: Text.PlainText
                 color: root.error !== "" ? tones.bloodLight : root.queue && root.queue.stale ? tones.soapstone : tones.muted
                 font.family: tones.serif
                 font.pixelSize: Style.font.body
@@ -1382,6 +1383,7 @@ Panel {
           Text {
             anchors.horizontalCenter: parent.horizontalCenter
             text: root.staleQueues.map(function (q) { return q.host + ": " + q.reason + "  ·  " }).join("") + (root.runs.length > 0 ? "j/k runs  ·  " : "") + "w web page  ·  t theme  ·  Esc close"
+            textFormat: Text.PlainText
             color: tones.ash
             font.family: tones.mono
             font.pixelSize: Style.font.caption

@@ -18,6 +18,8 @@ both() { mode ok; pmode ok; load "$1"; pload "$2"; $H/ipc.sh refresh; sleep 2; [
 secs() { python3 -c 'import re,sys; m=re.search(r"RETRYING (?:IN (\d+) S|NOW)", sys.argv[1]); print(m and (m.group(1) or 0))' "$1"; }
 opacity() { $H/ipc.sh rows | python3 -c 'import json,sys; rows=json.load(sys.stdin); print(sorted(set((r["host"], r["opacity"]) for r in rows)))'; }
 gets() { grep -c . $S/fake/gets.log; }
+# format <text prefix>: that Text's textFormat (0 plain, 2 auto).
+format() { $H/ipc.sh textInfo "$1" | python3 -c 'import json,sys; print(json.load(sys.stdin)["format"])'; }
 
 log ""
 log "## Link to each host ($(date +%T)); plugin $PLUGIN"
@@ -36,6 +38,7 @@ check "1.3 s later it counts down (or retries now)" "$(( $(secs "$b") < $(secs "
 check "r2d2's rows dim to 0.6, pneuma's stay at 1" "$(opacity)" "[('pneuma', 1), ('r2d2', 0.6)]"
 sel r2d2/u3001
 check "the footer keeps the reason" "$(text "Can't reach the queue on r2d2")" "Can't reach the queue on r2d2 ($(hst r2d2 reason)); sending is off until it reconnects"
+check "  as plain text, as the reason came" "$(format "Can't reach the queue on r2d2")" 0
 $H/shot.sh L1-link-stale 990x720+935+30 >/dev/null
 
 log "## 3. a try in flight: RETRYING NOW"
@@ -72,6 +75,7 @@ a=$(text 'R2D2 LAST SEEN')
 check "CAN'T REACH THE QUEUE, the countdown line under it" "$(text "CAN'T REACH") | $(like 'R2D2 LAST SEEN [0-9:]+ · RETRYING (IN [0-9]+ S|NOW)' "$a")" "CAN'T REACH THE QUEUE | yes"
 sleep 1.3
 check "it counts down too" "$(( $(secs "$(text 'R2D2 LAST SEEN')") < $(secs "$a") ))" 1
+check "the key line names the reason, as plain text" "$(text 'r2d2: ') | $(format 'r2d2: ')" "r2d2: $(hst r2d2 reason)  ·  w web page  ·  t theme  ·  Esc close | 0"
 $H/shot.sh L2-link-empty-stale 990x720+935+30 >/dev/null
 mode ok; $H/ipc.sh refresh; waitfor r2d2 stale False
 
