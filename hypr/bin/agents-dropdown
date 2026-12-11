@@ -35,6 +35,15 @@ if [[ -z $window ]]; then
     sleep 0.1
   done
   place "hl.get_window(\"address:${address:?window did not appear}\")"
+  # A floating window first maps at Ghostty's own size, so zellij starts at that size, and
+  # it installs its SIGWINCH handler only after it has read the size: the resize above can
+  # come in between, be lost, and leave the panes at the first size. Once this window's
+  # zellij client catches SIGWINCH (bit 28 of SigCgt), one more makes it read the size again.
+  pid=$(hyprctl clients -j | jq -r --arg a "$address" '.[] | select(.address == $a) | .pid')
+  for _ in {1..50}; do
+    client=$(pgrep -P "$pid" -x zellij) && (( 0x$(awk '/^SigCgt/ { print $2 }' "/proc/$client/status") >> 27 & 1 )) && { kill -WINCH "$client"; break; }
+    sleep 0.1
+  done
   exit 0
 fi
 
