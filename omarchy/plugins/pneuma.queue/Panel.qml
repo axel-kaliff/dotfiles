@@ -65,6 +65,8 @@ Panel {
   // Every queue has answered once, fresh or stale.
   readonly property bool heard: queues.length > 0 && queues.every(function (q) { return q.stale || q.loaded })
   readonly property var staleQueues: queues.filter(function (q) { return q.stale })
+  // The queues the header has words for: not reached, or never heard from yet.
+  readonly property var linkQueues: queues.filter(function (q) { return q.stale || q.lastGoodAt === 0 })
 
   readonly property bool emptyState: entries.length === 0 && heard
   readonly property bool anyRunning: runs.some(function (r) { return r.status === "approved" })
@@ -219,7 +221,8 @@ Panel {
 
   Timer { id: noteTimer; interval: 6000; onTriggered: root.note = "" }
   Timer { id: armTimer; interval: 2000; onTriggered: root.armed = false }
-  Timer { interval: 30000; running: root.opened; repeat: true; onTriggered: root.now = Date.now() }
+  // Each second while a queue is unreachable, for the countdown to its next try.
+  Timer { interval: root.staleQueues.length > 0 ? 1000 : 30000; running: root.opened; repeat: true; onTriggered: root.now = Date.now() }
   // A selected running command counts its seconds.
   Timer {
     interval: 1000; repeat: true; triggeredOnStart: true
@@ -238,10 +241,10 @@ Panel {
 
   function clock(t) { return Qt.formatTime(new Date(stamp(t)), "HH:mm") }
 
-  // A dry run's time, with its date (12-10 14:05) when it is not from today.
-  function dryClock(t) {
-    var day = new Date(stamp(t)).toDateString() === new Date(now).toDateString()
-    return (day ? "" : Qt.formatDate(new Date(stamp(t)), "MM-dd") + " ") + clock(t)
+  // A time in ms as HH:mm, with its date (12-10 14:05) when it is not from today.
+  function dayClock(ms) {
+    var day = new Date(ms).toDateString() === new Date(now).toDateString()
+    return (day ? "" : Qt.formatDate(new Date(ms), "MM-dd") + " ") + Qt.formatTime(new Date(ms), "HH:mm")
   }
 
   function rcText(rc) { return rc === null ? "did not start" : "rc " + rc }
@@ -267,9 +270,13 @@ Panel {
     return minutes < 60 ? minutes + "m" : minutes < 1440 ? Math.floor(minutes / 60) + "h" : Math.floor(minutes / 1440) + "d"
   }
 
-  function stalePhrase(q) {
-    var minutes = Math.floor((now - q.staleSince) / 60000)
-    return q.host.toUpperCase() + " STALE " + (minutes < 1 ? "<1m" : minutes + "m")
+  // A host's link in words: CONNECTING until it is first heard from, then, while
+  // it cannot be reached, when it last was and the seconds to the next try.
+  function linkPhrase(q) {
+    if (q.stale && q.reason === "dashboard too old") return q.host.toUpperCase() + " DASHBOARD TOO OLD"
+    var wait = Math.ceil((q.nextTryAt - now) / 1000)
+    return q.host.toUpperCase() + (q.lastGoodAt === 0 ? " CONNECTING" : " LAST SEEN " + dayClock(q.lastGoodAt))
+      + (!q.stale ? "" : wait > 0 ? " · RETRYING IN " + wait + " S" : " · RETRYING NOW")
   }
 
   // --------------------------------------------------------------- actions
@@ -357,6 +364,8 @@ Panel {
         if (route === "reject") root.say("Rejected " + id + " on " + host)
       }
       function onSettledElsewhere(id) { root.say(id + " was already settled elsewhere on " + modelData.host) }
+      // A try that starts or is scheduled restarts the countdown from now.
+      function onNextTryAtChanged() { root.now = Date.now() }
       function onRunsEnded(ended) {
         if (root.opened) root.announce(ended)
         else root.unheralded = root.unheralded.concat(ended)
@@ -488,7 +497,7 @@ Panel {
           Text {
             visible: text !== ""
             anchors.verticalCenter: parent.verticalCenter
-            text: root.staleQueues.map(function (q) { return "·  " + root.stalePhrase(q) }).join("  ")
+            text: root.linkQueues.map(function (q) { return "·  " + root.linkPhrase(q) }).join("  ")
             color: tones.bloodLight
             font.family: tones.serif
             font.pixelSize: Style.font.caption
@@ -684,7 +693,8 @@ Panel {
 
                 width: list.width - Style.space(10)
                 height: Style.space(50)
-                opacity: shown * (1 - burn)
+                // A row of a host that cannot be reached is its last-seen state: dimmed.
+                opacity: shown * (1 - burn) * (root.staleQueues.some(function (q) { return q.host === row.host }) ? 0.6 : 1)
                 transform: [
                   Translate { y: (1 - row.rise) * Style.space(12) },
                   Scale { origin.y: row.height / 2; yScale: 1 - 0.75 * row.burn }
@@ -912,7 +922,7 @@ Panel {
 
                 Pill {
                   visible: text !== ""
-                  text: root.dryPassed ? "DRY PASS " + root.dryClock(root.dry.at) : ""
+                  text: root.dryPassed ? "DRY PASS " + root.dayClock(root.stamp(root.dry.at)) : ""
                   tint: tones.ok
                   ink: tones
                 }
@@ -1303,6 +1313,15 @@ Panel {
               font.letterSpacing: 6
             }
             Kanji { visible: tones.eva && root.staleQueues.length === 0; anchors.verticalCenter: parent.verticalCenter; text: "待機"; color: tones.ok }
+          }
+          Text {
+            visible: root.staleQueues.length > 0
+            anchors.horizontalCenter: parent.horizontalCenter
+            text: root.staleQueues.map(function (q) { return root.linkPhrase(q) }).join("     ")
+            color: tones.bloodLight
+            font.family: tones.serif
+            font.pixelSize: Style.font.caption
+            font.letterSpacing: 2
           }
           Text {
             anchors.horizontalCenter: parent.horizontalCenter

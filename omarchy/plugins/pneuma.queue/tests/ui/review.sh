@@ -24,10 +24,10 @@ mode ok; load fixture_few.json
 refake stop pneuma; stopq >/dev/null; rm -f $XDG_RUNTIME_DIR/pneuma-queue-test/poll-pneuma.json
 restart; sleep 1; waitfor pneuma stale True; openp; [[ $($H/ipc.sh focusItem) == TextField* ]] && esc
 check "pneuma stale and never loaded; r2d2 has 4 cards" "$(hst pneuma stale) $(hst pneuma loaded) $(hst r2d2 count)" "True False 4"
-check "the header names it" "$(shown '·  PNEUMA STALE <1m')" shown
+check "the header names it: CONNECTING and the countdown" "$(like '·  PNEUMA CONNECTING · RETRYING (IN [0-9]+ S|NOW)' "$(text '·  PNEUMA')")" yes
 check "the tooltip keeps the count and names it" "$(tip)" "4 decisions waiting · queue unreachable on pneuma"
 refake fixture_pneuma.json pneuma; pmode ok; $H/ipc.sh refresh; waitfor pneuma stale False; sleep 0.5
-check "pneuma back: no STALE in the header" "$(shown '·  PNEUMA STALE <1m')" absent
+check "pneuma back: no phrase for it in the header" "$(text '·  PNEUMA')" none
 check "tooltip: the sum only" "$(tip)" "8 decisions waiting"
 
 log "## 2. a refused post's error names its host and card, wherever the selection is"

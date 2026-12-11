@@ -290,7 +290,7 @@ ShellRoot {
       return JSON.stringify({ count: q.count, stale: q.stale, loaded: q.loaded, sending: q.sending, reason: q.reason,
         doing: q.doing, cards: q.cards.map(function (c) { return c.id }).join(","), runs: q.runs.map(function (r) { return r.id + ":" + r.status }).join(",") })
     }
-    // Every list row now made: its key, host, the text of its pill, selected, dot.
+    // Every list row now made: its key, host, the text of its pill, selected, dot, opacity.
     function rows(): string {
       var out = []
       function pillIn(item) {
@@ -310,7 +310,8 @@ ShellRoot {
       function walk(item) {
         if (!item) return
         if (item.cid !== undefined && item.key !== undefined && item.selected !== undefined) {
-          out.push({ key: item.key, host: item.host, pill: pillIn(item), selected: item.selected, dot: dotIn(item), y: Math.round(item.y) })
+          out.push({ key: item.key, host: item.host, pill: pillIn(item), selected: item.selected, dot: dotIn(item), y: Math.round(item.y),
+            opacity: Math.round(item.opacity * 100) / 100 })
           return
         }
         var kids = item.children || []
