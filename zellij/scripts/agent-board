@@ -96,12 +96,16 @@ REMOTE
 }
 
 # Local sessions: background ones open with `claude attach`, interactive ones in the
-# zellij pane they run in (not those in `agents`: its tabs are views of other rows).
+# zellij pane they run in. A `claude attach` client is a view of a background row, not a row.
 local_json() {
-  local agents
+  local agents views pid argv
   agents=$(timeout 10 claude agents --json --all | sed -n '/^\[/,$p')
+  views=$(for pid in $(jq -r '.[] | select(.kind == "interactive") | .pid' <<<"$agents"); do
+    mapfile -d '' -t argv <"/proc/$pid/cmdline" && if [[ ${argv[1]-} == attach ]]; then echo "$pid"; fi
+  done | jq -s .)
+  agents=$(jq --argjson v "$views" 'map(select(.pid | IN($v[]) | not))' <<<"$agents")
   jq --argjson panes "$(panes <<<"$agents")" '[.[] | select(.status | IN("busy", "idle", "blocked"))
-    | ($panes[.sessionId[0:8]] // {}) as $p | select($p.zsession != "agents") | (.id // .sessionId[0:8]) as $id
+    | ($panes[.sessionId[0:8]] // {}) as $p | (.id // .sessionId[0:8]) as $id
     | {key: (if .id then "pneuma/\(.id)" elif $p.zsession then "pneuma/\($p.zsession)/\($p.pane)" else "gone/\($id)" end),
        host: "pneuma", id: $id, name: (.name // $id), role: "local", cwd, since: (.startedAt / 1000 | todate),
        state: (if .waitingFor or .status == "blocked" then "needs" elif .status == "busy" then "working" else "idle" end),
