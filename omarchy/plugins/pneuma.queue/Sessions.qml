@@ -63,6 +63,15 @@ Item {
     return (day ? "" : ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getDay()] + " ") + Qt.formatTime(d, "HH:mm")
   }
 
+  // A row's state word: a session waiting at the usage limit names its reset.
+  function word(s) { return s.state === "limited" && s.waitUntil ? "WAITS " + resets(s.waitUntil) : states[s.state].word }
+  // What a wait at the usage limit means for the session.
+  function waitLine(s) {
+    if (s.state !== "limited" || s.terminal !== false) return ""
+    if (!s.waitUntil) return "At the usage limit. No reset time known: it will not resume by itself."
+    return "At the usage limit" + (s.since ? " since " + panel.clock(s.since) : "") + ". Resumes by itself after " + resets(s.waitUntil) + "."
+  }
+
   // -------------------------------------------------------------- message
 
   // A message goes to a background session not at the usage limit, on a host
@@ -399,7 +408,7 @@ Item {
               spacing: Style.space(6)
 
               Text {
-                width: parent.width - Style.space(192) - 5 * parent.spacing
+                width: parent.width - Style.space(230) - 5 * parent.spacing
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.label(row.modelData)
                 textFormat: Text.PlainText
@@ -410,8 +419,8 @@ Item {
               }
               Cell { width: Style.space(34); text: row.modelData.terminal === true ? "term" : row.modelData.role || "·" }
               Cell {
-                width: Style.space(58)
-                text: row.look.word + (root.stale(row.modelData) ? "?" : "")
+                width: Style.space(96)
+                text: root.word(row.modelData) + (root.stale(row.modelData) ? "?" : "")
                 color: root.ink[row.look.tone]
               }
               Cell {
@@ -503,7 +512,7 @@ Item {
           width: parent.width
           spacing: Style.space(16)
           Text {
-            text: root.session ? root.states[root.session.state].word + (root.stale(root.session) ? "?" : "")
+            text: root.session ? root.word(root.session) + (root.stale(root.session) ? "?" : "")
               + (root.states[root.session.state].group === 0 ? " " + root.panel.age(root.session.since) : "") : ""
             color: root.session ? root.ink[root.states[root.session.state].tone] : root.ink.ash
             font.family: root.ink.serif
@@ -539,6 +548,16 @@ Item {
           textFormat: Text.PlainText
           wrapMode: Text.Wrap
           color: root.ink.text
+          font.family: root.ink.serif
+          font.pixelSize: Style.font.title
+        }
+
+        Text {
+          visible: text !== ""
+          width: parent.width
+          text: root.session ? root.waitLine(root.session) : ""
+          wrapMode: Text.Wrap
+          color: root.ink.soapstone
           font.family: root.ink.serif
           font.pixelSize: Style.font.title
         }
@@ -609,6 +628,14 @@ Item {
         Text {
           visible: root.session !== null && root.session.terminal === true
           text: "TERMINAL SESSION · type in its terminal"
+          color: root.ink.ash
+          font.family: root.ink.serif
+          font.pixelSize: Style.font.body
+          font.letterSpacing: 2
+        }
+        Text {
+          visible: root.session !== null && root.session.terminal === false && root.session.state === "limited"
+          text: !visible ? "" : "at the usage limit" + (root.session.waitUntil ? " until " + root.resets(root.session.waitUntil) : "")
           color: root.ink.ash
           font.family: root.ink.serif
           font.pixelSize: Style.font.body

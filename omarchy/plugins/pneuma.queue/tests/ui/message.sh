@@ -13,8 +13,10 @@
 # posting nothing, i i the interrupt and x the cancel with the text back in
 # the field, DELIVERING, DELIVERED, ANSWERED, NOT DELIVERED with m giving the
 # text back for a new message; a refused post's reason, and a lost reply that
-# Return sends again under the same id, one message at the dashboard.
-# Fake servers only.
+# Return sends again under the same id, one message at the dashboard. A
+# session waiting at the usage limit: WAITS and its reset on the row (its
+# weekday too when not today), LIMIT without one, what the wait means in the
+# detail, and no field. Fake servers only.
 source "$(dirname "$0")/lib.sh"
 guard
 
@@ -242,6 +244,37 @@ log "## 13. pneuma's session: its own host"
 pick sample-local; k m; $H/key.sh "A message for pneuma"; s=$(sends); ps=$(sends $P)
 $H/key.sh -k Return; sleep 2
 check "a message to sample-local goes to pneuma's dashboard only" "$(sends) $(sends $P)" "$s $((ps + 1))"
+
+log "## 14. a session waiting at the usage limit"
+both fixture_send.json fixture_send_pneuma.json
+# waits <fixture>: sample-wait's reset as the row writes it (its clock today, else weekday and clock), and its since's clock.
+waits() { python3 -c '
+import datetime, json, sys
+s = [s for s in json.load(open(sys.argv[1]))["sessions"] if s["name"] == "sample-wait"][0]
+t = datetime.datetime.fromisoformat(s["waitUntil"]).astimezone()
+today = t.date() == datetime.datetime.now().astimezone().date()
+print(("" if today else t.strftime("%a ")) + t.strftime("%H:%M") + "|" + datetime.datetime.fromisoformat(s["since"]).astimezone().strftime("%H:%M"))' "$S/fake/$1"; }
+IFS='|' read -r reset since <<<"$(waits fixture_send.json)"
+check "the rows: WAITS and the reset for sample-wait, LIMIT for sample-limit, both in NEEDS YOU" \
+  "$(row sample-wait | cut -d'|' -f3) | $(row sample-limit | cut -d'|' -f3) | $(ses 'print([r["header"] for r in d["rows"]][0])')" "WAITS $reset | LIMIT | NEEDS YOU"
+check "  WAITS in the tone LIMIT had" "$(colour "WAITS $reset")" "$($H/ipc.sh tone soapstone)"
+pick sample-wait
+check "sample-wait's detail: since when, and that it resumes by itself after the reset" "$(shown "At the usage limit since $since. Resumes by itself after $reset.")" shown
+check "  no field: at the usage limit until the reset" "$(fld 'print(d["shown"])') $(shown "at the usage limit until $reset")" "False shown"
+k m
+check "  m does nothing" "$(keys)" catcher
+$H/shot.sh M4-message-limit 990x720+935+30 >/dev/null
+pick sample-limit
+check "sample-limit: no reset known, it will not resume by itself; at the usage limit" \
+  "$(shown 'At the usage limit. No reset time known: it will not resume by itself.') $(shown 'at the usage limit')" "shown shown"
+python3 -c '
+import datetime, json, sys
+d = json.load(open(sys.argv[1]))
+s = [s for s in d["sessions"] if s["name"] == "sample-wait"][0]
+s["waitUntil"] = (datetime.datetime.now().astimezone() + datetime.timedelta(days=2)).isoformat()
+json.dump(d, open(sys.argv[2], "w"))' $S/fake/fixture_send.json $S/fake/fixture_send_later.json
+load fixture_send_later.json; $H/ipc.sh refresh; sleep 2
+check "a reset two days on: its weekday and clock" "$(row sample-wait | cut -d'|' -f3)" "WAITS $(waits fixture_send_later.json | cut -d'|' -f1)"
 
 k h  # the queue tab again, as the next suite expects
 check "harness log has no QML warnings" "$(qlog | grep -c .)" 0
