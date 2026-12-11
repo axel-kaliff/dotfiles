@@ -168,7 +168,8 @@ QUESTIONS = [
 ]
 
 LONG_COMMAND = "\n".join(
-    f"echo 'step {i:02d}: example batch {i}' && ./run-step {i}" for i in range(1, 61)
+    f"echo 'step {i:02d}: example batch {i}' && echo ./run-step {i}"
+    for i in range(1, 61)
 )
 assert 2900 <= len(LONG_COMMAND) <= 3300, len(LONG_COMMAND)
 
@@ -177,14 +178,14 @@ COMMANDS = [
         "Run the nightly cleanup script",
         "other",
         "/srv/example/project",
-        "./scripts/cleanup.sh --dry-run=false --keep 7",
+        "echo ./scripts/cleanup.sh --dry-run=false --keep 7",
         "Frees space used by old demo builds.",
     ),
     (
         "Rebuild the sample index",
         "other",
         "/srv/example/project",
-        "make index && make check-index",
+        "echo make index && echo make check-index",
         "The index is out of date after the fake import.",
     ),
     (
@@ -198,58 +199,63 @@ COMMANDS = [
         "Comment on the sample issue",
         "github-write",
         "/srv/example/project",
-        "gh issue comment 1 --body 'A made-up note'",
+        "echo gh issue comment 1 --body 'A made-up note'",
         "Posts a note on the invented issue.",
     ),
     (
         "Tidy the example cache",
         "other",
         "/srv/example/cache",
-        "du -sh . && rm -f ./tmp-*.bin",
+        "echo du -sh . && echo rm -f ./tmp-*.bin",
         "Old cache files from the made-up job.",
     ),
     (
         "Push the sample branch",
         "push",
         "/srv/example/project",
-        "git push origin demo/sample-branch",
+        "echo git push origin demo/sample-branch",
         "Publishes the invented branch.",
     ),
     (
         "Refresh the demo API key",
         "credential",
         "/srv/example/keys",
-        "./rotate-demo-key --service sample",
+        "echo ./rotate-demo-key --service sample",
         "Rotates a key that does not exist.",
     ),
     (
         "Move the arm to the sample pose",
         "robot",
         "/srv/example/robot",
-        "./move --pose sample-home --speed 0.1",
+        "echo ./move --pose sample-home --speed 0.1",
         "A pretend robot motion.",
     ),
 ]
 
 GATES = [
-    ("Push the docs fix", "push", "/srv/example/docs", "git push origin docs/fix-typo"),
+    (
+        "Push the docs fix",
+        "push",
+        "/srv/example/docs",
+        "echo git push origin docs/fix-typo",
+    ),
     (
         "Push the sample tests",
         "push",
         "/srv/example/project",
-        "git push origin test/sample",
+        "echo git push origin test/sample",
     ),
     (
         "Push the example release tag",
         "push",
         "/srv/example/project",
-        "git push origin v0.0.1-demo",
+        "echo git push origin v0.0.1-demo",
     ),
     (
         "Open the sample pull request",
         "github-write",
         "/srv/example/project",
-        "gh pr create --title 'Sample change' --body 'Made up'",
+        "echo gh pr create --title 'Sample change' --body 'Made up'",
     ),
 ]
 
@@ -355,7 +361,7 @@ def main() -> None:
         "Park the arm at the sample rest pose",
         "robot",
         "/srv/example/robot",
-        "./move --pose sample-rest --speed 0.1",
+        "echo ./move --pose sample-rest --speed 0.1",
         "Another pretend robot motion.",
     )
     open_items.append(command(1031, 12 * 60, robot2))
