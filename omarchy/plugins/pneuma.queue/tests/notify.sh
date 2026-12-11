@@ -5,7 +5,8 @@
 # once while it lasts, but none for a card open at a poll with no file of the
 # last reply's keys (the first after a boot); none on a 304; one for two polls
 # at once; a second when a condition ends and comes back; the host alone in the
-# body; and under a test override never the notify-send on PATH.
+# body; under a test override never the notify-send on PATH; and one when a
+# session answers a message sent to it, without the message's text.
 source "$(dirname "$0")/lib.sh"
 fake r2d2
 seed r2d2 sessions.json
@@ -103,4 +104,21 @@ env HOME="$T/bare" XDG_RUNTIME_DIR="$T/run2" PATH="$T/decoy:$PATH" \
   timeout 40 "$PLUGIN/queue.sh" r2d2 poll >/dev/null 2>"$T/err"
 check "no stub in HOME: poll exits 0, says the notices were not sent, and the one on PATH is not run" \
   "$? $(grep -c 'notice not sent' "$T/err") $([[ -e $T/decoy.log ]] && echo run || echo 'not run')" "0 4 not run"
+
+echo "## 8. a session that answers a message sent to it"
+M=00000000-0000-4000-8000-00000000a001
+seed r2d2 sessions.json
+q r2d2 poll >/dev/null
+n=$(count)
+q r2d2 post send 00000000-0000-4000-8000-000000000001 <<<"{\"id\":\"$M\",\"text\":\"A sample message, canary-message-61f0.\"}" >/dev/null
+q r2d2 poll >/dev/null
+curl -fsS -m 5 -o /dev/null "${URL[r2d2]}/ctl/send?id=$M&state=delivered&delivered=0"
+q r2d2 poll >/dev/null
+check "queued, then delivered after its last answer: no notice" "$(count)" "$n"
+curl -fsS -m 5 -o /dev/null "${URL[r2d2]}/ctl/send?id=$M&state=delivered&delivered=3600"
+o=$(q r2d2 poll)
+check "its answer came after the delivery: answered, one notice" "$(jq -r '.sessions[0].sent.state' <<<"$o") $(since "$n")" "answered $(line "sample-super answered")"
+q r2d2 poll >/dev/null
+check "  polled again: no second" "$(since "$n" | grep -c .)" 1
+check "  no notice holds the message's text" "$(grep -c canary-message "$N")" 0
 finish "notices (queue.sh)"

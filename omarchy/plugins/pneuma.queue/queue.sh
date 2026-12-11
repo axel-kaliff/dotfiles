@@ -103,7 +103,8 @@ REMOTE
 # notify <poll reply>: one desktop notice for each condition in the reply that
 # was not in the last one: a session at a permission prompt, a blocked session,
 # sessions at the limit (one notice for all), a quota window at 90 % or more,
-# an open card. The body is the host; the summary holds no ask, answer or title.
+# an open card, a session that answered a message sent to it. The body is the
+# host; the summary holds no ask, answer, title or message.
 # The lock and the file of the last reply's keys keep two Queues, or two polls,
 # from sending one twice. With no such file (the first poll after a boot: it is
 # on tmpfs) the open cards are recorded without a notice. Under a test override
@@ -119,7 +120,8 @@ notify() {
       (.quota[] as $a | ["fiveHour", "5-hour"], ["sevenDay", "7-day"] | . as [$window, $label]
         | $a[$window] | select(. != null and .used >= 90)
         | {key: "quota/\($a.account)/\($window)", summary: "\($a.account): \($label) use at \(.used | floor) %"}),
-      (.open[] | {key: "card/\(.id)", summary: "New \(.kind) card \(.id)"}) ]' <<<"$1")
+      (.open[] | {key: "card/\(.id)", summary: "New \(.kind) card \(.id)"}),
+      (.sessions[] | select(.sent.state? == "answered") | {key: "reply/\(.key)/\(.sent.id)", summary: "\(name) answered"}) ]' <<<"$1")
   exec 9>"$CACHE_DIR/notified-$host.lock"
   flock -w 10 9 || { echo "notices skipped: $host's notice lock is busy" >&2; return; }
   first=false
