@@ -77,8 +77,16 @@ Item {
   // first send and kept while the text stays the same, so a send that may not
   // have arrived goes again under it and makes no second message.
   property var drafts: ({})
-  // The message posts in flight, by message id: the host/key each is for.
+  // The message posts in flight, by message id: {key: host/key, route, text}.
   property var asked: ({})
+  // Each sent message's text by id, to give back on x or after a failure; memory only.
+  property var texts: ({})
+  // Why a session's last message post failed, by host/key, until its next post.
+  property var notes: ({})
+  function note(k, text) { var next = Object.assign({}, notes); next[k] = text; notes = next }
+  // The message a first i armed, for 2 s: a second i cuts the session's turn.
+  property string cutArmed: ""
+  Timer { id: cutTimer; interval: 2000; onTriggered: root.cutArmed = "" }
 
   // The text's size in UTF-8, as the dashboard counts it.
   function bytes(t) {
@@ -110,9 +118,12 @@ Item {
     return head + "COLD, last turn " + ago + " · rewrites " + context(s) + " tokens" + (s.coldUsd !== null ? " ≈ $" + s.coldUsd.toFixed(2) + " at list price" : "")
   }
 
-  // m: the field takes the keys, where it shows, its cursor at the end.
+  // m: the field takes the keys, where it shows, its cursor at the end; a
+  // message that failed gives its text back to an empty field.
   function focusField() {
     if (!canSend(session) || !fieldView.visible) return
+    var m = session.sent
+    if (m && m.state === "failed" && field.text === "") field.text = texts[m.id] || m.title
     field.cursorPosition = field.length
     field.forceActiveFocus()
   }
@@ -123,18 +134,84 @@ Item {
     var k = keyOf(s), d = drafts[k]
     var id = d && d.id !== "" ? d.id : uuid()
     drafts[k] = { text: text, id: id }
-    asked[id] = k
+    note(k, "")
+    asked[id] = { key: k, route: "send", text: text }
     queueOf(s).sendMessage(s.key, id, text)
   }
-  // A message post's outcome (Panel.qml): a sent draft goes, and the keys go back to the panel.
-  function posted(host, id, ok, message) {
-    var k = asked[id]
-    if (k === undefined) return
-    delete asked[id]
-    if (!ok || !drafts[k] || drafts[k].id !== id) return
-    delete drafts[k]
-    if (k === selectedKey) { field.text = ""; panel.focusKeys() }
+  // The selected session's queued message: i, then i within 2 s, sends it now;
+  // x cancels it. Neither acts on anything else.
+  function queued() {
+    var s = session
+    return s !== null && s.sent && s.sent.state === "queued" && !stale(s) && queueOf(s).messaging === "" ? s : null
   }
+  function interrupt() {
+    var s = queued()
+    if (!s) return
+    if (cutArmed !== s.sent.id) { cutArmed = s.sent.id; cutTimer.restart(); return }
+    cutArmed = ""
+    note(keyOf(s), "")
+    asked[s.sent.id] = { key: keyOf(s), route: "now" }
+    queueOf(s).sendNow(s.sent.id)
+  }
+  function cancel() {
+    var s = queued()
+    if (!s) return
+    note(keyOf(s), "")
+    asked[s.sent.id] = { key: keyOf(s), route: "cancel", text: texts[s.sent.id] || s.sent.title }
+    queueOf(s).sendCancel(s.sent.id)
+  }
+  // A message post's outcome (Panel.qml): why it failed; a sent draft goes and
+  // the keys go back to the panel; a cancelled message's text goes back to its field.
+  function posted(host, id, ok, message) {
+    var p = asked[id]
+    if (p === undefined) return
+    delete asked[id]
+    note(p.key, ok ? "" : message)
+    if (!ok) return
+    if (p.route === "send") {
+      texts[id] = p.text
+      if (!drafts[p.key] || drafts[p.key].id !== id) return
+      delete drafts[p.key]
+      if (p.key === selectedKey) { field.text = ""; panel.focusKeys() }
+    } else if (p.route === "cancel") {
+      var d = drafts[p.key]
+      var text = d ? p.text + "\n" + d.text : p.text
+      if (p.key === selectedKey) field.text = text
+      else drafts[p.key] = { text: text, id: "" }
+    }
+  }
+  // Whether the session's message is being posted.
+  function sending(s) {
+    var q = queueOf(s), p = asked[q.messaging]
+    return q.messaging !== "" && p !== undefined && p.route === "send" && p.key === keyOf(s)
+  }
+  // The row's mark where the unread dot goes: the message in flight, waiting, delivered or failed.
+  function glyph(s) {
+    if (sending(s)) return "…"
+    var state = s.sent ? s.sent.state : ""
+    return state === "queued" || state === "delivering" ? "→" : state === "delivered" ? "✓" : state === "failed" ? "✗" : ""
+  }
+  // The line under the session's message: its post in flight, why its post
+  // failed, what a second i cuts, or its state.
+  function stateLine(s) {
+    if (sending(s)) return "SENDING"
+    if (notes[keyOf(s)]) return notes[keyOf(s)]
+    var m = s.sent
+    if (!m) return ""
+    if (cutArmed === m.id) return "i again: cuts its turn" + (/^a background command runs/.test(m.detail) ? "; 1 background command keeps running unheard" : "")
+    if (m.state === "queued") return "QUEUED · " + (m.detail ? m.detail + " · " : "") + "i i interrupt · x cancel"
+    if (m.state === "delivering") return "DELIVERING"
+    if (m.state === "delivered") return "DELIVERED · waiting for the answer"
+    if (m.state === "answered") return "ANSWERED " + panel.dayClock(panel.stamp(s.answer.at))
+    if (m.state === "failed") return "NOT DELIVERED: " + m.detail + " · m to edit and resend"
+    return ""
+  }
+  function lineTone(s) {
+    if (notes[keyOf(s)] || (s.sent && s.sent.state === "failed" && !sending(s))) return root.ink.bloodLight
+    return s.sent && cutArmed === s.sent.id ? root.ink.soapstone : root.ink.muted
+  }
+  // The question as sent: YOU, its time and its first 200 characters.
+  function you(s) { return s.sent && s.sent.state !== "cancelled" ? "YOU " + panel.clock(s.sent.at) + "  " + s.sent.title : "" }
 
   // --------------------------------------------------------------- unread
 
@@ -228,6 +305,7 @@ Item {
   // top and the end, y copies the whole text.
   function key(text) {
     if (text === "m") focusField()
+    else if (text === "i") interrupt()
     if (reading === null) return
     if (text === "b") turn(-1)
     else if (text === "g") scrollTo(0)
@@ -300,7 +378,15 @@ Item {
               height: parent.height - 2
               color: root.ink[row.look.tone]
             }
-            Dot { visible: root.unread(row.modelData); x: Style.space(6) }
+            Dot { visible: root.glyph(row.modelData) === "" && root.unread(row.modelData); x: Style.space(6) }
+            Text {
+              visible: text !== ""
+              x: Style.space(4)
+              anchors.verticalCenter: parent.verticalCenter
+              text: root.glyph(row.modelData)
+              color: text === "✗" ? root.ink.bloodLight : root.ink.gold
+              font.pixelSize: Style.font.caption - 1
+            }
 
             Row {
               anchors.fill: parent
@@ -451,6 +537,31 @@ Item {
           color: root.ink.text
           font.family: root.ink.serif
           font.pixelSize: Style.font.title
+        }
+
+        // ---- the message sent last, and where it is
+        Text {
+          visible: text !== ""
+          width: parent.width
+          text: root.session ? root.you(root.session) : ""
+          textFormat: Text.PlainText
+          wrapMode: Text.Wrap
+          maximumLineCount: 3
+          elide: Text.ElideRight
+          color: root.ink.text
+          font.family: root.ink.serif
+          font.pixelSize: Style.font.body
+        }
+        Text {
+          visible: text !== ""
+          width: parent.width
+          text: root.session ? root.stateLine(root.session) : ""
+          textFormat: Text.PlainText
+          wrapMode: Text.Wrap
+          color: root.session ? root.lineTone(root.session) : root.ink.muted
+          font.family: root.ink.serif
+          font.pixelSize: Style.font.body
+          font.letterSpacing: 1
         }
 
         Item { width: 1; height: Style.space(6) }

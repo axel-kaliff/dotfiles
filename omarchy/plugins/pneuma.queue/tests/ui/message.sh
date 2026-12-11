@@ -9,6 +9,11 @@
 # a click on another row, or the session turning limited, gives the keys back;
 # closing and reopening the panel gives the keys to the panel. A card's keys
 # never send a message. The cost line: warm, cold in the alarm tone, unknown.
+# A message's states: SENDING while posted, QUEUED with i i and x, i once
+# posting nothing, i i the interrupt and x the cancel with the text back in
+# the field, DELIVERING, DELIVERED, ANSWERED, NOT DELIVERED with m giving the
+# text back for a new message; a refused post's reason, and a lost reply that
+# Return sends again under the same id, one message at the dashboard.
 # Fake servers only.
 source "$(dirname "$0")/lib.sh"
 guard
@@ -155,6 +160,88 @@ esc
 pick sample-new
 check "never answered: cost unknown; working: the message waits for its turn's end" \
   "$(text 'wakes ') | $(shown 'in a turn: the message waits for its end')" "wakes sample-new only · no turn captured yet · cost unknown | shown"
+
+log "## 9. a message's states"
+for d in $S/fake/sends $P/sends; do [[ -d $d ]] && rm -r -- "$d"; done
+both fixture_send.json fixture_send_pneuma.json
+# glyph <name>: the glyph where that row's unread dot goes ("" for none), and its dot.
+glyph() { ses 'r=[r for r in d["rows"] if r["texts"][:1] == ["'"$1"'"]][0]; print(repr(r["glyph"]), r["dot"])'; }
+# ctl <id> <name=value>...: moves that message on in r2d2's fake, then polls.
+ctl() { local a=(--data-urlencode "id=$1") v; shift; for v in "$@"; do a+=(--data-urlencode "$v"); done; curl -fsS -m 5 -o /dev/null -G "${a[@]}" http://127.0.0.1:18765/ctl/send; $H/ipc.sh refresh; sleep 1.5; }
+rec() { python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); print(r[sys.argv[2]])' "$S/fake/sends/$1.json" "$2"; }
+you() { like 'YOU [0-9]{2}:[0-9]{2}  First sample message' "$(text 'YOU ')"; }
+pick sample-warm; k m; $H/key.sh "First sample message"
+mode slow-post; $H/key.sh -k Return; sleep 1
+check "while the post runs: … on the row, SENDING" "$(glyph sample-warm) $(text SENDING)" "'…' False SENDING"
+for _ in $(seq 40); do [[ $(sends) == 1 ]] && break; sleep 0.25; done
+mode ok; $H/ipc.sh refresh; sleep 2
+M=$(basename "$(ls $S/fake/sends/*.json)" .json)
+check "queued: →, the question as YOU, the line with i i and x" "$(glyph sample-warm) $(you) $(text 'QUEUED')" "'→' False yes QUEUED · i i interrupt · x cancel"
+ctl $M "state=queued" "detail=in a turn"
+check "  the dashboard's reason in the line" "$(text QUEUED)" "QUEUED · in a turn · i i interrupt · x cancel"
+$H/shot.sh M2-message-queued 990x720+935+30 >/dev/null
+
+log "## 10. i i interrupts, x cancels"
+s=$(sends)
+k i; sleep 0.5
+check "i once: nothing posted, the line says what a second cuts" "$(sends) $(text 'i again')" "$s i again: cuts its turn"
+sleep 2.2
+check "  2 s later: disarmed, the line is the state again" "$(text 'i again') $(text QUEUED)" "none QUEUED · in a turn · i i interrupt · x cancel"
+k i; k j; k i; sleep 0.8
+check "  i, another key, i: still nothing posted" "$(sends)" "$s"
+pick sample-warm; sleep 2.2
+ctl $M "state=queued" "detail=a background command runs: sleep 300"
+k i; sleep 0.3
+check "  a background command runs: the first i says it keeps running unheard" "$(text 'i again')" "i again: cuts its turn; 1 background command keeps running unheard"
+k i; sleep 1.5
+check "i i: one interrupt posted for that message, nothing else" "$(sends) $(grep '"path": "/api/send/now"' $S/fake/posts.log | grep -c "$M") $(rec $M now)" "$((s + 1)) 1 True"
+k x; sleep 1.5
+check "x: one cancel posted, the message cancelled" "$(sends) $(grep '"path": "/api/send/cancel"' $S/fake/posts.log | grep -c "$M") $(rec $M state)" "$((s + 2)) 1 cancelled"
+$H/ipc.sh refresh; sleep 2
+check "  its text back in the field; no glyph but the unread answer's dot, no YOU, no line" "$(fld 'print(d["text"])') | $(glyph sample-warm) $(text 'YOU ') $(text QUEUED)" "First sample message | '' True none none"
+check "  the keys stay with the panel" "$(keys)" catcher
+k x; k i; k i; sleep 1
+check "x and i i with no message waiting: nothing posted" "$(sends)" "$((s + 2))"
+
+log "## 11. delivering, delivered, answered, failed"
+k m; $H/key.sh -k Return; sleep 2
+M2=$(cd $S/fake/sends && ls -t | head -1 | sed 's/\.json$//')
+check "Return after the cancel: a new message, its own id" "$([[ $M2 != "$M" ]] && echo new) $(rec $M2 text)" "new First sample message"
+ctl $M2 "state=delivering"
+check "delivering: →, DELIVERING" "$(glyph sample-warm) $(text DELIVERING)" "'→' False DELIVERING"
+ctl $M2 "state=delivered" "delivered=0"
+check "delivered after its last answer: ✓, waiting for the answer" "$(glyph sample-warm) $(text DELIVERED)" "'✓' False DELIVERED · waiting for the answer"
+ctl $M2 "state=delivered" "delivered=3600"
+check "its answer came after: answered, the unread dot, ANSWERED and its time" "$(glyph sample-warm) $(like 'ANSWERED [0-9]{2}:[0-9]{2}' "$(text ANSWERED)")" "'' True yes"
+ctl $M2 "state=failed" "detail=did not stop within 30 s; nothing was sent"
+check "failed: ✗ in the alarm tone, why, and m to resend" "$(glyph sample-warm) $(text 'NOT DELIVERED') $(colour 'NOT DELIVERED')" \
+  "'✗' False NOT DELIVERED: did not stop within 30 s; nothing was sent · m to edit and resend $($H/ipc.sh tone bloodLight)"
+$H/shot.sh M3-message-failed 990x720+935+30 >/dev/null
+k m
+check "  m: its text in the field, which has the keys" "$(fld 'print(d["text"])') $(keys)" "First sample message field"
+s=$(sends); $H/key.sh -k Return; sleep 2
+M3=$(cd $S/fake/sends && ls -t | head -1 | sed 's/\.json$//')
+check "  Return resends it under a new id" "$(sends) $([[ $M3 != "$M2" ]] && echo new) $(rec $M3 state)" "$((s + 1)) new queued"
+
+log "## 12. a refused post, and one whose reply is lost"
+k m; $H/key.sh "A second sample message"; s=$(sends)
+$H/key.sh -k Return; sleep 1.5
+check "refused (one is waiting): the dashboard's reason, the draft kept, the field keeps the keys" \
+  "$(text another) | $(fld 'print(d["text"])') $(keys)" "another message is waiting for this session | A second sample message field"
+check "  in the alarm tone" "$(colour another)" "$($H/ipc.sh tone bloodLight)"
+esc; pick sample-cold; k m; $H/key.sh -M ctrl -k a -m ctrl; $H/key.sh -k BackSpace; $H/key.sh "A message whose reply is lost"; s=$(sends)
+mode lose-reply; $H/key.sh -k Return; sleep 2
+check "reply lost: may not have been sent, Return sends again; the draft kept" \
+  "$(text 'may not') | $(fld 'print(d["text"])') $(keys)" "may not have been sent · Return sends again | A message whose reply is lost field"
+mode ok; $H/key.sh -k Return; sleep 2
+check "  Return: the same id again, and one message for it at the dashboard" \
+  "$(grep '"path": "/api/send"' $S/fake/posts.log | tail -2 | python3 -c 'import json,sys; ids={json.loads(json.loads(l)["body"])["id"] for l in sys.stdin}; print(len(ids))') $(grep -l "$KCOLD" $S/fake/sends/*.json | wc -l)" "1 1"
+check "  the field empties, the keys back with the panel, the line is the state" "$(fld 'print(repr(d["text"]))') $(keys) $(text QUEUED)" "'' catcher QUEUED · i i interrupt · x cancel"
+
+log "## 13. pneuma's session: its own host"
+pick sample-local; k m; $H/key.sh "A message for pneuma"; s=$(sends); ps=$(sends $P)
+$H/key.sh -k Return; sleep 2
+check "a message to sample-local goes to pneuma's dashboard only" "$(sends) $(sends $P)" "$s $((ps + 1))"
 
 k h  # the queue tab again, as the next suite expects
 check "harness log has no QML warnings" "$(qlog | grep -c .)" 0

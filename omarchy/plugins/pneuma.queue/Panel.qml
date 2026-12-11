@@ -199,7 +199,7 @@ Panel {
       show()
       announce(unheralded.filter(function (r) { return Date.now() - root.stamp(r.result.at) < 60000 }))
       unheralded = []
-    } else { armed = false; aHeld = false; tHeld = false; enterHeld = false; sessionsView.closeReader(); focusKeys() }
+    } else { armed = false; aHeld = false; tHeld = false; enterHeld = false; sessionsView.cutArmed = ""; sessionsView.closeReader(); focusKeys() }
   }
   // A switch gives the keys back to the panel, so a hidden reply field cannot
   // keep them; back on the queue tab the card is shown anew, 400 ms guard and all.
@@ -414,6 +414,8 @@ Panel {
       Keys.onReleased: function (event) {
         // Only d straight after d rejects: any other key, or a held d repeating, disarms.
         if (event.text !== "d" || event.isAutoRepeat) root.armed = false
+        // The same for i, which arms an interrupt on the sessions tab.
+        if (event.text !== "i" || event.isAutoRepeat) sessionsView.cutArmed = ""
         if (event.text === "a" && !event.isAutoRepeat) root.aHeld = false
         if (event.text === "t" && !event.isAutoRepeat) root.tHeld = false
         if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !event.isAutoRepeat) root.enterHeld = false
@@ -441,6 +443,8 @@ Panel {
         else event.accepted = false
       }
       onTabRequested: if (!root.sessionsTab && root.isQuestion && root.live) replyField.forceActiveFocus()
+      // x (and Delete) cancels the selected session's queued message, on the sessions tab only.
+      onDeleteRequested: if (root.sessionsTab) sessionsView.cancel()
       onTextKey: function (text, modifiers) {
         if (modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
         // The queue's keys act on the queue tab only, the reader's on the sessions tab; w and t on both.
