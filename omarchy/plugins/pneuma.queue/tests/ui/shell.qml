@@ -313,7 +313,7 @@ ShellRoot {
     function hostState(host: string): string {
       var q = shell.queue(host)
       if (!q) return "{}"
-      return JSON.stringify({ count: q.count, stale: q.stale, loaded: q.loaded, sending: q.sending, reason: q.reason,
+      return JSON.stringify({ count: q.count, stale: q.stale, loaded: q.loaded, sending: q.sending, reason: q.reason, lastGoodAt: q.lastGoodAt,
         doing: q.doing, cards: q.cards.map(function (c) { return c.id }).join(","), runs: q.runs.map(function (r) { return r.id + ":" + r.status }).join(",") })
     }
     // Every list row now made: its key, host, the text of its pill, selected, dot, opacity.
