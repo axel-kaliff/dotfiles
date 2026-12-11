@@ -113,8 +113,7 @@ notify() {
       (.quota[] as $a | ["fiveHour", "5-hour"], ["sevenDay", "7-day"] | . as [$window, $label]
         | $a[$window] | select(. != null and .used >= 90)
         | {key: "quota/\($a.account)/\($window)", summary: "\($a.account): \($label) use at \(.used | floor) %"}),
-      (.open[] | {key: "card/\(.id)", summary: "New \(.kind) card \(.id)"}) ]
-    | map(.summary |= (gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;")))' <<<"$1")
+      (.open[] | {key: "card/\(.id)", summary: "New \(.kind) card \(.id)"}) ]' <<<"$1")
   exec 9>"$CACHE_DIR/notified-$host.lock"
   flock -w 10 9 || { echo "notices skipped: $host's notice lock is busy" >&2; return; }
   while IFS=$'\t' read -r key summary; do

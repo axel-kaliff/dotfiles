@@ -78,8 +78,8 @@ vary r2d2 sessions.json '.sessions[0] |= (.key = "00000000-0000-4000-8000-000000
   | .sessions[2:4] |= map(.state = "working") | .sessions[4] |= (.state = "limited")
   | .sessions[5] |= (.key = "00000000-0000-4000-8000-000000000015" | .name = "" | .id = "0000000f" | .state = "input")'
 q r2d2 poll >/dev/null
-check "&, < and > escaped; a name that looks like an option stays the summary; no name: the id" "$(since "$n" | sort)" "$(sort <<EOF
-$(line "x&lt;y&gt; &amp; z waits: permission prompt")
+check "&, < and > as written; a name that looks like an option stays the summary; no name: the id" "$(since "$n" | sort)" "$(sort <<EOF
+$(line "x<y> & z waits: permission prompt")
 $(line "-u critical is blocked")
 $(line "0000000f is blocked")
 EOF
