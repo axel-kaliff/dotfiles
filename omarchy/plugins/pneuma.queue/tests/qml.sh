@@ -2,8 +2,9 @@
 # Queue.qml, the panel's model, in a headless quickshell (its own Xvfb, temp
 # runtime dir and HOME), read and driven over quickshell's IPC, against the
 # fake: what the panel reads after a poll, an unchanged queue kept as it is, a
-# dashboard too old for the widget, fetchAnswer's answerFetched, and after a
-# restart while the host is down the cached view and the retry schedule.
+# dashboard too old for the widget, fetchAnswer's answerFetched, after a
+# restart while the host is down the cached view and the retry schedule, and a
+# poll that fails before the cache is read keeping its reason and count.
 source "$(dirname "$0")/lib.sh"
 fake r2d2
 seed r2d2 sessions.json
@@ -24,9 +25,11 @@ ShellRoot {
   Item { id: holder }
   property var queue: Qt.createComponent(Quickshell.env("QTEST_QUEUE")).createObject(holder, { host: "r2d2" })
   property var fetched: []
+  property var reasons: []
   Connections {
     target: shell.queue
     function onAnswerFetched(key, ok, reply) { shell.fetched = shell.fetched.concat([{ key: key, ok: ok, reply: reply }]) }
+    function onReasonChanged() { shell.reasons = shell.reasons.concat([shell.queue.reason]) }
   }
   IpcHandler {
     target: "qtest"
@@ -39,6 +42,8 @@ ShellRoot {
     // fetchAnswer for each key, one call after the other.
     function fetch(keys: string): void { keys.split(" ").forEach(function (k) { shell.queue.fetchAnswer(k) }) }
     function fetched(): string { return JSON.stringify(shell.fetched) }
+    // Each reason the Queue has given, in order.
+    function reasons(): string { return JSON.stringify(shell.reasons) }
     function open(): void { shell.queue.panelOpen = true }
   }
 }
@@ -119,5 +124,23 @@ echo ok >"$F/mode"
 ipc open
 check "opening the panel polls at once: live, lastGoodAt now, the next poll 5 s on" \
   "$(until_state '.stale == false' 5; st '[.stale, (.now - .lastGoodAt < 3000), ((.nextTryAt - .lastGoodAt) / 1000 | round)]')" '[false,true,5]'
+
+echo "## 6. a poll that fails before the cache is read"
+kill "${PIDS[0]}" && wait "${PIDS[0]}"
+echo old >"$F/mode"
+touch -d @1765400000 "$RT/pneuma-queue-test/poll-r2d2.json"
+# A copy of the Queue whose queue.sh reads the cache 1 s late, after the first poll has failed.
+mkdir -p "$T/late"
+cp "$PLUGIN/Queue.qml" "$T/late/"
+printf '#!/bin/bash\n[[ $2 == cached ]] && sleep 1\nexec %q "$@"\n' "$PLUGIN/queue.sh" >"$T/late/queue.sh"
+chmod +x "$T/late/queue.sh"
+n=$(grep -c . "$F/gets.log")
+PLUGIN=$T/late probe
+until_state .loaded 15 || { echo "ABORT: the Queue did not load the cache"; cat "$T/qml.log"; exit 1; }
+for _ in $(seq 60); do (($(grep -c . "$F/gets.log") >= n + 3)) && break; sleep 0.25; done
+check "the cached view came after the 404: stale, lastGoodAt the cache's, the reason never replaced" \
+  "$(st '[.stale, .lastGoodAt]') $(ipc reasons | jq -c unique)" '[true,1765400000000] ["dashboard too old"]'
+check "  nor the failure count: the tries after it come 2, then 5 s later" \
+  "$(tail -n +$((n + 1)) "$F/gets.log" | jq -s -r '[.[:3][] | .t] | [range(1; length) as $i | .[$i] - .[$i - 1] | round] | join(" ")')" "2 5"
 check "no QML warning in the log" "$(grep -cE 'WARN|ERROR|TypeError|ReferenceError' "$T/qml.log")" 0
 finish "Queue.qml"
