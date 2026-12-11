@@ -36,7 +36,7 @@ restart() {
     QUEUE_TEST_URL=http://127.0.0.1:18765 QUEUE_TEST_TOKEN_FILE=$S/fake/token \
     QUEUE_TEST_URL_r2d2=http://127.0.0.1:18765 QUEUE_TEST_TOKEN_FILE_r2d2=$S/fake/token \
     QUEUE_TEST_URL_pneuma=http://127.0.0.1:18766 QUEUE_TEST_TOKEN_FILE_pneuma=$P/token \
-    HOME=$W/home PATH=$W/bin:$PATH QTEST_PLUGIN="$PLUGIN" QTEST_OUTPUT=QLAPTOP \
+    HOME=$W/home PATH=$W/home/.local/bin:$PATH QTEST_PLUGIN="$PLUGIN" QTEST_OUTPUT=QLAPTOP \
     setsid quickshell -p "$Q" >>$W/logs/harness.log 2>&1 </dev/null &
   echo $! >"$W/qs.pid"
   for _ in $(seq 40); do [[ $(st loaded 2>/dev/null) == True ]] && break; sleep 0.25; done

@@ -31,12 +31,12 @@ for port in 18765 18766; do
   (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null && { echo "ABORT: port $port is in use"; exit 1; }
 done
 
-mkdir -p "$W"/{logs,shots,bin,build,fake,fake2,qs,home/.local/state/pneuma}
+mkdir -p "$W"/{logs,shots,build,fake,fake2,qs,home/.local/bin,home/.local/state/pneuma}
 # The harness's HOME: the user's config, fonts and Omarchy theme, its own look file.
 for d in .config .local/share .local/state/omarchy; do ln -sfn "$HOME/$d" "$W/home/$d"; done
 echo "{\"eva\": $([[ ${THEME:-} == eva ]] && echo true || echo false)}" >"$W/home/.local/state/pneuma/queue.json"
-printf '#!/bin/sh\necho "$(date +%%T.%%N) xdg-open $*" >>"%s/logs/xdg-open.log"\n' "$W" >"$W/bin/xdg-open"
-chmod +x "$W/bin/xdg-open"
+printf '#!/bin/sh\necho "$(date +%%T.%%N) xdg-open $*" >>"%s/logs/xdg-open.log"\n' "$W" >"$W/home/.local/bin/xdg-open"
+chmod +x "$W/home/.local/bin/xdg-open"
 cp "$UI/shell.qml" "$W/qs/"
 ln -sfn /usr/share/omarchy/shell/Commons "$W/qs/Commons"
 ln -sfn /usr/share/omarchy/shell/Ui "$W/qs/Ui"
