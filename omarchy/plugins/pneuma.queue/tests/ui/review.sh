@@ -1,8 +1,8 @@
 #!/bin/bash
-# Fixes from the review of the two-host change: a host down since start shows
-# in the header; a refused post's error names its host and card even after the
-# selection moved; reject and settled-elsewhere notes name the host; the bar
-# tooltip keeps the count while a host is stale. Fake servers only.
+# Two-host edge cases: a host down since start shows in the header; a refused
+# post's error names its host and card even after the selection moved; reject
+# and settled-elsewhere notes name the host; the bar tooltip keeps the count
+# while a host is stale. Fake servers only.
 source "$(dirname "$0")/lib.sh"
 guard
 

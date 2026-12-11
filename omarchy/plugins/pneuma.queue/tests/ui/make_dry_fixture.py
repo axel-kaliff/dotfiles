@@ -1,8 +1,9 @@
 """Invented dry-run receipt cards for the pneuma.queue widget tests; usage: python3 -I make_dry_fixture.py <out dir>.
 
-hq's coming `dry` field on command cards: {path, sha256, at, tail} when a dry
-run passed, {none: reason} when the stager declared there is none; robot cards
-also come without it, with neither key, and with a value that is not an object.
+hq's `dry` field on command cards: {path, sha256, at, tail} when a dry run
+passed, {none: reason} when the stager declared there is none. The robot cards
+also cover no field, neither key, a value that is not an object, and an `at`
+that is not a time.
 """
 
 import datetime
