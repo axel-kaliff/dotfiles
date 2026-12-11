@@ -212,6 +212,10 @@ Item {
   }
   // The question as sent: YOU, its time and its first 200 characters.
   function you(s) { return s.sent && s.sent.state !== "cancelled" ? "YOU " + panel.clock(s.sent.at) + "  " + s.sent.title : "" }
+  // The reader shows the answer to the session's message: answered, and the
+  // answer fetched is its newest.
+  readonly property bool answerShown: session !== null && reply !== null && !!session.sent && session.sent.state === "answered"
+    && session.answer !== null && reply.at === session.answer.at
 
   // --------------------------------------------------------------- unread
 
@@ -591,15 +595,15 @@ Item {
       }
 
       // ---- a message to the session: why it cannot take one, or the field
-      // and what a message would cost
+      // and what a message would cost; above the key hints, or in the reader
+      // between the answer and its key line
       Column {
+        id: messageBox
+        parent: root.reading !== null ? reader : detail
         visible: root.session !== null && root.session.terminal !== undefined
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.bottom: hint.top
-        anchors.leftMargin: Style.space(18)
-        anchors.rightMargin: Style.space(18)
-        anchors.bottomMargin: Style.space(10)
+        x: root.reading !== null ? 0 : Style.space(18)
+        y: parent.height - height - (root.reading !== null ? readFoot.height + Style.space(17) : hint.height + Style.space(20))
+        width: parent.width - 2 * x
         spacing: Style.space(6)
 
         Text {
@@ -706,6 +710,7 @@ Item {
 
     // ---- the answer reader, over both panes
     Item {
+      id: reader
       visible: root.reading !== null
       anchors.fill: parent
       anchors.leftMargin: Style.space(18)
@@ -768,11 +773,52 @@ Item {
         color: root.ink.alpha(root.ink.border, 0.8)
       }
 
-      Flickable {
-        id: answerView
+      // The message sent last: the question, then ANSWER, or its state and the
+      // answer before it, dimmed.
+      Column {
+        id: question
+        visible: root.session !== null && root.you(root.session) !== ""
         y: readRule.y + Style.space(9)
         width: parent.width
-        height: footRule.y - y - Style.space(8)
+        spacing: Style.space(4)
+        Text {
+          width: parent.width
+          text: root.session ? root.you(root.session) : ""
+          textFormat: Text.PlainText
+          wrapMode: Text.Wrap
+          maximumLineCount: 3
+          elide: Text.ElideRight
+          color: root.ink.text
+          font.family: root.ink.serif
+          font.pixelSize: Style.font.body
+        }
+        Text {
+          visible: text !== ""
+          width: parent.width
+          text: !root.session ? "" : root.answerShown ? "ANSWER " + root.panel.dayClock(root.panel.stamp(root.reply.at)) : root.stateLine(root.session)
+          textFormat: Text.PlainText
+          wrapMode: Text.Wrap
+          color: root.answerShown || !root.session ? root.ink.ash : root.lineTone(root.session)
+          font.family: root.ink.serif
+          font.pixelSize: Style.font.caption
+          font.letterSpacing: 2
+        }
+        Text {
+          visible: !root.answerShown && root.reply !== null
+          text: root.reply ? "EARLIER ANSWER " + root.panel.dayClock(root.panel.stamp(root.reply.at)) : ""
+          color: root.ink.ash
+          font.family: root.ink.serif
+          font.pixelSize: Style.font.caption
+          font.letterSpacing: 2
+        }
+      }
+
+      Flickable {
+        id: answerView
+        y: question.visible ? question.y + question.height + Style.space(9) : readRule.y + Style.space(9)
+        width: parent.width
+        height: (messageBox.visible ? messageBox.y : footRule.y) - y - Style.space(8)
+        opacity: question.visible && !root.answerShown ? 0.6 : 1
         clip: true
         contentHeight: answerText.implicitHeight
         boundsBehavior: Flickable.StopAtBounds
@@ -816,7 +862,8 @@ Item {
       Text {
         id: readFoot
         anchors.bottom: parent.bottom
-        text: "j/k line  ·  Space/b page  ·  g/G top/end  ·  y copy all  ·  Esc back"
+        text: root.fieldFocus ? "Return send  ·  Shift+Return new line  ·  Esc keys"
+          : (root.canSend(root.session) ? "m message  ·  " : "") + "j/k line  ·  Space/b page  ·  g/G top/end  ·  y copy all  ·  Esc back"
         color: root.ink.ash
         font.family: root.ink.mono
         font.pixelSize: Style.font.caption

@@ -8,7 +8,10 @@
 # its row loses the unread dot, across a restart too, until a newer answer;
 # a write from another panel is followed; a file that is not an object counts
 # as nothing read and is written anew; the marks of a host not heard from yet
-# are kept. Fake servers only.
+# are kept. With a message sent: the question on top, waiting for the answer
+# with the earlier one dimmed, then the answer under ANSWER; the message field
+# under the answer, and j/k, g/G and y scroll and copy while it lacks the keys.
+# Fake servers only.
 source "$(dirname "$0")/lib.sh"
 guard
 
@@ -160,6 +163,57 @@ pick sit-lane; $H/key.sh -k Return; waitread; esc; sleep 0.5
 check "an r2d2 answer read while pneuma was never heard: pneuma's mark kept" "$(python3 -c 'import json,sys; print(sorted(json.load(open(sys.argv[1]))))' $RF)" "['pneuma/$KLOCAL', 'r2d2/$KSIT']"
 refake fixture_sessions_pneuma.json pneuma; pmode ok; $H/ipc.sh refresh; sleep 2
 check "pneuma back: its read answer has no dot" "$(dots)" "ipsum-lane sample-super"
+
+log "## 8. a message and its answer"
+for d in $S/fake/sends $P/sends; do [[ -d $d ]] && rm -r -- "$d"; done
+both fixture_send.json fixture_send_pneuma.json
+fld() { $H/ipc.sh field | python3 -c "import json,sys; d=json.load(sys.stdin); $1"; }
+keys() { case $($H/ipc.sh focusItem) in *TextArea*) echo field ;; PanelKeyCatcher*) echo catcher ;; *) echo other ;; esac; }
+KCOLD=$(key $S/fake/fixture_send.json sample-cold)
+pick sample-cold; $H/key.sh -k Return; waitread
+check "a reader with the field under the answer, the keys with the panel" "$(rd 'print(d["open"])') $(fld 'print(d["shown"], d["focus"])') $(keys)" "True True False catcher"
+read -r line < <(rd 'print(d["line"])')
+k j; sleep 0.2
+check "  j: one line down" "$(rd 'print(abs(d["top"] - '"$line"') <= 1)')" True
+k k; k G; sleep 0.3
+check "  k, then G: the end" "$(rd 'print(d["top"] == d["end"] > 0)')" True
+k g; sleep 0.2
+check "  g: the top" "$(rd 'print(d["top"])')" 0
+k y; sleep 0.5
+WAYLAND_DISPLAY=$NEST timeout 5 wl-paste -n > $W/clip.txt
+check "  y copies the whole answer and its cut line" \
+  "$(python3 -c 'import json,sys; a=json.load(open(sys.argv[1]))["text"]; print("same" if open(sys.argv[2]).read() == a + "\n" + sys.argv[3] else "differs")' $S/fake/answers/$KCOLD.json $W/clip.txt "$CUT")" same
+k m
+check "m: the field has the keys, the reader stays open" "$(keys) $(rd 'print(d["open"])')" "field True"
+k j; k G; sleep 0.3
+check "  j and G are text there, the answer stays at the top" "$(fld 'print(d["text"])') $(rd 'print(d["top"])')" "jG 0"
+$H/key.sh -M ctrl -k a -m ctrl; $H/key.sh -k BackSpace; $H/key.sh "Sample question for the reader"
+$H/key.sh -k Return; sleep 1.5
+check "  Return sends it; the keys go back to the panel, the reader stays open" "$(ls $S/fake/sends | grep -c json) $(keys) $(rd 'print(d["open"])')" "1 catcher True"
+M=$(basename "$(ls $S/fake/sends/*.json)" .json)
+curl -fsS -m 5 -o /dev/null "http://127.0.0.1:18765/ctl/send?id=$M&state=delivered&delivered=0"; $H/ipc.sh refresh; sleep 2
+check "delivered: the question on top, waiting for the answer, the earlier answer under EARLIER ANSWER" \
+  "$(rd 'import re; t=d["texts"]; print(any(re.fullmatch(r"YOU [0-9]{2}:[0-9]{2}  Sample question for the reader", x) for x in t), any("waiting for the answer" in x for x in t), any(re.fullmatch(r"EARLIER ANSWER ([0-9]{2}-[0-9]{2} )?[0-9]{2}:[0-9]{2}", x) for x in t))')" "True True True"
+check "  the earlier answer dimmed to 60 %" "$(rd 'print(d["opacity"])')" 0.6
+$H/shot.sh R5-reader-waiting 990x720+935+30 >/dev/null
+esc
+# The session's answer now, in the row and in the file, as the Stop hook writes both.
+python3 -c '
+import datetime, json, sys
+at = datetime.datetime.now().astimezone().isoformat()
+d = json.load(open(sys.argv[1]))
+[s for s in d["sessions"] if s["name"] == "sample-cold"][0]["answer"]["at"] = at
+json.dump(d, open(sys.argv[2], "w"))
+a = json.load(open(sys.argv[3]))
+a["at"], a["text"], a["cut"] = at, "The sample answer to the question.\nIt has two lines.", False
+json.dump(a, open(sys.argv[3], "w"))' $S/fake/fixture_send.json $S/fake/fixture_send_answered.json $S/fake/answers/$KCOLD.json
+load fixture_send_answered.json; $H/ipc.sh refresh; sleep 2
+$H/key.sh -k Return; waitread
+check "answered: the question, then ANSWER and the answer, not dimmed" \
+  "$(rd 'import re; t=d["texts"]; print(any(re.fullmatch(r"YOU [0-9]{2}:[0-9]{2}  Sample question for the reader", x) for x in t), any(re.fullmatch(r"ANSWER [0-9]{2}:[0-9]{2}", x) for x in t), any("EARLIER ANSWER" in x for x in t), repr(d["text"]), d["opacity"])')" \
+  "True True False 'The sample answer to the question.\nIt has two lines.' 1"
+$H/shot.sh R6-reader-answered 990x720+935+30 >/dev/null
+esc
 
 check "the user's own read file is untouched" "$(mine)" "$MINE"
 k h  # the queue tab again, as the next suite expects
