@@ -3,8 +3,10 @@
 # runtime dir and HOME), read and driven over quickshell's IPC, against the
 # fake: what the panel reads after a poll, an unchanged queue kept as it is, a
 # dashboard too old for the widget, fetchAnswer's answerFetched, after a
-# restart while the host is down the cached view and the retry schedule, and a
-# poll that fails before the cache is read keeping its reason and count.
+# restart while the host is down the cached view and the retry schedule, a
+# poll that fails before the cache is read keeping its reason and count, and a
+# message: one post at a time, its outcome, an interrupt and a cancel, and a
+# retry after a lost reply that makes no second message.
 source "$(dirname "$0")/lib.sh"
 fake r2d2
 seed r2d2 sessions.json
@@ -26,10 +28,12 @@ ShellRoot {
   property var queue: Qt.createComponent(Quickshell.env("QTEST_QUEUE")).createObject(holder, { host: "r2d2" })
   property var fetched: []
   property var reasons: []
+  property var posted: []
   Connections {
     target: shell.queue
     function onAnswerFetched(key, ok, reply) { shell.fetched = shell.fetched.concat([{ key: key, ok: ok, reply: reply }]) }
     function onReasonChanged() { shell.reasons = shell.reasons.concat([shell.queue.reason]) }
+    function onMessagePosted(id, ok, message) { shell.posted = shell.posted.concat([{ id: id, ok: ok, message: message }]) }
   }
   IpcHandler {
     target: "qtest"
@@ -37,7 +41,7 @@ ShellRoot {
       var q = shell.queue
       return JSON.stringify({ cards: q.cards.map(function (c) { return c.id }), sessions: q.sessions, quota: q.quota,
         sessionsError: q.sessionsError, stale: q.stale, reason: q.reason, loaded: q.loaded,
-        nextTryAt: q.nextTryAt, lastGoodAt: q.lastGoodAt, now: Date.now() })
+        nextTryAt: q.nextTryAt, lastGoodAt: q.lastGoodAt, now: Date.now(), messaging: q.messaging })
     }
     // fetchAnswer for each key, one call after the other.
     function fetch(keys: string): void { keys.split(" ").forEach(function (k) { shell.queue.fetchAnswer(k) }) }
@@ -45,6 +49,11 @@ ShellRoot {
     // Each reason the Queue has given, in order.
     function reasons(): string { return JSON.stringify(shell.reasons) }
     function open(): void { shell.queue.panelOpen = true }
+    function message(key: string, id: string, text: string): void { shell.queue.sendMessage(key, id, text) }
+    function now(id: string): void { shell.queue.sendNow(id) }
+    function cancel(id: string): void { shell.queue.sendCancel(id) }
+    // Each messagePosted, in order.
+    function posted(): string { return JSON.stringify(shell.posted) }
   }
 }
 QML
@@ -142,5 +151,35 @@ check "the cached view came after the 404: stale, lastGoodAt the cache's, the re
   "$(st '[.stale, .lastGoodAt]') $(ipc reasons | jq -c unique)" '[true,1765400000000] ["dashboard too old"]'
 check "  nor the failure count: the tries after it come 2, then 5 s later" \
   "$(tail -n +$((n + 1)) "$F/gets.log" | jq -s -r '[.[:3][] | .t] | [range(1; length) as $i | .[$i] - .[$i - 1] | round] | join(" ")')" "2 5"
+echo "## 7. messages"
+M1=00000000-0000-4000-8000-00000000a001 M2=00000000-0000-4000-8000-00000000a002
+TEXT=$'two lines, "quoted", $(id), \'single\' and ✓\nthe second line'
+# posted <n>: the first n outcomes, once there are n (10 s at most), as [id's last digit, ok, message].
+posted() {
+  for _ in $(seq 40); do (($(ipc posted | jq length) >= $1)) && break; sleep 0.25; done
+  ipc posted | jq -c --argjson n "$1" '[.[:$n][] | [.id[-1:], .ok, .message]]'
+}
+messages() { find "$F/sends" -name '*.json' | wc -l; }
+echo ok >"$F/mode"
+echo slow-post >"$F/mode"
+ipc message $K1 $M1 "$TEXT"
+check "sendMessage: messaging names it while its post runs" "$(st .messaging)" "\"$M1\""
+ipc message $K1 $M2 "a second message"
+check "  a second asked for meanwhile is not started" "$(st .messaging)" "\"$M1\""
+check "  then messagePosted ok, messaging empty" "$(posted 1) $(st .messaging)" '[["1",true,""]] ""'
+check "  the dashboard holds the text byte for byte, and only that message" "$([[ $(jq -j .text "$F/sends/$M1.json") == "$TEXT" ]] && echo same) $(messages)" "same 1"
+echo ok >"$F/mode"
+ipc message $K1 $M2 "a second message"
+check "a refused message: not ok, the dashboard's reason" "$(posted 2 | jq -c '.[1]')" '["2",false,"another message is waiting for this session"]'
+ipc now $M1
+check "sendNow: ok, the message marked to go now" "$(posted 3 | jq -c '.[2]') $(jq .now "$F/sends/$M1.json")" '["1",true,""] true'
+ipc cancel $M1
+check "sendCancel: ok, the message cancelled" "$(posted 4 | jq -c '.[3]') $(jq -r .state "$F/sends/$M1.json")" '["1",true,""] cancelled'
+echo lose-reply >"$F/mode"
+ipc message $K1 $M2 "a second message"
+check "a post whose reply is lost: not ok, may not have been sent; the dashboard has it" "$(posted 5 | jq -c '.[4]') $(messages)" '["2",false,"may not have been sent · Return sends again"] 2'
+echo ok >"$F/mode"
+ipc message $K1 $M2 "a second message"
+check "  the same id again: ok, and still one message for it, queued" "$(posted 6 | jq -c '.[5]') $(messages) $(jq -r .state "$F/sends/$M2.json")" '["2",true,""] 2 queued'
 check "no QML warning in the log" "$(grep -cE 'WARN|ERROR|TypeError|ReferenceError' "$T/qml.log")" 0
 finish "Queue.qml"

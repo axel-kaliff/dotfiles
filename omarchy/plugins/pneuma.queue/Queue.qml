@@ -3,8 +3,9 @@ import Quickshell
 import Quickshell.Io
 
 // The open cards of one host's hq queue, its recent runs, sessions and plan
-// usage, polled through queue.sh; the three posts that settle a card, and one
-// session's last answer on request. Panel.qml shows them; BarWidget.qml shows
+// usage, polled through queue.sh; the three posts that settle a card, one
+// session's last answer on request, and a message to a session, its interrupt
+// and its cancel. Panel.qml shows them; BarWidget.qml shows
 // the count of open cards.
 Item {
   id: root
@@ -96,6 +97,26 @@ Item {
 
   property string postRoute: ""
   property string postPayload: ""
+
+  // The message post in flight (its message id), "" when none: one at a time,
+  // apart from the card posts. Its outcome: ok, else the dashboard's reason or
+  // that it may not have been sent (a send's same id can go again). The text
+  // goes on stdin only.
+  property string messaging: ""
+  signal messagePosted(string id, bool ok, string message)
+  function sendMessage(key, id, text) { postMessage(["send", key], id, JSON.stringify({ id: id, text: text })) }
+  function sendNow(id) { postMessage(["now", id], id, "") }
+  function sendCancel(id) { postMessage(["cancel", id], id, "") }
+  function postMessage(args, id, payload) {
+    if (messaging !== "") return
+    messaging = id
+    messageRoute = args[0]
+    messagePayload = payload
+    messenger.command = [script, host, "post"].concat(args)
+    messenger.running = true
+  }
+  property string messageRoute: ""
+  property string messagePayload: ""
 
   function applyOpen(text) {
     var next
@@ -222,6 +243,26 @@ Item {
         message = sendErr.text.trim() || "not sent"
       }
       root.posted(code === 0, id, route, message)
+      root.refresh()
+    }
+  }
+
+  Process {
+    id: messenger
+    stdinEnabled: true
+    stdout: StdioCollector { id: messageOut }
+    stderr: StdioCollector { id: messageErr }
+    onStarted: if (root.messagePayload !== "") write(root.messagePayload + "\n")
+    onExited: function (code) {
+      var id = root.messaging
+      root.messaging = ""
+      root.messagePayload = ""
+      var message = ""
+      if (code === 10) {
+        try { message = JSON.parse(messageOut.text).error } catch (e) { message = "request refused" }
+      } else if (code === 11) message = "may not have been sent" + (root.messageRoute === "send" ? " · Return sends again" : "")
+      else if (code !== 0) message = messageErr.text.trim() || "not sent"
+      root.messagePosted(id, code === 0, message)
       root.refresh()
     }
   }
