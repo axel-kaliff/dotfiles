@@ -23,6 +23,8 @@ check "sessionsError null" "$(jq -c .sessionsError <<<"$o")" null
 check "the ETag the server sent" "$(jq -r .etag <<<"$o")" "$(curl -sS -m 5 -D - -o /dev/null -H @<(printf 'Authorization: Bearer %s' "$(cat "${TOKEN[r2d2]}")") "${URL[r2d2]}/api/widget" | tr -d '\r' | sed -n 's/^ETag: //p')"
 vary r2d2 sessions.json '.sessionsError = "claude agents failed"'
 check "a failed session listing: sessionsError says so" "$(q r2d2 poll | jq -r .sessionsError)" "claude agents failed"
+vary r2d2 sessions.json '.gates = [.items[0] | .id = "g1" | .kind = "gate" | .created = null]'
+check "a gate with no created time: first, as sort_by(.created) put null" "$(q r2d2 poll | jq -c '[.open[].id]')" '["g1","u4001","u4002"]'
 seed r2d2 sessions.json
 
 echo "## 2. an unchanged queue"
