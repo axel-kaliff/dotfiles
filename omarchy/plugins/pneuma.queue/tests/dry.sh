@@ -16,7 +16,7 @@ dry() { jq -c --arg id "$1" '.open[] | select(.id == $id) | .dry' <<<"$o"; }
 check "u8011-u8014 (dry a string, number, array, boolean): null" "$(dry u8011) $(dry u8012) $(dry u8013) $(dry u8014)" "null null null null"
 check "u8001 (dry passed): at, no none" "$(dry u8001)" '{"at":"2026-12-11T13:05:42Z","none":null}'
 check "u8002 (no dry run): its reason" "$(dry u8002)" '{"at":null,"none":"the issue tracker has no dry mode"}'
-check "u8003 (robot, no dry run): its reason" "$(dry u8003)" '{"at":null,"none":"recovery needs the live arm"}'
+check "u8003 (robot, no dry run): its reason" "$(dry u8003)" '{"at":null,"none":"the sample rig has no dry mode"}'
 check "u8004 (no dry field): null" "$(dry u8004)" null
 check "u8008 (a question): null" "$(dry u8008)" null
 check "only at and none cross (no path, sha256 or tail)" "$(jq -c '[.open[].dry | objects | keys[]] | unique' <<<"$o")" '["at","none"]'

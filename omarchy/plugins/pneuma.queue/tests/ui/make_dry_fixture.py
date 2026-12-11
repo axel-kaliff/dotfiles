@@ -54,9 +54,9 @@ def passed(n: int, days_ago: int) -> dict:
 
 
 LONG = (
-    "The recovery has to run on the live arm because no replay of this motion was ever recorded, "
+    "The sample rig has no dry mode, and this filler sentence keeps going past the line end, "
     + "x" * 100
-    + " and the reads-only mode does not cover the gripper; this reason is long on purpose"
+    + " and then some more filler words follow after the run of x; this reason is long on purpose"
 )
 LONG = (LONG + " " + "y" * 300)[:300]
 assert len(LONG) == 300
@@ -86,7 +86,7 @@ def main() -> None:
             "Move the arm to the sample pose",
             "robot",
             "echo sample-pose",
-            {"none": "recovery needs the live arm"},
+            {"none": "the sample rig has no dry mode"},
         ),
         card(8004, 4, "Tidy the example cache", "other", "echo sample-cache"),
         card(
