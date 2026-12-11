@@ -1,6 +1,5 @@
 [Unit]
 Description=Start the local super-O when none is alive
-After=hq-dash.service
 
 [Service]
 Type=oneshot
@@ -10,4 +9,4 @@ KillMode=process
 ExecStart=%h/.local/share/hq-local/start.sh
 
 [Install]
-WantedBy=default.target
+WantedBy=graphical-session.target
