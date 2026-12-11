@@ -2,7 +2,9 @@
 # What stays private: a canary in an answer's second line, and another in a
 # session's ask and answer title and a card's title and body, show in no
 # desktop notice and no stderr of poll or answer, and the answer's lands in no
-# file under the cache dir; no file of the plugin's tree holds a session UUID
+# file under the cache dir; a message's canaries show in no stderr of post send
+# or poll and no notice, and in the cache only the one in its first 200
+# characters, as its title; no file of the plugin's tree holds a session UUID
 # other than the fixtures' made-up ones, or a path under someone's home directory.
 source "$(dirname "$0")/lib.sh"
 fake r2d2
@@ -27,6 +29,20 @@ o=$(q r2d2 answer $K1 2>"$T/err")
 check "answer: exit 0, the answer canary in its reply" "$? $(grep -c "$ANSWERED" <<<"$o")" "0 1"
 check "  its stderr holds neither canary" "$(leaks "$T/err")" 0
 check "  no file under the cache dir holds the answer's" "$(grep -rl "$ANSWERED" "$T/run" | wc -l)" 0
+
+# A message with one canary in its first 200 characters, the title the poll
+# reply may carry, and one past them.
+NEAR=canary-near-27c4e1 FAR=canary-far-90b3d2
+MESSAGE="Sample message, $NEAR. $(printf 'x%.0s' $(seq 200)) $FAR."
+o=$(q r2d2 post send $K1 <<<"$(jq -cn --arg text "$MESSAGE" '{id: "00000000-0000-4000-8000-00000000a001", text: $text}')" 2>"$T/err")
+check "post send: exit 0, its stderr holds neither message canary" "$? $(grep -c -e $NEAR -e $FAR "$T/err")" "0 0"
+check "  no file under the cache dir holds either" "$(grep -rl -e $NEAR -e $FAR "$T/run" | wc -l)" 0
+n=$(grep -c . "$T/notify.log")
+o=$(q r2d2 poll 2>"$T/err")
+check "poll: the message's first 200 characters as its title" "$? $(jq -r --arg m "$MESSAGE" '.sessions[0].sent.title == $m[:200]' <<<"$o")" "0 true"
+check "  its stderr and notices hold neither canary" "$(grep -c -e $NEAR -e $FAR "$T/err") $(tail -n +$((n + 1)) "$T/notify.log" | grep -c -e $NEAR -e $FAR)" "0 0"
+check "  the cache holds the near one in that title only, the far one nowhere" \
+  "$(jq -c 'del(.sessions[].sent.title)' "$T/run/pneuma-queue-test/poll-r2d2.json" | grep -c $NEAR) $(grep -rl $FAR "$T/run" | wc -l)" "0 0"
 
 echo "## The plugin's files (tracked, and new ones not ignored)"
 tree() { git -C "$PLUGIN" ls-files -z --cached --others --exclude-standard | (cd "$PLUGIN" && xargs -0 grep -HnoIE "$@"); }

@@ -60,18 +60,26 @@ started() {
   URL[$1]=$url
 }
 
-# real <name>: the installed hq dashboard on the temp state dir $T/<name>: its
-# token, queue store and audit under XDG_STATE_HOME, its ledger in HQ_STATE_DIR;
-# HQ_CLAUDE_BIN=false keeps its session list from running claude. Its HOME is
-# $T/<name>/home, so its plan-usage reader finds no login and asks no usage
-# endpoint, and it reads none of the user's session state; the one link there
-# is the code that the installed hq's wrapper runs from under HOME.
+# real <name> [<rows>]: the installed hq dashboard on the temp state dir
+# $T/<name>: its token, queue store and audit under XDG_STATE_HOME, its ledger
+# in HQ_STATE_DIR; HQ_CLAUDE_BIN=false keeps its session list from running
+# claude, or with <rows> (a file of `claude agents --json` rows) a stub that
+# lists them and logs any other call to $T/<name>/claude.log, so a message to
+# one of them is never delivered. Its HOME is $T/<name>/home, so its plan-usage
+# reader finds no login and asks no usage endpoint, and it reads none of the
+# user's session state; the one link there is the code that the installed hq's
+# wrapper runs from under HOME.
 real() {
-  local dir=$T/$1
+  local dir=$T/$1 claude=false hq=$HOME/.local/bin/hq
   mkdir -p "$dir/home/.local/share"
   ln -sfn "$HOME/.local/share/r1-harness" "$dir/home/.local/share/r1-harness"
-  HOME=$dir/home XDG_STATE_HOME=$dir/state HQ_STATE_DIR=$dir/state/hq HQ_CLAUDE_BIN=false \
-    "$HOME/.local/bin/hq" dash serve --port 0 >"$dir/server.log" 2>&1 </dev/null &
+  if [[ -n ${2:-} ]]; then
+    claude=$dir/claude
+    printf '#!/bin/sh\n[ "$1" = agents ] && exec cat %q\necho "$*" >>%q\n' "$2" "$dir/claude.log" >"$claude"
+    chmod +x "$claude"
+  fi
+  HOME=$dir/home XDG_STATE_HOME=$dir/state HQ_STATE_DIR=$dir/state/hq HQ_CLAUDE_BIN=$claude \
+    "$hq" dash serve --port 0 >"$dir/server.log" 2>&1 </dev/null &
   started "$1" "$dir"
   KIND[$1]=real TOKEN[$1]=$dir/state/hq-dash/token STORE[$1]=$dir/state/hq-dash/queue
 }

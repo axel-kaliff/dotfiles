@@ -102,7 +102,8 @@ check "only the pneuma override set: pneuma poll reaches its server" \
 # reaches it through an ssh stub that runs the remote script locally.
 NS=$T/ns
 mkdir -p "$NS/home/.local/bin"
-printf '#!/bin/bash\n# Test stub for ssh: ignores the options and host, runs the remote command here.\nexec bash -s\n' >"$NS/home/.local/bin/ssh"
+printf '#!/bin/bash\n# Test stub for ssh: ignores the options and host, runs the remote command here,\n# and keeps its arguments and that command.\nprintf "%%s\\n" "$*" >>%q\ntee -a %q | bash -s\n' \
+  "$NS/ssh-argv.log" "$NS/ssh-script.log" >"$NS/home/.local/bin/ssh"
 printf '#!/bin/sh\n# Test stub for notify-send: the notices of the polls here never reach the desktop.\n' >"$NS/home/.local/bin/notify-send"
 chmod +x "$NS/home/.local/bin/ssh" "$NS/home/.local/bin/notify-send"
 for stub in ssh notify-send; do
@@ -129,7 +130,7 @@ isolated() {
     rc=$?
     kill $srv && wait $srv
     trap - EXIT
-    echo "$(jq -c "if type == \"object\" and has(\"open\") then [.open[].id] else .text end" <<<"$out" 2>/dev/null) rc $rc $(tail -1 "$ns/err")"' _ "$NS" "$@" 2>&1
+    echo "$(jq -c "if type != \"object\" then . elif has(\"open\") then [.open[].id] elif has(\"error\") then .error else .text end" <<<"$out" 2>/dev/null) rc $rc $(tail -1 "$ns/err")"' _ "$NS" "$@" 2>&1
 }
 K=00000000-0000-4000-8000-000000000001
 
@@ -142,4 +143,8 @@ check "nothing exported: reaches the dashboard through the ssh stub" "$(isolated
 check "URL and TOKEN exported on r2d2: still the default URL and token file" "$(isolated r2d2 8765 poll "$TESTS" "$PLUGIN" env URL=http://127.0.0.1:9 TOKEN=/nonexistent)" '["u3003","u3001","u3010"] rc 0 '
 check "answer, nothing exported: reaches the dashboard through the ssh stub" "$(isolated r2d2 8765 "answer $K" "$TESTS" "$PLUGIN" env)" '"Sample answer" rc 0 '
 check "answer with URL, TOKEN and another KEY exported on r2d2: still its own" "$(isolated r2d2 8765 "answer $K" "$TESTS" "$PLUGIN" env URL=http://127.0.0.1:9 TOKEN=/nonexistent KEY=00000000-0000-4000-8000-000000000002)" '"Sample answer" rc 0 '
+check "post send, nothing exported: through the ssh stub to the dashboard and its refusal back" \
+  "$(isolated r2d2 8765 "post send $K" "$TESTS" "$PLUGIN" env <<<'{"id":"00000000-0000-4000-8000-00000000a001","text":"canary-message-5d1a"}')" '"no such session on this host" rc 10 '
+check "  the message's text in neither ssh's arguments nor the command it ran (which posts to /api/send), as written" \
+  "$(cat "$NS/ssh-argv.log" "$NS/ssh-script.log" | grep -c canary-message-5d1a) $(grep -c '/api/send"$' "$NS/ssh-script.log")" "0 1"
 finish "two hosts (queue.sh)"

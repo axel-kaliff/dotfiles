@@ -1,0 +1,24 @@
+{
+ "items": [],
+ "sessions": [
+  {"key": "00000000-0000-4000-8000-000000000001", "id": "00000001", "name": "sample-lane", "role": "lane",
+   "state": "idle", "waitingFor": null, "ask": null, "since": null, "started": "now-7200s", "context": 96000,
+   "answer": {"at": "now-1320s", "title": "Sample answer title", "bytes": 640},
+   "terminal": false, "coldUsd": 0.96, "waitUntil": null},
+  {"key": "00000000-0000-4000-8000-000000000002", "id": "00000002", "name": "sample-term", "role": "",
+   "state": "idle", "waitingFor": null, "ask": null, "since": null, "started": "now-3600s", "context": 50000,
+   "answer": null, "terminal": true, "coldUsd": null, "waitUntil": null},
+  {"key": "00000000-0000-4000-8000-000000000003", "id": "00000003", "name": "lorem-lane", "role": "lane",
+   "state": "limited", "waitingFor": null, "ask": null, "since": "now-600s", "started": "now-5400s", "context": 74000,
+   "answer": null, "terminal": false, "coldUsd": null, "waitUntil": "2026-12-11T15:20:00Z"},
+  {"key": "00000000-0000-4000-8000-000000000004", "id": "00000004", "name": "ipsum-lane", "role": "lane",
+   "state": "limited", "waitingFor": null, "ask": null, "since": "now-600s", "started": "now-5400s", "context": 71000,
+   "answer": null, "terminal": false, "coldUsd": null, "waitUntil": null},
+  {"key": "00000000-0000-4000-8000-000000000005", "id": "00000005", "name": "dolor-sub", "role": "sub",
+   "state": "working", "waitingFor": null, "ask": null, "since": null, "started": "now-3000s", "context": 121000,
+   "answer": {"at": "now-10800s", "title": "Another sample title", "bytes": 210},
+   "terminal": false, "coldUsd": 1.21, "waitUntil": null}
+ ],
+ "sessionsError": null,
+ "quota": []
+}

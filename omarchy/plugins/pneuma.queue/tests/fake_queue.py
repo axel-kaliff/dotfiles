@@ -1,21 +1,27 @@
 """Fake hq queue server for the fault states a real dashboard cannot produce.
 
 GET /api/queue, GET /api/widget (ETag, 304 on a matching If-None-Match),
-GET /api/answer?key=<session uuid>, POST /api/queue/{answer,reject,run} after
-the real server's rules (contract.sh compares the two); every POST is appended
-to posts.log and every API GET to gets.log (no token). The control file `mode`
-switches behaviour: ok, slow, slow-post, get-fail (502), refuse-run,
-refuse-answer, old (a dashboard without /api/widget: 404).
+GET /api/answer?key=<session uuid>, POST /api/queue/{answer,reject,run} and
+POST /api/send, /api/send/now, /api/send/cancel after the real server's rules
+(contract.sh compares the two); every POST is appended to posts.log and every
+API GET to gets.log (no token). The control file `mode` switches behaviour: ok,
+slow, slow-post, get-fail (502), refuse-run, refuse-answer, old (a dashboard
+without /api/widget: 404), lose-reply (a POST is acted on, then the connection
+closes with no reply).
 /api/widget's cards and runs are the fixture's, picked as the real server
 picks them; its sessions, sessionsError and quota are the fixture's as they
-are. /api/answer reads answers/<key>.json, as hq's Stop hook writes it.
+are, but a session with a message sent in the last 24 h carries the newest as
+`sent`. /api/answer reads answers/<key>.json, as hq's Stop hook writes it.
+A message is kept as sends/<id>.json, as hq keeps it, and stays queued: the
+fake delivers nothing; /ctl/send?id=<id>&state=<state>[&detail=<why>]
+[&delivered=<seconds ago>] moves it on.
 An accepted run turns "approved", then after runplan.json's delay (default 3 s)
 "done" (rc 0) or "failed" with runplan.json's rc and output, as the live server
 does when the command ends.
-/ctl/load?f=<fixture>, /ctl/settle?id=<id>, /ctl/mutate?id=<id> change state
-without being logged as posts (they are logged to ctl.log).
+/ctl/load?f=<fixture>, /ctl/settle?id=<id>, /ctl/mutate?id=<id> and /ctl/send
+change state without being logged as posts (they are logged to ctl.log).
 Usage: fake_queue.py <state dir> [port]; the state dir holds token, mode,
-runplan.json, the fixtures, answers/, posts.log, gets.log and ctl.log. It
+runplan.json, the fixtures, answers/, sends/, posts.log, gets.log and ctl.log. It
 listens on 127.0.0.1, on the port given (ui/, whose harness has the URLs fixed)
 or one the kernel picks, and prints its URL; the queue starts empty.
 """
@@ -29,6 +35,7 @@ import re
 import sys
 import threading
 import time
+import unicodedata
 import urllib.parse
 
 STATE_DIR = pathlib.Path(sys.argv[1])
@@ -36,10 +43,14 @@ TOKEN = (STATE_DIR / "token").read_text().strip()
 POSTS = STATE_DIR / "posts.log"
 GETS = STATE_DIR / "gets.log"
 CTL = STATE_DIR / "ctl.log"
+SENDS = STATE_DIR / "sends"
+SENDS_LOCK = threading.Lock()
 ID_RE = re.compile(r"^[ug][0-9]{1,9}$")
 KEY_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 HOST_RE = re.compile(r"(?:127\.0\.0\.1|localhost|\[::1\])(?::[0-9]+)?")
 STATE: dict = {"items": [], "gates": [], "name": ""}
+# The card store's hidden characters, but newline and tab.
+HIDDEN = {"Cc", "Cf", "Cs", "Zl", "Zp"}
 
 
 def load(name: str) -> None:
@@ -147,6 +158,130 @@ def run(body: dict):
     return 202, {"status": "approved"}
 
 
+def records() -> list:
+    return [json.loads(path.read_text()) for path in sorted(SENDS.glob("*.json"))]
+
+
+def save(record: dict) -> None:
+    SENDS.mkdir(mode=0o700, exist_ok=True)
+    temp = SENDS / f".{record['id']}.json"
+    temp.write_text(json.dumps(record, ensure_ascii=False))
+    temp.replace(SENDS / f"{record['id']}.json")
+
+
+def until(row: dict) -> str:
+    """A wait's end as the refusal names it: its clock time here, or nothing."""
+    at = row.get("waitUntil")
+    return (
+        ""
+        if at is None
+        else " until "
+        + datetime.datetime.fromisoformat(at).astimezone().strftime("%H:%M")
+    )
+
+
+def send(body: dict):
+    if (
+        set(body) != {"id", "key", "text"}
+        or not all(isinstance(body[k], str) for k in body)
+        or not KEY_RE.fullmatch(body["id"])
+        or not KEY_RE.fullmatch(body["key"])
+    ):
+        return 400, {"error": "invalid send fields"}
+    text = body["text"]
+    if not text.strip():
+        return 400, {"error": "message is empty"}
+    if len(text.encode("utf-8", "surrogatepass")) > 6000:
+        return 400, {"error": "message exceeds 6000 bytes"}
+    if any(unicodedata.category(c) in HIDDEN and c not in "\n\t" for c in text):
+        return 400, {"error": "message holds hidden characters"}
+    with SENDS_LOCK:
+        known = {record["id"]: record for record in records()}
+        if body["id"] in known:
+            record = known[body["id"]]
+            if (record["key"], record["text"]) != (body["key"], text):
+                return 409, {"error": "message id already used"}
+            return 200, {"id": record["id"], "state": record["state"]}
+        rows = STATE.get("sessions", [])
+        if STATE.get("sessionsError") and not rows:
+            return 503, {"error": STATE["sessionsError"]}
+        row = next((row for row in rows if row["key"] == body["key"]), None)
+        if row is None:
+            return 404, {"error": "no such session on this host"}
+        if row.get("terminal"):
+            return 409, {"error": "terminal session: type in its terminal"}
+        if row["state"] == "limited":
+            return 409, {"error": "at the usage limit" + until(row)}
+        if any(
+            r["key"] == body["key"] and r["state"] in ("queued", "delivering")
+            for r in known.values()
+        ):
+            return 409, {"error": "another message is waiting for this session"}
+        save(
+            {
+                "id": body["id"],
+                "key": body["key"],
+                "name": row.get("name") or "",
+                "text": text,
+                "created": iso(),
+                "now": False,
+                "state": "queued",
+                "detail": "",
+                "deliveredAt": None,
+                "owners": [],
+            }
+        )
+        return 202, {"id": body["id"], "state": "queued"}
+
+
+def queued(change):
+    """A /api/send/now or /cancel route: `change` acts on a queued message."""
+
+    def route(body: dict):
+        if (
+            set(body) != {"id"}
+            or not isinstance(body["id"], str)
+            or not KEY_RE.fullmatch(body["id"])
+        ):
+            return 400, {"error": "invalid send fields"}
+        with SENDS_LOCK:
+            path = SENDS / f"{body['id']}.json"
+            record = json.loads(path.read_text()) if path.exists() else None
+            if record is None or record["state"] != "queued":
+                return 409, {"error": "not queued"}
+            change(record)
+            save(record)
+            return 200, {"id": record["id"], "state": record["state"]}
+
+    return route
+
+
+def sent(key: str, answer) -> dict | None:
+    """A session's newest message of the last 24 h, as /api/widget shows it."""
+    mine = [
+        record
+        for record in records()
+        if record["key"] == key and epoch(record["created"]) > time.time() - 86400
+    ]
+    if not mine:
+        return None
+    record = max(mine, key=lambda record: epoch(record["created"]))
+    state = record["state"]
+    if (
+        state == "delivered"
+        and answer is not None
+        and epoch(answer["at"]) > epoch(record["deliveredAt"])
+    ):
+        state = "answered"
+    return {
+        "id": record["id"],
+        "at": record["created"],
+        "state": state,
+        "detail": record["detail"],
+        "title": record["text"][:200],
+    }
+
+
 def epoch(text: str) -> float:
     return datetime.datetime.fromisoformat(text).timestamp()
 
@@ -230,7 +365,11 @@ def widget() -> bytes:
             key=lambda card: (card["created"] is not None, card["created"] or ""),
         ),
         "runs": [run_card(card) for card in running + ended],
-        "sessions": STATE.get("sessions", []),
+        "sessions": [
+            row
+            | ({"sent": mine} if (mine := sent(row["key"], row.get("answer"))) else {})
+            for row in STATE.get("sessions", [])
+        ],
         "sessionsError": STATE.get("sessionsError"),
         "quota": STATE.get("quota", []),
     }
@@ -257,6 +396,9 @@ ROUTES = {
     "/api/queue/answer": answer,
     "/api/queue/reject": reject,
     "/api/queue/run": run,
+    "/api/send": send,
+    "/api/send/now": queued(lambda record: record.update(now=True)),
+    "/api/send/cancel": queued(lambda record: record.update(state="cancelled")),
 }
 
 
@@ -347,6 +489,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             card = find(query["id"])
             card["command"] = (card.get("command") or "") + " --changed"
             card["sha256"] = digest(card)
+        elif url.path == "/ctl/send":
+            with SENDS_LOCK:
+                path = SENDS / f"{query['id']}.json"
+                record = json.loads(path.read_text())
+                record["state"] = query["state"]
+                record["detail"] = query.get("detail", "")
+                if "delivered" in query:
+                    record["deliveredAt"] = (
+                        datetime.datetime.now().astimezone()
+                        - datetime.timedelta(seconds=float(query["delivered"]))
+                    ).isoformat(timespec="microseconds")
+                save(record)
         with CTL.open("a") as f:
             f.write(json.dumps({"t": time.time(), "ctl": url.path, "q": query}) + "\n")
         self.reply(200, {"ok": True, "fixture": STATE["name"]})
@@ -392,6 +546,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         record.update(status=code, response=payload)
         with POSTS.open("a") as f:
             f.write(json.dumps(record, ensure_ascii=False) + "\n")
+        if mode() == "lose-reply":
+            self.close_connection = True
+            return
         self.reply(code, payload)
 
 

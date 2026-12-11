@@ -8,11 +8,11 @@ seed fake r2d2.json
 seed real r2d2.json
 echo "## Contract: fake ${URL[fake]} against real ${URL[real]}"
 
-# send <server> <method> <path> <body> [option...]: the status code. By default a
-# request carries the server's token, and a POST its Origin and Content-Type;
-# the options take one out (-auth, -origin) or set it (origin=, type=, site=,
-# host=, token=, etag= for If-None-Match); `match` sends the ETag that server
-# gives its widget reply now.
+# send <server> <method> <path> <body> [option...]: the status code; the reply
+# goes to $T/said. By default a request carries the server's token, and a POST
+# its Origin and Content-Type; the options take one out (-auth, -origin) or set
+# it (origin=, type=, site=, host=, token=, etag= for If-None-Match); `match`
+# sends the ETag that server gives its widget reply now.
 send() {
   local server=$1 method=$2 path=$3 body=$4 token origin type site host etag option args=()
   shift 4
@@ -32,7 +32,7 @@ send() {
     [[ -n $site ]] && args+=(-H "Sec-Fetch-Site: $site")
     args+=(-H "Content-Type: $type" --data-binary @-)
   fi
-  printf %s "$body" | curl -sS -m 10 -o /dev/null -w '%{http_code}' -X "$method" \
+  printf %s "$body" | curl -sS -m 10 -o "$T/said" -w '%{http_code}' -X "$method" \
     -H @<([[ -n $token ]] && printf 'Authorization: Bearer %s' "$token") "${args[@]}" "${URL[$server]}$path"
 }
 # same <description> <send args...>: the request to the fake, then to the real dashboard.
@@ -41,6 +41,14 @@ same() {
   shift
   fake=$(send fake "$@")
   real=$(send real "$@")
+  check "$label: fake $fake, real $real" "$fake" "$real"
+}
+# said <description> <send args...>: as same, but the reply's error or state must match too.
+said() {
+  local label=$1 fake real
+  shift
+  fake="$(send fake "$@") $(jq -r '.error // .state' "$T/said")"
+  real="$(send real "$@") $(jq -r '.error // .state' "$T/said")"
   check "$label: fake $fake, real $real" "$fake" "$real"
 }
 answer() { printf '{"id":"%s","option":"%s","text":"%s"}' "$1" "$2" "${3:-}"; }
@@ -125,5 +133,57 @@ else
   reason() { curl -sS -m 10 -H @<(printf 'Authorization: Bearer %s' "$(cat "${TOKEN[$1]}")") "${URL[$1]}$2" | jq -c .; }
   check "GET an answer, none captured: the same error, fake against real" \
     "$(reason fake "/api/answer?key=00000000-0000-4000-8000-000000000002")" "$(reason real "/api/answer?key=00000000-0000-4000-8000-000000000002")"
+fi
+# The message routes, compared once the installed hq serves them. Both servers
+# list sample-lane, a background session alive in a turn, and sample-term, a
+# terminal one; the real dashboard's claude is lib.sh's stub, so nothing is
+# delivered and a message stays queued.
+if [[ $(send real POST /api/send '{}') == 404 ]]; then
+  echo "  SKIP  /api/send, /api/send/now, /api/send/cancel: the installed hq ($HOME/.local/bin/hq) does not serve them yet"
+else
+  K1=00000000-0000-4000-8000-000000000001 K2=00000000-0000-4000-8000-000000000002 K9=00000000-0000-4000-8000-000000000009
+  M1=00000000-0000-4000-8000-00000000a001 M2=00000000-0000-4000-8000-00000000a002 M9=00000000-0000-4000-8000-00000000a009
+  sleep 600 &
+  PIDS+=("$!")
+  jq -n --arg k1 $K1 --arg k2 $K2 --argjson pid "$!" '[
+    {sessionId: $k1, id: "00000001", name: "sample-lane", kind: "background", pid: $pid, status: "busy"},
+    {sessionId: $k2, id: "00000002", name: "sample-term", kind: "interactive", pid: $pid, status: "idle"}]' >"$T/rows.json"
+  stop real
+  real real "$T/rows.json"
+  seed fake send.json
+  for _ in $(seq 40); do
+    [[ $(curl -sS -m 10 -H @<(printf 'Authorization: Bearer %s' "$(cat "${TOKEN[real]}")") "${URL[real]}/api/widget" | jq '.sessions | length') == 2 ]] && break
+    sleep 0.25
+  done
+  message() { jq -cn --arg id "$1" --arg key "$2" --arg text "$3" '{id: $id, key: $key, text: $text}'; }
+  said "POST send to a session neither lists" POST /api/send "$(message $M1 $K9 hello)"
+  said "POST send to a terminal session" POST /api/send "$(message $M1 $K2 hello)"
+  said "POST send, an extra field" POST /api/send "{\"id\":\"$M1\",\"key\":\"$K1\",\"text\":\"x\",\"more\":1}"
+  said "POST send, no text" POST /api/send "{\"id\":\"$M1\",\"key\":\"$K1\"}"
+  said "POST send, text not a string" POST /api/send "{\"id\":\"$M1\",\"key\":\"$K1\",\"text\":5}"
+  said "POST send, an id that is not a UUID" POST /api/send "$(message nope $K1 hello)"
+  said "POST send, an uppercase key" POST /api/send "$(message $M1 00000000-0000-4000-8000-00000000000A hello)"
+  said "POST send, empty text" POST /api/send "$(message $M1 $K1 "")"
+  said "POST send, only spaces" POST /api/send "$(message $M1 $K1 "   ")"
+  said "POST send, 6001 bytes" POST /api/send "$(message $M1 $K1 "$(head -c 6001 /dev/zero | tr '\0' x)")"
+  said "POST send, a zero-width space" POST /api/send "$(message $M1 $K1 $'a\u200bb')"
+  said "POST send, newline and tab" POST /api/send "$(message $M1 $K1 $'a\n\tb')"
+  said "POST send again" POST /api/send "$(message $M1 $K1 $'a\n\tb')"
+  said "POST send, its id with other text" POST /api/send "$(message $M1 $K1 other)"
+  said "POST send, another message to the same session" POST /api/send "$(message $M2 $K1 hello)"
+  said "POST now, a message neither has" POST /api/send/now "{\"id\":\"$M9\"}"
+  said "POST now, an extra field" POST /api/send/now "{\"id\":\"$M1\",\"more\":1}"
+  said "POST cancel, an id that is not a UUID" POST /api/send/cancel '{"id":"nope"}'
+  said "POST cancel" POST /api/send/cancel "{\"id\":\"$M1\"}"
+  said "POST cancel again" POST /api/send/cancel "{\"id\":\"$M1\"}"
+  said "POST now on a cancelled message" POST /api/send/now "{\"id\":\"$M1\"}"
+  said "POST send after the cancel" POST /api/send "$(message $M2 $K1 hello)"
+  said "POST now" POST /api/send/now "{\"id\":\"$M2\"}"
+  for path in /api/send /api/send/now /api/send/cancel; do
+    same "POST $path without a token" POST $path "{\"id\":\"$M9\"}" -auth
+    same "POST $path without Origin" POST $path "{\"id\":\"$M9\"}" -origin
+    same "POST $path with Content-Type text/plain" POST $path "{\"id\":\"$M9\"}" type=text/plain
+    same "POST $path, invalid JSON" POST $path '{"id":'
+  done
 fi
 finish "contract"

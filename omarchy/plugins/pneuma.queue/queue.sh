@@ -17,6 +17,10 @@
 #   queue.sh <host> post answer <id>    stdin, one line: {"option": "...", "text": "..."}
 #   queue.sh <host> post reject <id>
 #   queue.sh <host> post run <id> <sha256>
+#   queue.sh <host> post send <key>     stdin, one line: {"id": "<message uuid>", "text": "..."}: a message
+#                                        to session <key>, at most 6000 bytes; prints {"id", "state"}
+#   queue.sh <host> post now <message id>     the queued message goes now, cutting the session's turn
+#   queue.sh <host> post cancel <message id>  the queued message is not sent
 #   queue.sh <host> web                 r2d2's page through the local forward of 8765, pneuma's on 8766
 # Exit 0; 10 an HTTP error (answer, post), body {"error": ...} on stdout; 11 ssh
 # or network failure, an HTTP error (poll) or a dashboard without /api/widget
@@ -130,9 +134,12 @@ notify() {
   exec 9>&-
 }
 
+# A session key or message id: a lowercase UUID.
+UUID='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+
 cmd_answer() {
   local key=${1:-} out rc=0 code
-  [[ $key =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || { echo "bad session key" >&2; exit 12; }
+  [[ $key =~ $UUID ]] || { echo "bad session key" >&2; exit 12; }
   out=$(remote "KEY=$key"$'\n'"$(cat <<'REMOTE'
 set -o pipefail
 printf 'Authorization: Bearer %s' "$(cat "${TOKEN:-$HOME/.local/state/hq-dash/token}")" |
@@ -154,8 +161,12 @@ refused() {
 }
 
 cmd_post() {
-  local route=${1:-} id=${2:-} body input
-  [[ $id =~ ^[ug][0-9]{1,9}$ ]] || { echo "bad id" >&2; exit 12; }
+  local route=${1:-} id=${2:-} body input path=queue/${1:-}
+  case $route in
+  answer | reject | run) [[ $id =~ ^[ug][0-9]{1,9}$ ]] || { echo "bad id" >&2; exit 12; } ;;
+  send) [[ $id =~ $UUID ]] || { echo "bad session key" >&2; exit 12; } ;;
+  now | cancel) [[ $id =~ $UUID ]] || { echo "bad message id" >&2; exit 12; } ;;
+  esac
   case $route in
   answer)
     IFS= read -r input
@@ -173,18 +184,30 @@ cmd_post() {
     [[ ${3:-} =~ ^[0-9a-f]{64}$ ]] || { echo "bad sha256" >&2; exit 12; }
     body=$(jq -cn --arg id "$id" --arg sha256 "$3" '{id: $id, sha256: $sha256}')
     ;;
+  send)
+    IFS= read -r input
+    body=$(jq -ce --arg key "$id" 'select((.id | type) == "string" and (.text | type) == "string")
+      | {id, key: $key, text}' <<<"$input") || { echo "bad message input" >&2; exit 12; }
+    [[ $(jq -r .id <<<"$body") =~ $UUID ]] || { echo "bad message id" >&2; exit 12; }
+    (($(jq -j .text <<<"$body" | wc -c) <= 6000)) || { echo "message exceeds 6000 bytes" >&2; exit 12; }
+    path=send
+    ;;
+  now | cancel)
+    body=$(jq -cn --arg id "$id" '{id: $id}')
+    path=send/$route
+    ;;
   *) echo "unknown post route" >&2; exit 12 ;;
   esac
 
   local out rc=0 code
-  # The route is one of three literals, the base64 is [A-Za-z0-9+/=]: nothing
+  # The path is one of six literals, the base64 is [A-Za-z0-9+/=]: nothing
   # else is interpolated into the script.
   out=$(remote "$(cat <<REMOTE
 set -o pipefail
 printf %s '$(printf %s "$body" | base64 -w0)' | base64 -d |
   curl -sS -m 20 -H @<(printf 'Authorization: Bearer %s' "\$(cat "\${TOKEN:-\$HOME/.local/state/hq-dash/token}")") \\
     -H 'Content-Type: application/json' -H "Origin: \${URL:-http://127.0.0.1:8765}" --data-binary @- -w '\n%{http_code}' \\
-    "\${URL:-http://127.0.0.1:8765}/api/queue/$route"
+    "\${URL:-http://127.0.0.1:8765}/api/$path"
 REMOTE
 )") || rc=$?
   ((rc == 0)) || unreachable "$rc"
