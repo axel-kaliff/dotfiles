@@ -79,10 +79,15 @@ Item {
     return read !== null && typeof read === "object" && !Array.isArray(read) ? read : {}
   }
   function unread(s) { return s.answer !== null && seen[keyOf(s)] !== s.answer.at }
-  // Stores the answer's time, dropping the sessions neither host lists any more.
+  // Stores the answer's time, dropping the sessions neither host lists any more;
+  // a host not heard from yet (no good poll, no cache) keeps its marks.
   function markRead(s) {
     var next = {}
-    rows.forEach(function (r) { if (root.seen[root.keyOf(r)] !== undefined) next[root.keyOf(r)] = root.seen[root.keyOf(r)] })
+    var listed = rows.map(function (r) { return root.keyOf(r) })
+    Object.keys(seen).forEach(function (k) {
+      var unheard = panel.queues.some(function (q) { return q.lastGoodAt === 0 && k.indexOf(q.host + "/") === 0 })
+      if (unheard || listed.indexOf(k) >= 0) next[k] = root.seen[k]
+    })
     next[keyOf(s)] = s.answer.at
     readFile.setText(JSON.stringify(next))
   }
