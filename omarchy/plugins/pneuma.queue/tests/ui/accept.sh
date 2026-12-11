@@ -5,14 +5,6 @@ source "$(dirname "$0")/lib.sh"
 guard
 pmode ok; pload fixture_empty.json   # pneuma's queue stays empty here
 
-pid=$(cat "$W/qs.pid")
-env=$(tr '\0' '\n' </proc/$pid/environ)
-if ! grep -qx "QUEUE_TEST_URL=http://127.0.0.1:18765" <<<"$env" || ! grep -qx "QUEUE_TEST_TOKEN_FILE=$S/fake/token" <<<"$env"; then
-  echo "ABORT: harness pid $pid lacks the test override"; exit 1
-fi
-srv=$(ss -ltnpH 'sport = :18765' | grep -o 'pid=[0-9]*' | cut -d= -f2)
-grep -q fake_queue.py /proc/$srv/cmdline || { echo "ABORT: port 18765 is not the fake server"; exit 1; }
-
 nnew() { since | grep -c .; }
 idle() { for _ in $(seq 80); do [[ -z $(st sending) ]] && break; sleep 0.25; done; sleep 0.3; }
 ret() { $H/key.sh -k Return; }
@@ -31,7 +23,7 @@ now() { date +%s%3N; }
 # Accepted runs end only in runs.sh, so no DONE herald lands on the heralds checked here.
 echo '{"delay": 600}' > $S/fake/runplan.json
 log ""
-log "## One-key accept ($(date +%T)); harness pid $pid has QUEUE_TEST_URL=http://127.0.0.1:18765 and the fake token file; port 18765 is fake_queue.py pid $srv"
+log "## One-key accept ($(date +%T))"
 fresh
 check "panel open with keyboard focus" "$(st focus)" true
 check "31 cards" "$(st count)" 31

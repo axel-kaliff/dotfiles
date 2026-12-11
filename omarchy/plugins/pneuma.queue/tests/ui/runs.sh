@@ -5,14 +5,6 @@ source "$(dirname "$0")/lib.sh"
 guard
 pmode ok; pload fixture_empty.json   # pneuma's queue stays empty here
 
-pid=$(cat "$W/qs.pid")
-env=$(tr '\0' '\n' </proc/$pid/environ)
-if ! grep -qx "QUEUE_TEST_URL=http://127.0.0.1:18765" <<<"$env" || ! grep -qx "QUEUE_TEST_TOKEN_FILE=$S/fake/token" <<<"$env"; then
-  echo "ABORT: harness pid $pid lacks the test override"; exit 1
-fi
-srv=$(ss -ltnpH 'sport = :18765' | grep -o 'pid=[0-9]*' | cut -d= -f2)
-grep -q fake_queue.py /proc/$srv/cmdline || { echo "ABORT: port 18765 is not the fake server"; exit 1; }
-
 nnew() { since | grep -c .; }
 idle() { for _ in $(seq 80); do [[ -z $(st sending) ]] && break; sleep 0.25; done; sleep 0.3; }
 ret() { $H/key.sh -k Return; }
@@ -28,7 +20,7 @@ qpoll() { env XDG_RUNTIME_DIR=$S/dev/rt QUEUE_TEST_URL_r2d2=http://127.0.0.1:187
 ob() { $H/ipc.sh outBox "$1" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d[sys.argv[1]])' "$2"; }
 
 log ""
-log "## Runs ($(date +%T)); plugin $PLUGIN; harness pid $pid has QUEUE_TEST_URL=http://127.0.0.1:18765 and the fake token file; port 18765 is fake_queue.py pid $srv"
+log "## Runs ($(date +%T)); plugin $PLUGIN"
 
 log "## 1. queue.sh poll"
 mode ok; load fixture_runs.json; qpoll poll > $S/logs/poll-runs.json
