@@ -46,7 +46,7 @@ o=$(q r2d2 answer $K1)
 check "exit 0" "$?" 0
 check "  the session's answer" "$(jq -c '[.key, .text, .cut]' <<<"$o")" "[\"$K1\",\"Sample answer title\\nThe second line of the sample answer.\",false]"
 o=$(q r2d2 answer 00000000-0000-4000-8000-000000000009)
-check "a session without an answer: exit 10, the server's error" "$? $o" '10 {"error":"no answer"}'
+check "a session without an answer: exit 10, the server's error" "$? $o" '10 {"error":"answer not found"}'
 
 echo "## 4. refused here, before any request"
 n=$(gets)

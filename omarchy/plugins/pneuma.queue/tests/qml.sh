@@ -99,7 +99,7 @@ ipc fetch "$K1 00000000-0000-4000-8000-000000000009"
 for _ in $(seq 40); do [[ $(ipc fetched | jq length) == 2 ]] && break; sleep 0.25; done
 check "the answer, then (asked during that fetch) a session without one: both signalled, in order" \
   "$(ipc fetched | jq -c '[.[] | [.key[-1:], .ok, (.reply | if type == "object" then .text else . end)]]')" \
-  '[["1",true,"Sample answer title\nThe second line."],["9",false,"no answer"]]'
+  '[["1",true,"Sample answer title\nThe second line."],["9",false,"answer not found"]]'
 
 echo "## 4. a dashboard too old for the widget"
 echo old >"$F/mode"

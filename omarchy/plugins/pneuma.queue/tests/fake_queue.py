@@ -244,7 +244,7 @@ def last_answer(query: str):
     try:
         saved = json.loads((STATE_DIR / "answers" / f"{keys[0]}.json").read_text())
     except FileNotFoundError:
-        return 404, {"error": "no answer"}
+        return 404, {"error": "answer not found"}
     return 200, {
         "key": keys[0],
         "at": saved["at"],

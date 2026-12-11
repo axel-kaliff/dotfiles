@@ -106,5 +106,9 @@ else
   same "GET an answer, two keys" GET "/api/answer?key=$key&key=$key" ""
   same "GET an answer, no key" GET /api/answer ""
   same "GET an answer, none captured" GET "/api/answer?key=00000000-0000-4000-8000-000000000002" ""
+  # The reason the reader shows when an answer cannot be read.
+  reason() { curl -sS -m 10 -H @<(printf 'Authorization: Bearer %s' "$(cat "${TOKEN[$1]}")") "${URL[$1]}$2" | jq -c .; }
+  check "GET an answer, none captured: the same error, fake against real" \
+    "$(reason fake "/api/answer?key=00000000-0000-4000-8000-000000000002")" "$(reason real "/api/answer?key=00000000-0000-4000-8000-000000000002")"
 fi
 finish "contract"
