@@ -1,0 +1,116 @@
+{
+ "items": [
+  {
+   "id": "u3001",
+   "kind": "question",
+   "status": "open",
+   "title": "Pick a colour for the sample plot",
+   "body": "Which colour should the demo plot use?",
+   "options": [
+    "Teal (recommended)",
+    "Orange",
+    "Grey"
+   ],
+   "links": [],
+   "created": "2026-12-10T16:00:27.076672Z",
+   "for": "sample-lane"
+  },
+  {
+   "id": "u3002",
+   "kind": "question",
+   "status": "open",
+   "title": "How thorough should the demo refresh be?",
+   "body": "Two ways to refresh the example page.",
+   "options": [
+    "Quick refresh (recommended)",
+    "Full rebuild"
+   ],
+   "links": [],
+   "created": "2026-12-10T16:09:13.701992Z",
+   "for": null
+  },
+  {
+   "id": "u3003",
+   "kind": "command",
+   "status": "open",
+   "title": "Run the nightly cleanup script",
+   "why": "Frees space used by old demo builds.",
+   "cwd": "/srv/example/project",
+   "command": "echo sample-cleanup",
+   "risk": "other",
+   "sha256": "381d0b8881c11e1db58989219a258283bd8fd78c3e3d8d97fb0e3046acafed61",
+   "created": "2026-12-10T16:30:19.822016Z",
+   "for": null
+  },
+  {
+   "id": "u3004",
+   "kind": "command",
+   "status": "open",
+   "title": "Rebuild the sample index",
+   "why": "",
+   "cwd": "/srv/example/project",
+   "command": "echo sample-index",
+   "risk": "other",
+   "sha256": "5f74de37b0f248421579c45737809734134371f95f91dd9576198fa1a17c9b66",
+   "created": "2026-12-10T16:40:02.000001Z",
+   "for": null
+  },
+  {
+   "id": "u3005",
+   "kind": "command",
+   "status": "open",
+   "title": "Tidy the example cache",
+   "why": "",
+   "cwd": "/srv/example/project",
+   "command": "echo sample-cache",
+   "risk": "other",
+   "sha256": "88caf29ab1453733a1997b830156a987e93f07bb5c704f8dea3fc4d55731dc73",
+   "created": "2026-12-10T16:50:02.000001Z",
+   "for": null
+  },
+  {
+   "id": "u3006",
+   "kind": "command",
+   "status": "open",
+   "title": "Push the docs fix",
+   "why": "",
+   "cwd": "/srv/example/project",
+   "command": "echo docs-fix-pushed",
+   "risk": "push",
+   "sha256": "4c285057ff8047093452fc8f232cb1741ab1dd7e62764970e3782779e3f4d8d8",
+   "created": "2026-12-10T17:00:02.000001Z",
+   "for": null
+  },
+  {
+   "id": "u2001",
+   "kind": "question",
+   "status": "answered",
+   "title": "Settled: archive the demo logs?",
+   "body": "",
+   "options": [
+    "Archive (recommended)",
+    "Leave them"
+   ],
+   "links": [],
+   "created": "2026-12-10T01:00:00.000001Z",
+   "for": null,
+   "answer": {
+    "option": "Archive (recommended)",
+    "text": ""
+   }
+  },
+  {
+   "id": "u2002",
+   "kind": "command",
+   "status": "rejected",
+   "title": "Settled: refresh the demo API key",
+   "why": "",
+   "cwd": "/srv/example/project",
+   "command": "echo demo-key",
+   "risk": "credential",
+   "sha256": "f2a83f4dd6e3761802bfb668400a92b72a3a9b32030a1f6f5eed555e823ffbff",
+   "created": "2026-12-10T01:01:00.000001Z",
+   "for": null
+  }
+ ]
+}

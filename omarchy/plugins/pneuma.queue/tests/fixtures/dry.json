@@ -1,0 +1,82 @@
+{
+ "items": [
+  {
+   "id": "u8001",
+   "kind": "command",
+   "status": "open",
+   "title": "Rebuild the sample index",
+   "why": "",
+   "cwd": "/srv/example/project",
+   "command": "echo sample-index",
+   "risk": "other",
+   "sha256": "5f74de37b0f248421579c45737809734134371f95f91dd9576198fa1a17c9b66",
+   "created": "2026-12-11T08:01:00.000001Z",
+   "for": null,
+   "dry": {
+    "path": "/srv/example/dry/u8001.txt",
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "at": "2026-12-11T13:05:42Z",
+    "tail": "step 1 ok\nstep 2 ok\nDRY PASS 2 of 2"
+   }
+  },
+  {
+   "id": "u8002",
+   "kind": "command",
+   "status": "open",
+   "title": "Comment on the sample issue",
+   "why": "",
+   "cwd": "/srv/example/project",
+   "command": "echo sample-comment",
+   "risk": "github-write",
+   "sha256": "54dd5265530090b216aec750b3c7aaffd35b65733df1cd48fb5b3e30b27f26d1",
+   "created": "2026-12-11T08:02:00.000001Z",
+   "for": null,
+   "dry": {
+    "none": "the issue tracker has no dry mode"
+   }
+  },
+  {
+   "id": "u8003",
+   "kind": "command",
+   "status": "open",
+   "title": "Move the arm to the sample pose",
+   "why": "",
+   "cwd": "/srv/example/project",
+   "command": "echo sample-pose",
+   "risk": "robot",
+   "sha256": "b78d88bdf79635b67792392dcbcdf7daa8d545ce3bd96b3a5a8b6304ea9b13ad",
+   "created": "2026-12-11T08:03:00.000001Z",
+   "for": null,
+   "dry": {
+    "none": "recovery needs the live arm"
+   }
+  },
+  {
+   "id": "u8004",
+   "kind": "command",
+   "status": "open",
+   "title": "Tidy the example cache",
+   "why": "",
+   "cwd": "/srv/example/project",
+   "command": "echo sample-cache",
+   "risk": "other",
+   "sha256": "88caf29ab1453733a1997b830156a987e93f07bb5c704f8dea3fc4d55731dc73",
+   "created": "2026-12-11T08:04:00.000001Z",
+   "for": null
+  },
+  {
+   "id": "u8008",
+   "kind": "question",
+   "status": "open",
+   "title": "Pick a colour for the sample plot",
+   "body": "",
+   "options": [
+    "Teal (recommended)",
+    "Orange"
+   ],
+   "links": [],
+   "created": "2026-12-11T08:08:00.000001Z",
+   "for": null
+  }
+ ]
+}

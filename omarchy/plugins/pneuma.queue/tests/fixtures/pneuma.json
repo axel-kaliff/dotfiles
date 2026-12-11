@@ -1,0 +1,134 @@
+{
+ "items": [
+  {
+   "id": "u3001",
+   "kind": "question",
+   "status": "open",
+   "title": "Name the laptop demo",
+   "body": "Which name should the laptop demo use?",
+   "options": [
+    "Ember (recommended)",
+    "Ash"
+   ],
+   "links": [],
+   "created": "2026-12-10T16:05:11.000001Z",
+   "for": "laptop-lane"
+  },
+  {
+   "id": "u3003",
+   "kind": "command",
+   "status": "open",
+   "title": "Clear the laptop scratch folder",
+   "why": "",
+   "cwd": "/srv/example/laptop",
+   "command": "echo laptop-scratch-cleared",
+   "risk": "other",
+   "sha256": "377e14b0a4a2c922b8af7cb52e675e8a4af9d66e731297523781588b12928c5a",
+   "created": "2026-12-10T15:50:02.000002Z",
+   "for": "laptop-lane"
+  },
+  {
+   "id": "u3010",
+   "kind": "command",
+   "status": "open",
+   "title": "Rebuild the laptop index",
+   "why": "",
+   "cwd": "/srv/example/laptop",
+   "command": "echo laptop-index",
+   "risk": "other",
+   "sha256": "81f0521b375018112d64a8682dccc5961307845b00ebae05cd078622b4442284",
+   "created": "2026-12-10T16:20:40.000003Z",
+   "for": "laptop-lane",
+   "host": "r2d2"
+  },
+  {
+   "id": "u7001",
+   "kind": "command",
+   "status": "approved",
+   "title": "Sync the laptop notes",
+   "why": "",
+   "cwd": "/srv/example/laptop",
+   "command": "echo laptop-sync",
+   "risk": "other",
+   "sha256": "183517069964e98dd3a229911cff999ae8583ceea5822bdf57c7141fc2272175",
+   "created": "2026-12-10T08:00:00.000004Z",
+   "for": null,
+   "approved": "now-90s"
+  },
+  {
+   "id": "u7002",
+   "kind": "command",
+   "status": "done",
+   "title": "Check the laptop disk",
+   "why": "",
+   "cwd": "/srv/example/laptop",
+   "command": "echo laptop-disk",
+   "risk": "other",
+   "sha256": "89a6b2bfb2bdaf5420d1ac136edfdb6f71a188fe9b51908408f27b7eebdbbffb",
+   "created": "2026-12-10T08:00:01.000005Z",
+   "for": null,
+   "approved": "now-230s",
+   "result": {
+    "rc": 0,
+    "output": "laptop ok\n",
+    "at": "now-200s"
+   }
+  },
+  {
+   "id": "u7003",
+   "kind": "command",
+   "status": "failed",
+   "title": "Rotate the laptop logs",
+   "why": "",
+   "cwd": "/srv/example/laptop",
+   "command": "echo laptop-logs",
+   "risk": "other",
+   "sha256": "cd041ea29c424504e25f17d64e570e8758889b3cac81644746e6aee3bfb647c3",
+   "created": "2026-12-10T08:00:02.000006Z",
+   "for": null,
+   "approved": "now-1030s",
+   "result": {
+    "rc": 3,
+    "output": "laptop logs busy\n",
+    "at": "now-1000s"
+   }
+  },
+  {
+   "id": "u7004",
+   "kind": "command",
+   "status": "done",
+   "title": "Settled: an old laptop run",
+   "why": "",
+   "cwd": "/srv/example/laptop",
+   "command": "echo laptop-old",
+   "risk": "other",
+   "sha256": "e6149a65f7b2c0242fdc2105ce42821bd48aa5361acf4124e2e6c200010b37cd",
+   "created": "2026-12-09T08:00:00.000007Z",
+   "for": null,
+   "approved": "now-90060s",
+   "result": {
+    "rc": 0,
+    "output": "too old to show\n",
+    "at": "now-90000s"
+   }
+  },
+  {
+   "id": "u2001",
+   "kind": "question",
+   "status": "answered",
+   "title": "Settled: a laptop question",
+   "body": "",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "links": [],
+   "created": "2026-12-10T00:00:00.000008Z",
+   "for": null,
+   "answer": {
+    "option": "Yes",
+    "text": ""
+   }
+  }
+ ]
+}

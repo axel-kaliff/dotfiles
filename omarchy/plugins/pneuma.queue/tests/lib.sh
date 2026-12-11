@@ -1,0 +1,107 @@
+# Shared by the suites (source me): real hq dashboards on temp state, the fake
+# for fault states, queue.sh pointed at them, and checks. Every server started
+# here listens on 127.0.0.1, on a port the kernel picks, and is killed by its
+# PID when the suite exits; nothing here reads or writes the user's queue store,
+# token or ledger.
+set -uo pipefail
+TESTS=$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+PLUGIN=$(dirname "$TESTS")
+T=$(mktemp -d "${TMPDIR:-/tmp}/pneuma-queue-tests.XXXXXX")
+# Per server name: its URL, token file, the dir its fixtures go to, its kind and PID.
+declare -A URL TOKEN STORE KIND PID
+PIDS=()
+PASSES=0 FAILS=0
+
+cleanup() {
+  local pid
+  for pid in "${PIDS[@]}"; do kill "$pid" 2>/dev/null && wait "$pid" 2>/dev/null; done
+  rm -r -- "$T"
+}
+trap cleanup EXIT
+
+# queue.sh's HOME: its token-file default lands here, and its PATH finds these
+# stubs first: xdg-open logs the URL, ssh refuses (a call meant for r2d2 never leaves).
+mkdir -p "$T/home/.local/bin" "$T/run"
+printf '#!/bin/sh\necho "$*" >>"%s/web.log"\n' "$T" >"$T/home/.local/bin/xdg-open"
+printf '#!/bin/sh\necho "ssh stub: refused" >&2\nexit 255\n' >"$T/home/.local/bin/ssh"
+chmod +x "$T/home/.local/bin/xdg-open" "$T/home/.local/bin/ssh"
+
+check() { # check <description> <actual> <expected>
+  if [[ $2 == "$3" ]]; then
+    PASSES=$((PASSES + 1)); echo "  PASS  $1 ($2)"
+  else
+    FAILS=$((FAILS + 1)); echo "  FAIL  $1 (got '$2', want '$3')"
+  fi
+}
+
+# finish <suite>: its last line; exits 1 on any FAIL.
+finish() { echo "## end of $1: $PASSES PASS, $FAILS FAIL"; exit $((FAILS > 0)); }
+
+# listening <log>: the URL a server printed once it listens.
+listening() {
+  local url
+  for _ in $(seq 100); do
+    url=$(grep -m1 -oE '^http://127\.0\.0\.1:[0-9]+' "$1") && { echo "$url"; return; }
+    sleep 0.1
+  done
+  return 1
+}
+
+# started <name> <dir>: records the server started last; aborts if it did not
+# listen, or listens on a live dashboard's port.
+started() {
+  local url
+  PIDS+=("$!"); PID[$1]=$!
+  url=$(listening "$2/server.log") || { echo "ABORT: $1 did not start"; cat "$2/server.log"; exit 1; }
+  [[ ${url##*:} != 876[56] ]] || { echo "ABORT: $1 is on a live dashboard port"; exit 1; }
+  URL[$1]=$url
+}
+
+# real <name>: the installed hq dashboard on the temp state dir $T/<name>: its
+# token, queue store and audit under XDG_STATE_HOME, its ledger in HQ_STATE_DIR;
+# HQ_CLAUDE_BIN=false keeps its session list from running claude.
+real() {
+  local dir=$T/$1
+  mkdir -p "$dir"
+  XDG_STATE_HOME=$dir/state HQ_STATE_DIR=$dir/state/hq HQ_CLAUDE_BIN=false \
+    "$HOME/.local/bin/hq" dash serve --port 0 >"$dir/server.log" 2>&1 </dev/null &
+  started "$1" "$dir"
+  KIND[$1]=real TOKEN[$1]=$dir/state/hq-dash/token STORE[$1]=$dir/state/hq-dash/queue
+}
+
+# fake <name>: fake_queue.py on the temp state dir $T/<name>, with its own token.
+fake() {
+  local dir=$T/$1
+  mkdir -p "$dir"
+  (umask 077 && head -c 32 /dev/urandom | base64 | tr -d '/+=\n' >"$dir/token")
+  python3 -I "$TESTS/fake_queue.py" "$dir" >"$dir/server.log" 2>&1 </dev/null &
+  started "$1" "$dir"
+  KIND[$1]=fake TOKEN[$1]=$dir/token STORE[$1]=$dir
+}
+
+# stop <name>: kills that server now.
+stop() { kill "${PID[$1]}" && wait "${PID[$1]}" 2>/dev/null; }
+
+# seed <name> <fixture>: that server's queue holds the fixture's cards (fixtures/<fixture>).
+seed() {
+  if [[ ${KIND[$1]} == real ]]; then
+    python3 -I "$TESTS/fixture.py" store "$TESTS/fixtures/$2" "${STORE[$1]}"
+  else
+    python3 -I "$TESTS/fixture.py" fake "$TESTS/fixtures/$2" "${STORE[$1]}/$2"
+    curl -fsS -m 5 -o /dev/null "${URL[$1]}/ctl/load?f=$2"
+  fi
+}
+
+# q <host> <args...>: queue.sh with each host's remote half on the server of
+# that name, or on a closed port when this suite started none.
+q() {
+  env HOME="$T/home" XDG_RUNTIME_DIR="$T/run" PATH="$T/home/.local/bin:$PATH" \
+    QUEUE_TEST_URL_r2d2="${URL[r2d2]:-http://127.0.0.1:9}" QUEUE_TEST_TOKEN_FILE_r2d2="${TOKEN[r2d2]:-/dev/null}" \
+    QUEUE_TEST_URL_pneuma="${URL[pneuma]:-http://127.0.0.1:9}" QUEUE_TEST_TOKEN_FILE_pneuma="${TOKEN[pneuma]:-/dev/null}" \
+    timeout 40 "$PLUGIN/queue.sh" "$@"
+}
+
+# status <name> <id>: a card's status in a real server's store.
+status() { jq -r .status "${STORE[$1]}/$2.json"; }
+# sha <fixture> <id>: a card's sha256 in a fixture.
+sha() { jq -r --arg id "$2" '.items[] | select(.id == $id) | .sha256' "$TESTS/fixtures/$1"; }
