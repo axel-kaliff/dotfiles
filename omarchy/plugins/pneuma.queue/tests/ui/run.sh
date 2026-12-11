@@ -21,7 +21,7 @@ cleanup() {
   if [[ -n $NPID ]]; then
     kill "$NPID"
     for _ in $(seq 50); do kill -0 "$NPID" 2>/dev/null || break; sleep 0.2; done
-    rm -r -- "$XDG_RUNTIME_DIR/hypr/$NSIG"
+    rm -r -- "$XDG_RUNTIME_DIR/hypr/${NSIG:?}"
   fi
   [[ -d $XDG_RUNTIME_DIR/pneuma-queue-test ]] && rm -r -- "$XDG_RUNTIME_DIR/pneuma-queue-test"
   [[ -z ${UI_OUT:-} ]] && rm -r -- "$W"
@@ -57,8 +57,9 @@ for _ in $(seq 50); do
   sleep 0.2
 done
 [[ $(jq length <<<"$new") == 1 ]] || { echo "ABORT: no nested Hyprland ($new)"; exit 1; }
-NSIG=$(jq -r '.[0].instance' <<<"$new") NEST=$(jq -r '.[0].wl_socket' <<<"$new") NPID=$(jq -r '.[0].pid' <<<"$new")
-[[ $NEST != "${WAYLAND_DISPLAY:-}" && $(tr '\0' ' ' </proc/$NPID/cmdline) == *"$UI/hypr.lua"* ]] || { echo "ABORT: the new instance is not the nested one"; exit 1; }
+NSIG=$(jq -r '.[0].instance' <<<"$new") NEST=$(jq -r '.[0].wl_socket' <<<"$new") pid=$(jq -r '.[0].pid' <<<"$new")
+[[ $NEST != "${WAYLAND_DISPLAY:-}" && $(tr '\0' ' ' </proc/$pid/cmdline) == *"$UI/hypr.lua"* ]] || { echo "ABORT: the new instance is not the nested one"; exit 1; }
+NPID=$pid
 for _ in $(seq 50); do [[ -S $XDG_RUNTIME_DIR/$NEST ]] && break; sleep 0.2; done
 hyprctl -i "$NSIG" output create headless QLAPTOP >/dev/null
 sleep 1
