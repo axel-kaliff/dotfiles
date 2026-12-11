@@ -199,7 +199,7 @@ Panel {
       show()
       announce(unheralded.filter(function (r) { return Date.now() - root.stamp(r.result.at) < 60000 }))
       unheralded = []
-    } else { armed = false; aHeld = false; tHeld = false; enterHeld = false; sessionsView.closeReader() }
+    } else { armed = false; aHeld = false; tHeld = false; enterHeld = false; sessionsView.closeReader(); focusKeys() }
   }
   // A switch gives the keys back to the panel, so a hidden reply field cannot
   // keep them; back on the queue tab the card is shown anew, 400 ms guard and all.
@@ -234,6 +234,8 @@ Panel {
   }
 
   function say(text) { note = text; noteTimer.restart() }
+  // The panel's keys back from a text field.
+  function focusKeys() { keyCatcher.forceActiveFocus() }
 
   Timer { id: noteTimer; interval: 6000; onTriggered: root.note = "" }
   Timer { id: armTimer; interval: 2000; onTriggered: root.armed = false }
@@ -383,6 +385,7 @@ Panel {
       // A try that starts or is scheduled restarts the countdown from now.
       function onNextTryAtChanged() { root.now = Date.now() }
       function onAnswerFetched(key, ok, reply) { sessionsView.fetched(modelData.host, key, ok, reply) }
+      function onMessagePosted(id, ok, message) { sessionsView.posted(modelData.host, id, ok, message) }
       function onRunsEnded(ended) {
         if (root.opened) root.announce(ended)
         else root.unheralded = root.unheralded.concat(ended)
@@ -407,7 +410,7 @@ Panel {
     PanelKeyCatcher {
       id: keyCatcher
       anchors.fill: parent
-      blocked: replyField.activeFocus
+      blocked: replyField.activeFocus || sessionsView.fieldFocus
       Keys.onReleased: function (event) {
         // Only d straight after d rejects: any other key, or a held d repeating, disarms.
         if (event.text !== "d" || event.isAutoRepeat) root.armed = false

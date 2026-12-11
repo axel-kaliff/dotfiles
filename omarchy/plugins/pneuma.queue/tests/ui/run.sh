@@ -75,7 +75,7 @@ fails=0
 for t in "$@"; do
   [[ $t == twohost ]] && { restart; sleep 2; }
   [[ $(st opened) == True ]] || openp
-  [[ $($H/ipc.sh focusItem) == TextField* ]] && $H/key.sh -k Escape
+  [[ $($H/ipc.sh focusItem) == @(TextField|*TextArea)* ]] && $H/key.sh -k Escape
   timeout 900 bash "$UI/$t.sh" >"$W/logs/$t.txt" 2>&1
   grep -q '^  FAIL' "$W/logs/$t.txt" && fails=1
   echo "$t: $(grep '^## end of' "$W/logs/$t.txt" | tail -1)  [$(grep -c '^  PASS' "$W/logs/$t.txt") PASS lines, $(grep -c '^  FAIL' "$W/logs/$t.txt") FAIL lines]"

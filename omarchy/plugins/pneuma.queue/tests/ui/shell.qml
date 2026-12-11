@@ -104,7 +104,7 @@ ShellRoot {
     var edit = null
     function find(item) {
       if (edit || !item) return
-      if (item.selectAll !== undefined && item.textFormat !== undefined) { edit = item; return }
+      if (item.selectAll !== undefined && item.textFormat !== undefined && item.placeholderText === undefined) { edit = item; return }
       var kids = item.children || []
       for (var i = 0; i < kids.length; i++) find(kids[i])
     }
@@ -349,7 +349,7 @@ ShellRoot {
     }
     // The sessions tab (Sessions.qml): the names in list order, the selected key,
     // how many need the user; each row drawn: its group header ("" for none), its
-    // texts left to right, its unread dot, selected, opacity, and whether it lies
+    // texts left to right, its unread dot, its message's glyph, selected, opacity, and whether it lies
     // wholly inside the list's view; each quota line: its texts, and its meters' label, tint and
     // whether the bar shows.
     function sessions(): string {
@@ -370,7 +370,9 @@ ShellRoot {
           var header = item.children[0], plate = item.children[1]
           var y = plate.mapToItem(list, 0, 0).y
           var t = texts(plate, [])
-          rows.push({ key: item.rowKey, header: header.visible ? header.text : "", texts: t.filter(function (x) { return x !== "●" }), dot: t.indexOf("●") >= 0, selected: item.selected,
+          var glyphs = ["●", "…", "→", "✓", "✗"]
+          rows.push({ key: item.rowKey, header: header.visible ? header.text : "", texts: t.filter(function (x) { return glyphs.indexOf(x) < 0 }), dot: t.indexOf("●") >= 0,
+            glyph: t.filter(function (x) { return glyphs.indexOf(x) > 0 })[0] || "", selected: item.selected,
             opacity: Math.round(plate.opacity * 100) / 100, y: Math.round(y), inView: y >= -0.5 && y + plate.height <= list.height + 0.5 })
           return
         }
@@ -388,9 +390,26 @@ ShellRoot {
       return JSON.stringify({ names: view.rows.map(function (s) { return view.label(s) }), sel: view.selectedKey, needYou: view.needYou,
         shown: view.visible, rows: rows, quota: lines })
     }
+    // The sessions tab's message field: shown, on, holding the keys, its text and
+    // placeholder; and the byte count shown beside it ({text, color}), or null.
+    function field(): string {
+      var view = shell.sessionsView(), f = null, count = null
+      if (!view) return "{}"
+      function walk(item) {
+        if (!item) return
+        if (!f && item.placeholderText !== undefined && item.cursorPosition !== undefined) f = item
+        if (item.visible && typeof item.text === "string" && / \/ 6000 bytes$/.test(item.text)) count = { text: item.text, color: String(item.color) }
+        var kids = item.children || []
+        for (var i = 0; i < kids.length; i++) walk(kids[i])
+      }
+      walk(view)
+      if (!f) return JSON.stringify({ shown: false })
+      return JSON.stringify({ shown: f.visible, on: f.enabled, focus: f.activeFocus, text: f.text, placeholder: f.placeholderText, count: count })
+    }
     // The answer reader: open or not, its texts other than the answer's (header,
-    // FETCHING or the failure, footer), the answer as shown, its selection, and
-    // its scroll: the top, the most the top can be, the line height and count.
+    // FETCHING or the failure, footer), the answer as shown, its selection, its
+    // scroll (the top, the most the top can be, the line height and count) and
+    // its opacity.
     function reader(): string {
       var view = shell.sessionsView(), edit = shell.answerEdit()
       if (!view || !edit) return "{}"
@@ -404,7 +423,7 @@ ShellRoot {
       }
       return JSON.stringify({ open: view.reading !== null, texts: texts(flick.parent, []), text: edit.text, selected: edit.selectedText,
         top: Math.round(flick.contentY), end: Math.round(Math.max(0, flick.contentHeight - flick.height)), page: Math.round(flick.height),
-        line: edit.lineCount > 0 ? edit.contentHeight / edit.lineCount : 0, lines: edit.lineCount })
+        line: edit.lineCount > 0 ? edit.contentHeight / edit.lineCount : 0, lines: edit.lineCount, opacity: Math.round(flick.opacity * 100) / 100 })
     }
     // From Return to the reader's text laid out (its height read), in ms: hookRead()
     // before the key, readMs() once the text shows.

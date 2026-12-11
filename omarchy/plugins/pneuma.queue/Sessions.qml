@@ -7,8 +7,9 @@ import qs.Commons
 // The panel's sessions tab (Panel.qml): both hosts' Claude Code sessions in
 // one list, grouped by what they need from the user, the selected one's detail
 // beside it, and each host's plan usage per account on the bottom line. Return
-// opens the selected session's last answer in the reader. A session's name,
-// ask and answer come from the session: plain text only.
+// opens the selected session's last answer in the reader; m gives the message
+// field the keys, and its own Return sends. A session's name, ask and answer
+// come from the session: plain text only.
 Item {
   id: root
 
@@ -62,6 +63,79 @@ Item {
     return (day ? "" : ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getDay()] + " ") + Qt.formatTime(d, "HH:mm")
   }
 
+  // -------------------------------------------------------------- message
+
+  // A message goes to a background session not at the usage limit, on a host
+  // whose dashboard takes messages (its rows carry `terminal`); while the host
+  // cannot be reached the field shows but is off. Only the field's own Return
+  // sends, so no key of the panel can.
+  function hasField(s) { return s !== null && s.terminal === false && s.state !== "limited" }
+  function canSend(s) { return hasField(s) && !stale(s) }
+  function queueOf(s) { return panel.queues.filter(function (q) { return q.host === s.host })[0] }
+  readonly property bool fieldFocus: field.activeFocus
+  // The drafts by host/key, {text, id}, in memory only. The id is made at the
+  // first send and kept while the text stays the same, so a send that may not
+  // have arrived goes again under it and makes no second message.
+  property var drafts: ({})
+  // The message posts in flight, by message id: the host/key each is for.
+  property var asked: ({})
+
+  // The text's size in UTF-8, as the dashboard counts it.
+  function bytes(t) {
+    var n = 0
+    for (var i = 0; i < t.length; i++) {
+      var c = t.charCodeAt(i)
+      if (c < 0x80) n += 1
+      else if (c < 0x800) n += 2
+      else if (c >= 0xd800 && c < 0xdc00) { n += 4; i++ }
+      else n += 3
+    }
+    return n
+  }
+  // A random (version 4) UUID, a message's id.
+  function uuid() {
+    var h = ""
+    for (var i = 0; i < 32; i++) h += Math.floor(Math.random() * 16).toString(16)
+    return h.slice(0, 8) + "-" + h.slice(8, 12) + "-4" + h.slice(13, 16) + "-" + "89ab"[Math.floor(Math.random() * 4)] + h.slice(17, 20) + "-" + h.slice(20)
+  }
+  // Whether the session's prompt cache has likely expired: its last turn over an hour ago.
+  function cold(s) { return s.answer !== null && panel.now - panel.stamp(s.answer.at) > 3600000 }
+  // What a message would cost: whom it wakes, and the cache it reads or writes again.
+  function cost(s) {
+    var head = "wakes " + label(s) + " only · "
+    if (s.answer === null) return head + "no turn captured yet · cost unknown"
+    var m = Math.max(0, Math.floor((panel.now - panel.stamp(s.answer.at)) / 60000))
+    var ago = (m < 60 ? m + " m" : m < 1440 ? Math.floor(m / 60) + " h" : Math.floor(m / 1440) + " d") + " ago"
+    if (!cold(s)) return head + "WARM, last turn " + ago + " · " + context(s) + " tokens read from cache"
+    return head + "COLD, last turn " + ago + " · rewrites " + context(s) + " tokens" + (s.coldUsd !== null ? " ≈ $" + s.coldUsd.toFixed(2) + " at list price" : "")
+  }
+
+  // m: the field takes the keys, where it shows, its cursor at the end.
+  function focusField() {
+    if (!canSend(session) || !fieldView.visible) return
+    field.cursorPosition = field.length
+    field.forceActiveFocus()
+  }
+  // The field's Return: one message, unless empty, over 6000 bytes or one is in flight to that host.
+  function send() {
+    var s = session, text = field.text
+    if (!canSend(s) || queueOf(s).messaging !== "" || text.trim() === "" || bytes(text) > 6000) return
+    var k = keyOf(s), d = drafts[k]
+    var id = d && d.id !== "" ? d.id : uuid()
+    drafts[k] = { text: text, id: id }
+    asked[id] = k
+    queueOf(s).sendMessage(s.key, id, text)
+  }
+  // A message post's outcome (Panel.qml): a sent draft goes, and the keys go back to the panel.
+  function posted(host, id, ok, message) {
+    var k = asked[id]
+    if (k === undefined) return
+    delete asked[id]
+    if (!ok || !drafts[k] || drafts[k].id !== id) return
+    delete drafts[k]
+    if (k === selectedKey) { field.text = ""; panel.focusKeys() }
+  }
+
   // --------------------------------------------------------------- unread
 
   // The answers read, {"<host>/<key>": "<answer at>"}, beside the look file and
@@ -95,6 +169,11 @@ Item {
   // ------------------------------------------------------------ selection
 
   property string selectedKey: ""
+  // Another session takes the keys from the field, which shows its own draft.
+  onSelectedKeyChanged: {
+    if (field.activeFocus) panel.focusKeys()
+    field.text = drafts[selectedKey] ? drafts[selectedKey].text : ""
+  }
   property int lastIndex: 0
   readonly property int sel: rows.map(function (s) { return root.keyOf(s) }).indexOf(selectedKey)
   readonly property var session: sel >= 0 ? rows[sel] : null
@@ -145,8 +224,10 @@ Item {
   function scrollTo(y) { answerView.contentY = Math.max(0, Math.min(answerView.contentHeight - answerView.height, y)) }
   // Space and b: a page down or up, keeping one line.
   function turn(step) { scrollTo(answerView.contentY + step * (answerView.height - lineHeight)) }
-  // The reader's letters: b, g and G the top and the end, y copies the whole text.
+  // m gives the message field the keys; the reader's letters: b, g and G the
+  // top and the end, y copies the whole text.
   function key(text) {
+    if (text === "m") focusField()
     if (reading === null) return
     if (text === "b") turn(-1)
     else if (text === "g") scrollTo(0)
@@ -237,7 +318,7 @@ Item {
                 font.family: root.ink.serif
                 font.pixelSize: Style.font.body
               }
-              Cell { width: Style.space(34); text: row.modelData.role || "·" }
+              Cell { width: Style.space(34); text: row.modelData.terminal === true ? "term" : row.modelData.role || "·" }
               Cell {
                 width: Style.space(58)
                 text: row.look.word + (root.stale(row.modelData) ? "?" : "")
@@ -398,14 +479,114 @@ Item {
         }
       }
 
+      // ---- a message to the session: why it cannot take one, or the field
+      // and what a message would cost
+      Column {
+        visible: root.session !== null && root.session.terminal !== undefined
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: hint.top
+        anchors.leftMargin: Style.space(18)
+        anchors.rightMargin: Style.space(18)
+        anchors.bottomMargin: Style.space(10)
+        spacing: Style.space(6)
+
+        Text {
+          visible: root.session !== null && root.session.terminal === true
+          text: "TERMINAL SESSION · type in its terminal"
+          color: root.ink.ash
+          font.family: root.ink.serif
+          font.pixelSize: Style.font.body
+          font.letterSpacing: 2
+        }
+        // One to four lines, then it scrolls.
+        Flickable {
+          id: fieldView
+          visible: root.hasField(root.session)
+          width: parent.width
+          height: Math.min(field.implicitHeight, field.topPadding + field.bottomPadding + 4 * fieldLine.lineSpacing)
+          FontMetrics { id: fieldLine; font: field.font }
+
+          QQC.TextArea.flickable: QQC.TextArea {
+            id: field
+            enabled: root.canSend(root.session)
+            textFormat: TextEdit.PlainText
+            wrapMode: TextEdit.Wrap
+            placeholderText: !root.session ? "" : root.stale(root.session) ? "Can't reach " + root.session.host + "; sending is off until it reconnects"
+              : "Message " + root.label(root.session)
+            font.family: root.ink.serif
+            font.pixelSize: Style.font.title
+            color: root.ink.text
+            placeholderTextColor: root.ink.ash
+            selectionColor: root.ink.alpha(root.ink.gold, 0.35)
+            selectedTextColor: root.ink.text
+            background: Rectangle {
+              radius: root.ink.radius
+              color: root.ink.alpha("#000000", 0.4)
+              border.width: 1
+              border.color: field.activeFocus ? root.ink.focus : root.ink.alpha(root.ink.border, 0.9)
+            }
+            // A changed text is a new message: its draft drops the id.
+            onTextChanged: {
+              var k = root.selectedKey, d = root.drafts[k]
+              if (text === "") delete root.drafts[k]
+              else root.drafts[k] = { text: text, id: d && d.text === text ? d.id : "" }
+            }
+            // Return sends, Shift+Return starts a line; neither reaches the panel.
+            Keys.onPressed: function (event) {
+              if (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter) return
+              event.accepted = true
+              if (event.modifiers & Qt.ShiftModifier) insert(cursorPosition, "\n")
+              else if (!event.isAutoRepeat) root.send()
+            }
+            Keys.onEscapePressed: root.panel.focusKeys()
+            // Whatever takes the keys from the field (a tab, a closed panel, the
+            // field hidden or off) gives them to the panel.
+            onActiveFocusChanged: if (!activeFocus) Qt.callLater(function () { if (!field.activeFocus) root.panel.focusKeys() })
+          }
+        }
+        Row {
+          visible: fieldView.visible
+          width: parent.width
+          spacing: Style.space(12)
+          Text {
+            width: parent.width - (count.visible ? count.width + parent.spacing : 0)
+            text: root.hasField(root.session) ? root.cost(root.session) : ""
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+            color: root.hasField(root.session) && root.cold(root.session) ? root.ink.bloodLight : root.ink.muted
+            font.family: root.ink.mono
+            font.pixelSize: Style.font.caption
+          }
+          Text {
+            id: count
+            visible: field.text !== ""
+            text: root.bytes(field.text) + " / 6000 bytes"
+            color: root.bytes(field.text) > 6000 ? root.ink.bloodLight : root.ink.ash
+            font.family: root.ink.mono
+            font.pixelSize: Style.font.caption
+          }
+        }
+        Text {
+          visible: fieldView.visible && root.session.state === "working"
+          text: "in a turn: the message waits for its end"
+          color: root.ink.muted
+          font.family: root.ink.mono
+          font.pixelSize: Style.font.caption
+        }
+      }
+
       Text {
+        id: hint
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         anchors.leftMargin: Style.space(18)
         anchors.bottomMargin: Style.space(10)
         wrapMode: Text.Wrap
-        text: (root.session && root.session.answer ? "Return read  ·  " : "") + "j/k move  ·  h/l tabs  ·  w web  ·  t theme  ·  Esc close"
+        text: root.fieldFocus ? "Return send  ·  Shift+Return new line  ·  Esc keys"
+          : (root.canSend(root.session) ? "m message  ·  " : "") + (root.session && root.session.answer ? "Return read  ·  " : "")
+            + "j/k move  ·  h/l tabs  ·  w web  ·  t theme  ·  Esc close"
         color: root.ink.ash
         font.family: root.ink.mono
         font.pixelSize: Style.font.caption

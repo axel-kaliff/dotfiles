@@ -548,6 +548,90 @@ def main() -> None:
         ],
         [account("default", (12.0, 3 * 3600), (5.0, 6 * 86400), 100)],
     )
+    # Sessions with the message fields: one answered 2 minutes ago (warm), one
+    # 3 hours ago (cold), one never answered, a terminal one, two at the usage
+    # limit (one with its reset time), and one on pneuma.
+    write_sessions(
+        "fixture_send.json",
+        few,
+        [],
+        [
+            fields(
+                session(
+                    201,
+                    "sample-warm",
+                    "lane",
+                    "idle",
+                    3 * 3600,
+                    96000,
+                    answer=(2 * m, "Warm sample answer\nIt has two lines.", False),
+                ),
+                cold=0.96,
+            ),
+            fields(
+                session(
+                    202,
+                    "sample-cold",
+                    "lane",
+                    "idle",
+                    6 * 3600,
+                    96000,
+                    answer=(3 * 3600, BIG_ANSWER, True),
+                ),
+                cold=0.96,
+            ),
+            fields(session(203, "sample-new", "sub", "working", 20 * m, None)),
+            fields(
+                session(
+                    204,
+                    "sample-term",
+                    "super",
+                    "idle",
+                    5 * 3600,
+                    182000,
+                    answer=(30 * m, "Terminal sample answer", False),
+                ),
+                terminal=True,
+            ),
+            fields(
+                session(205, "sample-wait", "lane", "limited", 2 * 3600, 74000, 25 * m),
+                until=-2 * 3600,
+            ),
+            fields(
+                session(206, "sample-limit", "lane", "limited", 2 * 3600, 71000, 30 * m)
+            ),
+        ],
+        [account("default", (100.0, 2 * 3600), (63.0, 3 * 86400), 100)],
+    )
+    write_sessions(
+        "fixture_send_pneuma.json",
+        [],
+        [],
+        [
+            fields(
+                session(
+                    207,
+                    "sample-local",
+                    "lane",
+                    "idle",
+                    3600,
+                    50000,
+                    answer=(5 * m, "Local sample answer", False),
+                ),
+                cold=0.5,
+            )
+        ],
+        [],
+    )
+
+
+def fields(row: dict, terminal=False, cold=None, until=None) -> dict:
+    """A session row with the fields a dashboard that takes messages adds; until is seconds ago."""
+    return row | {
+        "terminal": terminal,
+        "coldUsd": cold,
+        "waitUntil": None if until is None else iso(until),
+    }
 
 
 def iso(ago_s: float) -> str:

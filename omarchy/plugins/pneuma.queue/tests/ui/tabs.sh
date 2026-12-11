@@ -5,7 +5,8 @@
 # nothing and j/k move the sessions' selection, not the cards'; w and t work on
 # both; Esc closes; the panel opens on the queue tab while a card is open, else
 # on the tab used last; a switch, by click or key, takes the keys from the
-# reply field, and back on the queue tab a card waits 400 ms for a again. Fake
+# reply field, and back on the queue tab a card waits 400 ms for a again; m,
+# i and x on the queue tab post nothing and give no field the keys. Fake
 # servers only.
 source "$(dirname "$0")/lib.sh"
 guard
@@ -24,7 +25,7 @@ shown() { [[ $($H/ipc.sh where "$1") != none ]] && echo shown || echo absent; }
 # glosses: which tab word has its kanji beside it ("none" in Dark Souls).
 glosses() { echo "$(shown 待ち行列) $(shown セッション)"; }
 webs() { grep -c . $W/logs/xdg-open.log 2>/dev/null || echo 0; }
-keys() { [[ $($H/ipc.sh focusItem) == TextField* ]] && echo field || echo panel; }
+keys() { [[ $($H/ipc.sh focusItem) == @(TextField|*TextArea)* ]] && echo field || echo panel; }
 
 log ""
 log "## Tabs ($(date +%T)); plugin $PLUGIN; look $($H/ipc.sh theme)"
@@ -116,6 +117,13 @@ mark; $H/key.sh -k h -k a; sleep 1
 check "h then a at once: nothing posted" "$(nnew)" 0
 k a; sleep 1
 check "a after 400 ms: the run posted" "$(since | grep -c '"path": "/api/queue/run"')" 1
+
+log "## 7. m, i and x on the queue tab"
+both fixture_send.json fixture_send_pneuma.json
+[[ $(tab) == queue ]] || k h
+sleep 0.5; card=$(st selectedId); mark; pmark
+k m; k i; k i; k x; sleep 1
+check "m, i i and x: nothing posted on either host, no field has the keys, the same card selected" "$(nnew) $(pnew) $(keys) $(st selectedId)" "0 0 panel $card"
 
 check "harness log has no QML warnings" "$(qlog | grep -c .)" 0
 log "## end of tabs: $(sed -n "$(grep -n "^## Tabs (" $R | tail -1 | cut -d: -f1),\$p" $R | grep -c '^  PASS ') PASS, $(sed -n "$(grep -n "^## Tabs (" $R | tail -1 | cut -d: -f1),\$p" $R | grep -c '^  FAIL ') FAIL"
