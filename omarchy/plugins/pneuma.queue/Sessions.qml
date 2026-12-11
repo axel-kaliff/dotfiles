@@ -178,7 +178,7 @@ Item {
         clip: true
         model: root.rows
         boundsBehavior: Flickable.StopAtBounds
-        QQC.ScrollBar.vertical: Scroll {}
+        QQC.ScrollBar.vertical: Scroll { ink: root.ink }
 
         delegate: Column {
           id: row
@@ -484,7 +484,7 @@ Item {
         clip: true
         contentHeight: answerText.implicitHeight
         boundsBehavior: Flickable.StopAtBounds
-        QQC.ScrollBar.vertical: Scroll {}
+        QQC.ScrollBar.vertical: Scroll { ink: root.ink }
 
         TextEdit {
           id: answerText
@@ -678,18 +678,5 @@ Item {
     }
     Cell { visible: meter.shown; text: meter.shown ? Math.floor(meter.use.used) + " %" : ""; color: meter.tint }
     Cell { visible: meter.shown; text: meter.shown ? "resets " + root.resets(meter.use.resetsAt) : "" }
-  }
-
-  // The panel's thin scrollbar (Panel.qml's Scroll), shown only when there is
-  // more to scroll to.
-  component Scroll: QQC.ScrollBar {
-    id: scroll
-    contentItem: Rectangle {
-      implicitWidth: 3
-      radius: 1.5
-      color: root.ink.focus
-      opacity: scroll.size >= 1 ? 0 : scroll.active ? 0.7 : 0.3
-      Behavior on opacity { NumberAnimation { duration: 200 } }
-    }
   }
 }

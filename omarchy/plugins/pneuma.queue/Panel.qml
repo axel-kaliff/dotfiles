@@ -680,7 +680,7 @@ Panel {
               model: rows
               spacing: Style.space(6)
               boundsBehavior: Flickable.StopAtBounds
-              QQC.ScrollBar.vertical: Scroll {}
+              QQC.ScrollBar.vertical: Scroll { ink: tones }
 
               section.property: "section"
               section.delegate: Item {
@@ -898,7 +898,7 @@ Panel {
               clip: true
               contentHeight: column.implicitHeight
               boundsBehavior: Flickable.StopAtBounds
-              QQC.ScrollBar.vertical: Scroll {}
+              QQC.ScrollBar.vertical: Scroll { ink: tones }
 
               Column {
                 id: column
@@ -1132,7 +1132,7 @@ Panel {
                     clip: true
                     contentHeight: commandText.implicitHeight
                     boundsBehavior: Flickable.StopAtBounds
-                    QQC.ScrollBar.vertical: Scroll {}
+                    QQC.ScrollBar.vertical: Scroll { ink: tones }
 
                     TextEdit {
                       id: commandText
@@ -1192,7 +1192,7 @@ Panel {
                     clip: true
                     contentHeight: outText.implicitHeight
                     boundsBehavior: Flickable.StopAtBounds
-                    QQC.ScrollBar.vertical: Scroll {}
+                    QQC.ScrollBar.vertical: Scroll { ink: tones }
                     function toEnd() { contentY = Math.max(0, contentHeight - height) }
                     onContentHeightChanged: toEnd()
 
@@ -1398,18 +1398,6 @@ Panel {
           ink: tones
         }
       }
-    }
-  }
-
-  // A thin gold scrollbar, shown only when there is more to scroll to.
-  component Scroll: QQC.ScrollBar {
-    id: scroll
-    contentItem: Rectangle {
-      implicitWidth: 3
-      radius: 1.5
-      color: tones.focus
-      opacity: scroll.size >= 1 ? 0 : scroll.active ? 0.7 : 0.3
-      Behavior on opacity { NumberAnimation { duration: 200 } }
     }
   }
 
