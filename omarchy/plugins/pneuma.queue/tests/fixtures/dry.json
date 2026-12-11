@@ -77,6 +77,64 @@
    "links": [],
    "created": "2026-12-11T08:08:00.000001Z",
    "for": null
+  },
+  {
+   "id": "u8011",
+   "kind": "command",
+   "status": "open",
+   "title": "Lift the sample tray",
+   "why": "",
+   "cwd": "/srv/example/project",
+   "command": "echo sample-11",
+   "risk": "robot",
+   "sha256": "03e9f557459c95b6d35d7cecf9cf0e9ad616c1d56ed4ffb22f3bb4184d935f2f",
+   "created": "2026-12-11T08:11:00.000001Z",
+   "for": null,
+   "dry": "yes"
+  },
+  {
+   "id": "u8012",
+   "kind": "command",
+   "status": "open",
+   "title": "Lower the sample tray",
+   "why": "",
+   "cwd": "/srv/example/project",
+   "command": "echo sample-12",
+   "risk": "robot",
+   "sha256": "9e508b7cae080d154a2e4cdc8fc1b2701f41d86ecf8580f707d1c873456f6e53",
+   "created": "2026-12-11T08:12:00.000001Z",
+   "for": null,
+   "dry": 1
+  },
+  {
+   "id": "u8013",
+   "kind": "command",
+   "status": "open",
+   "title": "Turn the sample wrist",
+   "why": "",
+   "cwd": "/srv/example/project",
+   "command": "echo sample-13",
+   "risk": "robot",
+   "sha256": "c00fdef05a3936f047953dc0e4b22d1136b117e2f293bbd20769e56cc45b1fec",
+   "created": "2026-12-11T08:13:00.000001Z",
+   "for": null,
+   "dry": [
+    "at"
+   ]
+  },
+  {
+   "id": "u8014",
+   "kind": "command",
+   "status": "open",
+   "title": "Open the sample gripper",
+   "why": "",
+   "cwd": "/srv/example/project",
+   "command": "echo sample-14",
+   "risk": "robot",
+   "sha256": "c2259d628db169276ccf72f59498c0fc4d298592b984578241db0567ae95a3b2",
+   "created": "2026-12-11T08:14:00.000001Z",
+   "for": null,
+   "dry": true
   }
  ]
 }
