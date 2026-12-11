@@ -62,11 +62,15 @@ started() {
 
 # real <name>: the installed hq dashboard on the temp state dir $T/<name>: its
 # token, queue store and audit under XDG_STATE_HOME, its ledger in HQ_STATE_DIR;
-# HQ_CLAUDE_BIN=false keeps its session list from running claude.
+# HQ_CLAUDE_BIN=false keeps its session list from running claude. Its HOME is
+# $T/<name>/home, so its plan-usage reader finds no login and asks no usage
+# endpoint, and it reads none of the user's session state; the one link there
+# is the code that the installed hq's wrapper runs from under HOME.
 real() {
   local dir=$T/$1
-  mkdir -p "$dir"
-  XDG_STATE_HOME=$dir/state HQ_STATE_DIR=$dir/state/hq HQ_CLAUDE_BIN=false \
+  mkdir -p "$dir/home/.local/share"
+  ln -sfn "$HOME/.local/share/r1-harness" "$dir/home/.local/share/r1-harness"
+  HOME=$dir/home XDG_STATE_HOME=$dir/state HQ_STATE_DIR=$dir/state/hq HQ_CLAUDE_BIN=false \
     "$HOME/.local/bin/hq" dash serve --port 0 >"$dir/server.log" 2>&1 </dev/null &
   started "$1" "$dir"
   KIND[$1]=real TOKEN[$1]=$dir/state/hq-dash/token STORE[$1]=$dir/state/hq-dash/queue
