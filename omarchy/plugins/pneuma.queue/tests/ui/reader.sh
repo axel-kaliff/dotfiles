@@ -14,6 +14,9 @@ guard
 
 RF=$W/home/.local/state/pneuma/queue-read.json
 CUT="[cut at 64 KiB; the full text is in the session]"
+# The user's own read file, never written here: absent, or its time of change.
+mine() { stat -c %y "$HOME/.local/state/pneuma/queue-read.json" 2>/dev/null || echo absent; }
+MINE=$(mine)
 esc() { $H/key.sh -k Escape; }
 both() { mode ok; pmode ok; load "$1"; pload "$2"; $H/ipc.sh refresh; sleep 2; [[ $(st opened) == True ]] || openp; [[ $($H/ipc.sh focusItem) == TextField* ]] && esc; [[ $(st tab) == sessions ]] || k l; sleep 0.3; }
 ses() { $H/ipc.sh sessions | python3 -c "import json,sys; d=json.load(sys.stdin); $1"; }
@@ -158,7 +161,7 @@ check "an r2d2 answer read while pneuma was never heard: pneuma's mark kept" "$(
 refake fixture_sessions_pneuma.json pneuma; pmode ok; $H/ipc.sh refresh; sleep 2
 check "pneuma back: its read answer has no dot" "$(dots)" "ipsum-lane sample-super"
 
-check "the user's own read file is untouched (absent)" "$([[ -e $HOME/.local/state/pneuma/queue-read.json ]] && echo present || echo absent)" absent
+check "the user's own read file is untouched" "$(mine)" "$MINE"
 k h  # the queue tab again, as the next suite expects
 check "harness log has no QML warnings" "$(qlog | grep -c .)" 0
 log "## end of answer reader: $(sed -n "$(grep -n "^## Answer reader" $R | tail -1 | cut -d: -f1),\$p" $R | grep -c '^  PASS ') PASS, $(sed -n "$(grep -n "^## Answer reader" $R | tail -1 | cut -d: -f1),\$p" $R | grep -c '^  FAIL ') FAIL"
