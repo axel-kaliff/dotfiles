@@ -2,10 +2,11 @@ import QtQuick
 import qs.Commons
 import qs.Ui
 
-// The hq queue in the bar: a sword that burns while a decision is open, its
-// count beside it. Left click opens the panel (Panel.qml) that answers the
-// cards; right click opens the web page. The panel is summoned by the shell's
-// own `shell toggle pneuma.queue`, which picks the monitor with the cursor.
+// The hq queues of r2d2 and of this machine in the bar: a sword that burns
+// while a decision is open on either, their count beside it. Left click opens
+// the panel (Panel.qml) that answers the cards; right click opens r2d2's web
+// page. The panel is summoned by the shell's own `shell toggle pneuma.queue`,
+// which picks the monitor with the cursor.
 BarWidget {
   id: root
 
@@ -26,12 +27,15 @@ BarWidget {
     target.bar = root.bar
     target.anchorItem = button
     target.hostWidget = root
-    target.queue = queue
+    target.queues = [r2d2, pneuma]
   }
 
-  readonly property string tooltip: queue.stale ? "Queue unreachable"
-    : queue.count === 0 ? "Nothing waiting"
-    : queue.count + (queue.count === 1 ? " decision waiting" : " decisions waiting")
+  readonly property int count: r2d2.count + pneuma.count
+  readonly property var staleHosts: [r2d2, pneuma].filter(function (q) { return q.stale }).map(function (q) { return q.host })
+
+  readonly property string tooltip: staleHosts.length > 0 ? "Queue unreachable on " + staleHosts.join(" and ")
+    : count === 0 ? "Nothing waiting"
+    : count + (count === 1 ? " decision waiting" : " decisions waiting")
 
   implicitWidth: button.implicitWidth
   implicitHeight: button.implicitHeight
@@ -39,7 +43,14 @@ BarWidget {
   onBarChanged: injectPanel()
 
   Queue {
-    id: queue
+    id: r2d2
+    host: "r2d2"
+    panelOpen: root.opened
+  }
+
+  Queue {
+    id: pneuma
+    host: "pneuma"
     panelOpen: root.opened
   }
 
@@ -68,7 +79,7 @@ BarWidget {
     fixedWidth: Math.max(Style.bar.iconSlot, content.width + Style.space(12))
 
     onPressed: function (pressedButton) {
-      if (pressedButton === Qt.RightButton) queue.web()
+      if (pressedButton === Qt.RightButton) r2d2.web()
       else if (pressedButton === Qt.LeftButton) root.togglePanel()
     }
 
@@ -81,7 +92,7 @@ BarWidget {
       Text {
         visible: text !== ""
         anchors.verticalCenter: parent.verticalCenter
-        text: queue.count > 99 ? "99+" : queue.count > 0 ? String(queue.count) : ""
+        text: root.count > 99 ? "99+" : root.count > 0 ? String(root.count) : ""
         color: button.foreground
         font.family: button.fontFamily
         font.pixelSize: button.fontSize
@@ -89,9 +100,9 @@ BarWidget {
 
       Sword {
         length: Style.bar.iconSlot - 3
-        lit: queue.count > 0
-        animated: queue.count > 0 && !queue.stale
-        badge: queue.stale
+        lit: root.count > 0
+        animated: r2d2.count > 0 && !r2d2.stale || pneuma.count > 0 && !pneuma.stale
+        badge: root.staleHosts.length > 0
       }
     }
   }

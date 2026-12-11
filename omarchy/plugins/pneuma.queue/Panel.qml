@@ -6,7 +6,8 @@ import Quickshell
 import qs.Commons
 import qs.Ui
 
-// The open cards of the hq queue, oldest first, answered from the keyboard.
+// The open cards of the hq queues on r2d2 and on this machine (pneuma), as
+// one list, oldest first, answered from the keyboard.
 // One key, a (or the Accept button), accepts the selected card: a question
 // sends its recommended option, a command, gate or robot command runs. r or a
 // digit then Enter sends a chosen option; choosing alone sends nothing.
@@ -21,12 +22,17 @@ Panel {
   manageIpc: false
 
   property var anchorItem: null
-  property var queue: null
+  // r2d2's queue and pneuma's (Queue.qml), set by BarWidget.qml.
+  property var queues: []
   property var hostWidget: null
   readonly property var barIdentity: hostWidget || root
 
-  readonly property var cards: queue ? queue.cards : []
-  readonly property var runs: queue ? queue.runs : []
+  // Both queues' open cards, oldest first, and their runs, running first, then newest.
+  readonly property var cards: merged("cards", function (a, b) { return when(a.created) < when(b.created) })
+  readonly property var runs: merged("runs", function (a, b) {
+    return a.status === "approved" ? b.status !== "approved" || when(a.approved) > when(b.approved)
+      : b.status !== "approved" && when(a.result.at) > when(b.result.at)
+  })
   // Open cards, then runs: one list for the view and for j/k.
   readonly property var entries: cards.concat(runs)
 
@@ -45,10 +51,16 @@ Panel {
   readonly property var run: entry !== null && entry.result !== undefined ? entry : null
   readonly property bool isQuestion: card !== null && card.kind === "question"
   readonly property bool isRobot: card !== null && card.risk === "robot"
+  // The selected entry's own queue, r2d2's while nothing is selected: it
+  // sends, goes stale and opens its web page apart from the other.
+  readonly property var queue: queues.filter(function (q) { return q.host === (root.entry ? root.entry.host : "r2d2") })[0] || null
   readonly property bool live: queue !== null && !queue.stale && queue.sending === ""
   readonly property bool pending: queue !== null && queue.sending !== ""
+  // Every queue has answered once, fresh or stale.
+  readonly property bool heard: queues.length > 0 && queues.every(function (q) { return q.stale || q.loaded })
+  readonly property var staleQueues: queues.filter(function (q) { return q.stale })
 
-  readonly property bool emptyState: entries.length === 0 && queue !== null && (queue.stale || queue.loaded)
+  readonly property bool emptyState: entries.length === 0 && heard
   readonly property bool anyRunning: runs.some(function (r) { return r.status === "approved" })
 
   property int chosen: -1
@@ -60,9 +72,6 @@ Panel {
   property double now: Date.now()
   // The card a send just settled, so its row burns away rather than fades.
   property string burnId: ""
-  // What the send in flight came from (accept, answer or reject), for its button.
-  property string doing: ""
-  property string runRisk: ""
 
   // The card as it was last shown: a accepts only that version, and only from
   // 400 ms after it appeared, so a stray or repeated key cannot accept the card
@@ -89,10 +98,26 @@ Panel {
     changed = false
   }
 
+  // Both queues number their cards alike (u1, u2...), so an entry is known by
+  // its host and id: the key that selection, rows and seen state use.
+  function keyOf(e) { return e.host + "/" + e.id }
+
   function indexOfId(id) {
-    for (var i = 0; i < entries.length; i++) if (entries[i].id === id) return i
+    for (var i = 0; i < entries.length; i++) if (keyOf(entries[i]) === id) return i
     return -1
   }
+
+  // Each queue's list is in order already: merge them, a tie keeping the
+  // earlier queue's entry first.
+  function merged(field, before) {
+    return queues.reduce(function (a, q) {
+      var b = q[field], out = [], i = 0, j = 0
+      while (i < a.length && j < b.length) out.push(before(b[j], a[i]) ? b[j++] : a[i++])
+      return out.concat(a.slice(i), b.slice(j))
+    }, [])
+  }
+
+  function when(t) { return t ? stamp(t) : -Infinity }
 
   function reselect() {
     var i = indexOfId(selectedId)
@@ -102,11 +127,11 @@ Panel {
     if (i < 0 && cards.length > 0) i = selectedId === "" ? 0 : Math.min(lastIndex, cards.length - 1)
     if (i >= 0) lastIndex = i
     atCard = i >= 0 && i < cards.length
-    selectedId = i >= 0 ? entries[i].id : ""
+    selectedId = i >= 0 ? keyOf(entries[i]) : ""
   }
 
   function select(i) {
-    if (i >= 0 && i < entries.length) { lastIndex = i; atCard = i < cards.length; selectedId = entries[i].id }
+    if (i >= 0 && i < entries.length) { lastIndex = i; atCard = i < cards.length; selectedId = keyOf(entries[i]) }
   }
 
   function move(step) { select(sel < 0 ? 0 : Math.max(0, Math.min(entries.length - 1, sel + step))) }
@@ -117,17 +142,17 @@ Panel {
   ListModel { id: rows }
 
   function syncRows() {
-    var ids = entries.map(function (c) { return c.id })
-    for (var i = rows.count - 1; i >= 0; i--) if (ids.indexOf(rows.get(i).cid) < 0) rows.remove(i)
+    var keys = entries.map(keyOf)
+    for (var i = rows.count - 1; i >= 0; i--) if (keys.indexOf(rows.get(i).key) < 0) rows.remove(i)
     for (var j = 0; j < entries.length; j++) {
       var c = entries[j]
       // The live queue sends created: null for gates; a ListModel cannot hold null.
-      var row = { cid: c.id, title: c.title, kind: c.kind, risk: c.risk, created: c.created || "", origin: c.origin || "",
+      var row = { key: keys[j], host: c.host, cid: c.id, title: c.title, kind: c.kind, risk: c.risk, created: c.created || "", origin: c.origin || "",
                   section: j < cards.length ? "" : "runs", status: j < cards.length ? "" : c.status,
                   since: c.result ? c.result.at : c.approved || "",
                   rc: c.result && c.result.rc !== null ? String(c.result.rc) : "" }
       var at = -1
-      for (var k = j; k < rows.count; k++) if (rows.get(k).cid === c.id) { at = k; break }
+      for (var k = j; k < rows.count; k++) if (rows.get(k).key === row.key) { at = k; break }
       if (at < 0) rows.insert(j, row)
       else { if (at !== j) rows.move(at, j, 1); rows.set(j, row) }
     }
@@ -157,23 +182,23 @@ Panel {
 
   function markViewed() {
     var e = entries[indexOfId(selectedId)]
-    if (!e || e.status !== "failed" || viewed[e.id]) return
+    if (!e || e.status !== "failed" || viewed[keyOf(e)]) return
     var next = Object.assign({}, viewed)
-    next[e.id] = true
+    next[keyOf(e)] = true
     viewed = next
   }
 
   function announce(ended) {
     if (ended.length === 0) return
     herald.show(ended.map(function (r) {
-      return r.status === "done" ? "Done " + r.id : "Failed " + r.id + "  ·  " + root.rcText(r.result.rc)
+      return r.status === "done" ? "Done " + r.id + " on " + r.host : "Failed " + r.id + " on " + r.host + "  ·  " + root.rcText(r.result.rc)
     }).join("     "), ended.some(function (r) { return r.status === "failed" }) ? tones.bloodLight : tones.brightGold)
   }
 
   // A card that changed on the server while shown must be shown again (selected
   // again, or the panel reopened) before a accepts it.
   onCardChanged: {
-    if (opened && card && card.id === shownId && (card.sha256 || "") !== shownSha && !changed) {
+    if (opened && card && keyOf(card) === shownId && (card.sha256 || "") !== shownSha && !changed) {
       changed = true
       say("The card changed. Read it again.")
     }
@@ -226,9 +251,9 @@ Panel {
     return minutes < 60 ? minutes + "m" : minutes < 1440 ? Math.floor(minutes / 60) + "h" : Math.floor(minutes / 1440) + "d"
   }
 
-  function stalePhrase() {
-    var minutes = Math.floor((now - queue.staleSince) / 60000)
-    return "STALE " + (minutes < 1 ? "<1m" : minutes + "m")
+  function stalePhrase(q) {
+    var minutes = Math.floor((now - q.staleSince) / 60000)
+    return q.host.toUpperCase() + " STALE " + (minutes < 1 ? "<1m" : minutes + "m")
   }
 
   // --------------------------------------------------------------- actions
@@ -262,7 +287,7 @@ Panel {
       return
     }
     error = ""
-    doing = "answer"
+    queue.doing = "answer"
     queue.send("answer", card.id, JSON.stringify({ option: chosen >= 0 ? chosenText : "", text: text }), "")
   }
 
@@ -271,7 +296,7 @@ Panel {
     if (isQuestion) { say("Questions are answered, not rejected"); return }
     if (!armed) { armed = true; armTimer.restart(); return }
     armed = false
-    doing = "reject"
+    queue.doing = "reject"
     queue.send("reject", card.id, "", "")
   }
 
@@ -285,11 +310,11 @@ Panel {
     if (changed) { say("The card changed. Read it again."); return }
     if (isQuestion && !acceptable) { say("No recommended option"); return }
     error = ""
-    doing = "accept"
+    queue.doing = "accept"
     if (isQuestion) {
       queue.send("answer", card.id, JSON.stringify({ option: card.options[queue.recIndex(card)], text: "" }), "")
     } else {
-      runRisk = card.risk
+      queue.runRisk = card.risk
       queue.send("run", card.id, "", shownSha)
     }
   }
@@ -298,25 +323,30 @@ Panel {
     if (/^https:\/\//.test(link)) Quickshell.execDetached(["xdg-open", link])
   }
 
-  Connections {
-    target: root.queue
-    function onPosted(ok, id, route, message) {
-      if (!ok) {
-        root.error = message
-        shake.restart()
-        return
+  Instantiator {
+    model: root.queues
+    delegate: Connections {
+      required property var modelData
+      target: modelData
+      function onPosted(ok, id, route, message) {
+        if (!ok) {
+          root.error = message
+          shake.restart()
+          return
+        }
+        var host = modelData.host
+        root.error = ""
+        root.burnId = host + "/" + id
+        herald.show(route === "answer" ? "Answer sent to " + host : route === "run" ? "Running " + id + " on " + host + "  ·  " + modelData.runRisk : "Rejected on " + host)
+        if (route === "answer") delete root.drafts[host + "/" + id]
+        if (route === "run") root.say("Started " + id + " on " + host + "; its output shows under RUNS when it ends")
+        if (route === "reject") root.say("Rejected " + id)
       }
-      root.error = ""
-      root.burnId = id
-      herald.show(route === "answer" ? "Answer sent" : route === "run" ? "Running " + id + "  ·  " + root.runRisk : "Rejected")
-      if (route === "answer") delete root.drafts[id]
-      if (route === "run") root.say("Started " + id + " on r2d2; its output shows under RUNS when it ends")
-      if (route === "reject") root.say("Rejected " + id)
-    }
-    function onSettledElsewhere(id) { root.say(id + " was already settled elsewhere") }
-    function onRunsEnded(ended) {
-      if (root.opened) root.announce(ended)
-      else root.unheralded = root.unheralded.concat(ended)
+      function onSettledElsewhere(id) { root.say(id + " was already settled elsewhere") }
+      function onRunsEnded(ended) {
+        if (root.opened) root.announce(ended)
+        else root.unheralded = root.unheralded.concat(ended)
+      }
     }
   }
 
@@ -436,9 +466,9 @@ Panel {
             font.pixelSize: Style.font.subtitle
           }
           Text {
-            visible: root.queue !== null && root.queue.stale && root.queue.loaded
+            visible: text !== ""
             anchors.verticalCenter: parent.verticalCenter
-            text: "·  " + (root.queue ? root.stalePhrase() : "")
+            text: root.staleQueues.filter(function (q) { return q.loaded }).map(function (q) { return "·  " + root.stalePhrase(q) }).join("  ")
             color: tones.bloodLight
             font.family: tones.serif
             font.pixelSize: Style.font.caption
@@ -532,7 +562,7 @@ Panel {
               y: Style.space(12)
               spacing: Style.space(6)
               Repeater {
-                model: root.queue && !root.queue.loaded && !root.queue.stale ? 3 : 0
+                model: !root.heard && root.entries.length === 0 ? 3 : 0
                 Rectangle {
                   width: listPane.width - Style.space(20)
                   height: Style.space(50)
@@ -592,6 +622,8 @@ Panel {
 
               delegate: Item {
                 id: row
+                required property string key
+                required property string host
                 required property string cid
                 required property string title
                 required property string kind
@@ -602,7 +634,7 @@ Panel {
                 required property string status
                 required property string since
                 required property string rc
-                readonly property bool selected: cid === root.selectedId
+                readonly property bool selected: key === root.selectedId
                 readonly property bool isRun: section !== ""
                 readonly property color edge: status === "approved" ? tones.ember
                   : status === "done" ? tones.alpha(tones.gold, 0.45)
@@ -648,7 +680,7 @@ Panel {
                   // A failed run the user has not selected yet.
                   Text {
                     id: dot
-                    visible: row.status === "failed" && !row.selected && !root.viewed[row.cid]
+                    visible: row.status === "failed" && !row.selected && !root.viewed[row.key]
                     anchors.right: parent.right
                     anchors.rightMargin: Style.space(8)
                     anchors.verticalCenter: parent.verticalCenter
@@ -691,8 +723,15 @@ Panel {
                         color: tones.alpha(tones.gold, 0.7)
                         font.pixelSize: Style.font.caption
                       }
+                      Pill {
+                        id: hostPill
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: row.host
+                        tint: tones.muted
+                        ink: tones
+                      }
                       Text {
-                        width: parent.width - Style.space(11)
+                        width: parent.width - Style.space(17) - hostPill.width
                         anchors.verticalCenter: parent.verticalCenter
                         text: [row.cid].concat(row.isRun ? root.runCaption(row.status, row.rc, row.since)
                           : [root.age(row.created), row.origin]).filter(Boolean).join("  ·  ")
@@ -709,7 +748,7 @@ Panel {
                   Rectangle {
                     anchors.fill: parent
                     radius: 2
-                    visible: row.cid === root.burnId && row.burn > 0
+                    visible: row.key === root.burnId && row.burn > 0
                     opacity: row.burn < 0.3 ? row.burn / 0.3 : (1 - row.burn) / 0.7
                     gradient: Gradient {
                       orientation: Gradient.Horizontal
@@ -721,7 +760,7 @@ Panel {
                 }
 
                 HoverHandler { id: rowHover }
-                TapHandler { onTapped: root.select(root.indexOfId(row.cid)) }
+                TapHandler { onTapped: root.select(root.indexOfId(row.key)) }
               }
             }
           }
@@ -772,6 +811,12 @@ Panel {
                     color: tones.ash
                     font.family: tones.mono
                     font.pixelSize: Style.font.caption
+                  }
+                  Pill {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: root.entry ? root.entry.host : ""
+                    tint: tones.muted
+                    ink: tones
                   }
                   Pill {
                     anchors.verticalCenter: parent.verticalCenter
@@ -1079,7 +1124,7 @@ Panel {
                 width: parent.width
                 wrapMode: Text.Wrap
                 text: root.error !== "" ? root.error
-                  : root.queue && root.queue.stale ? "Can't reach the queue (" + root.queue.reason + "); sending is off until it reconnects"
+                  : root.queue && root.queue.stale ? "Can't reach the queue on " + root.queue.host + " (" + root.queue.reason + "); sending is off until it reconnects"
                   : root.note
                 color: root.error !== "" ? tones.bloodLight : root.queue && root.queue.stale ? tones.soapstone : tones.muted
                 font.family: tones.serif
@@ -1102,7 +1147,7 @@ Panel {
                 EmberButton {
                   visible: root.acceptable
                   enabled: root.live || root.pending
-                  pending: root.pending && root.doing === "accept"
+                  pending: root.pending && root.queue.doing === "accept"
                   text: pending ? "Sending..." : root.isRobot ? "Accept (moves the robot)" : "Accept"
                   tone: root.isQuestion ? tones.gold : tones.kind(root.card)
                   strong: true
@@ -1112,7 +1157,7 @@ Panel {
                 EmberButton {
                   visible: root.isQuestion
                   enabled: root.live || root.pending
-                  pending: root.pending && root.doing === "answer"
+                  pending: root.pending && root.queue.doing === "answer"
                   text: pending ? "Sending..." : "Send answer"
                   tone: tones.gold
                   ink: tones
@@ -1121,7 +1166,7 @@ Panel {
                 EmberButton {
                   visible: root.card !== null && !root.isQuestion
                   enabled: root.live || root.pending
-                  pending: root.pending && root.doing === "reject"
+                  pending: root.pending && root.queue.doing === "reject"
                   text: pending ? "Sending..." : root.armed ? "Click again to reject" : "Reject"
                   tone: tones.bloodLight
                   strong: root.armed
@@ -1141,8 +1186,8 @@ Panel {
                 wrapMode: Text.Wrap
                 text: root.run !== null ? "w web  ·  j/k move  ·  Esc " + (root.cards.length === 0 ? "back" : "close")
                   : root.isQuestion ? "a accept recommended  ·  1-9 or r, then Enter send  ·  / write  ·  w web  ·  Esc close"
-                  : root.isRobot ? "a accept (moves the robot)  ·  d d reject  ·  w web  ·  Esc close"
-                  : "a accept (runs it now)  ·  d d reject  ·  w web  ·  Esc close"
+                  : root.isRobot ? "a accept (moves the robot, runs on " + root.card.host + ")  ·  d d reject  ·  w web  ·  Esc close"
+                  : root.card ? "a accept (runs it now on " + root.card.host + ")  ·  d d reject  ·  w web  ·  Esc close" : ""
                 color: tones.ash
                 font.family: tones.mono
                 font.pixelSize: Style.font.caption
@@ -1155,7 +1200,7 @@ Panel {
         // over the whole body, or beside the runs while none is selected
         Column {
           id: rest
-          visible: root.entry === null && root.cards.length === 0 && root.queue !== null && (root.queue.stale || root.queue.loaded)
+          visible: root.entry === null && root.cards.length === 0 && root.heard
           x: root.emptyState ? (parent.width - width) / 2 : detail.x + (detail.width - width) / 2
           anchors.verticalCenter: parent.verticalCenter
           spacing: Style.space(12)
@@ -1163,20 +1208,20 @@ Panel {
           Bonfire {
             anchors.horizontalCenter: parent.horizontalCenter
             implicitHeight: Math.min(Style.space(380), body.height - Style.space(110))
-            lit: !(root.queue && root.queue.stale)
+            lit: root.staleQueues.length === 0
             running: root.opened && rest.visible
           }
           Text {
             anchors.horizontalCenter: parent.horizontalCenter
-            text: root.queue && root.queue.stale ? "CAN'T REACH THE QUEUE" : "NOTHING TO DECIDE"
-            color: root.queue && root.queue.stale ? tones.bloodLight : tones.gold
+            text: root.staleQueues.length > 0 ? "CAN'T REACH THE QUEUE" : "NOTHING TO DECIDE"
+            color: root.staleQueues.length > 0 ? tones.bloodLight : tones.gold
             font.family: tones.serif
             font.pixelSize: Style.font.heading + 2
             font.letterSpacing: 6
           }
           Text {
             anchors.horizontalCenter: parent.horizontalCenter
-            text: (root.queue && root.queue.stale ? root.queue.reason + "  ·  " : "") + (root.runs.length > 0 ? "j/k runs  ·  " : "") + "w web page  ·  Esc close"
+            text: root.staleQueues.map(function (q) { return q.host + ": " + q.reason + "  ·  " }).join("") + (root.runs.length > 0 ? "j/k runs  ·  " : "") + "w web page  ·  Esc close"
             color: tones.ash
             font.family: tones.mono
             font.pixelSize: Style.font.caption

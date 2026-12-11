@@ -2,13 +2,15 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-// The open cards of the hq queue and its recent runs, polled through queue.sh,
-// and the three posts that settle a card. Panel.qml shows them; BarWidget.qml
-// shows the count of open cards.
+// The open cards of one host's hq queue and its recent runs, polled through
+// queue.sh, and the three posts that settle a card. Panel.qml shows them;
+// BarWidget.qml shows the count of open cards.
 Item {
   id: root
   visible: false
 
+  // r2d2 or pneuma: the queue.sh host.
+  property string host
   readonly property string script: Qt.resolvedUrl("queue.sh").toString().replace("file://", "")
   property bool panelOpen: false
   onPanelOpenChanged: if (panelOpen) refresh()
@@ -28,6 +30,10 @@ Item {
 
   // The card being posted, "" when none; one post at a time.
   property string sending: ""
+  // What the panel's post in flight came from (accept, answer or reject), for
+  // its buttons, and a run's risk, for its herald.
+  property string doing: ""
+  property string runRisk: ""
   // A post's outcome: ok, the card, the route and the message to show.
   signal posted(bool ok, string id, string route, string message)
   // A refused post's card, once a refresh shows it is no longer open.
@@ -45,7 +51,7 @@ Item {
     cards = cards.filter(function (c) { return c.id !== id })
   }
 
-  function web() { Quickshell.execDetached([script, "web"]) }
+  function web() { Quickshell.execDetached([script, host, "web"]) }
 
   function refresh() {
     if (!poll.running) poll.running = true
@@ -56,7 +62,7 @@ Item {
     sending = id
     postRoute = route
     postPayload = payload
-    poster.command = sha ? [script, "post", route, id, sha] : [script, "post", route, id]
+    poster.command = sha ? [script, host, "post", route, id, sha] : [script, host, "post", route, id]
     poster.running = true
   }
 
@@ -97,7 +103,7 @@ Item {
 
   Process {
     id: poll
-    command: [root.script, "poll"]
+    command: [root.script, root.host, "poll"]
     stdout: StdioCollector { id: pollOut }
     stderr: StdioCollector { id: pollErr }
     onExited: function (code) {
@@ -110,7 +116,7 @@ Item {
   // rather than an empty queue.
   Process {
     id: cached
-    command: [root.script, "cached"]
+    command: [root.script, root.host, "cached"]
     running: true
     stdout: StdioCollector { id: cachedOut }
     onExited: {
@@ -135,7 +141,7 @@ Item {
         var c = root.cards.filter(function (x) { return x.id === id })[0]
         if (route === "run" && c) {
           root.watching[id] = true
-          root.runs = [{ id: id, kind: c.kind, title: c.title, risk: c.risk, cwd: c.cwd, command: c.command,
+          root.runs = [{ id: id, host: root.host, kind: c.kind, title: c.title, risk: c.risk, cwd: c.cwd, command: c.command,
                          status: "approved", approved: new Date().toISOString(), result: null }].concat(root.runs)
         }
         root.remove(id)
@@ -143,7 +149,7 @@ Item {
         try { message = JSON.parse(sendOut.text).error } catch (e) { message = "request refused" }
         root.refused = id
       } else if (code === 11) {
-        message = "Couldn't reach r2d2, so this may not have been sent. Check the web page."
+        message = "Couldn't reach " + root.host + ", so this may not have been sent. Check the web page."
       } else {
         message = sendErr.text.trim() || "not sent"
       }

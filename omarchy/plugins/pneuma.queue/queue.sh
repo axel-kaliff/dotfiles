@@ -1,49 +1,58 @@
 #!/bin/bash
-# The hq dashboard queue on r2d2: reads the open cards, posts an answer, a
-# reject or a run, opens the web page. The dashboard token is read on r2d2 and
-# never crosses the wire, appears in an argument list or lands on this machine.
-#   queue.sh poll                       {"open": open cards, oldest first,
+# An hq dashboard queue, on r2d2 (over ssh) or on this machine, pneuma: reads
+# the open cards, posts an answer, a reject or a run, opens the web page. The
+# dashboard token is read on the queue's own host and never crosses the wire or
+# appears in an argument list; r2d2's never lands on this machine.
+#   queue.sh <host> poll                {"open": open cards, oldest first,
 #                                        "runs": running commands, then those ended in
-#                                        the last 24 h, newest first, at most 20}
-#   queue.sh open                       poll's open cards alone, for the shell still
-#                                        running the QML from before runs were shown
-#   queue.sh cached                     the last good `poll` output, if any
-#   queue.sh post answer <id>           stdin, one line: {"option": "...", "text": "..."}
-#   queue.sh post reject <id>
-#   queue.sh post run <id> <sha256>
-#   queue.sh web
+#                                        the last 24 h, newest first, at most 20;
+#                                        each card and run with "host": <host>}
+#   queue.sh <host> cached              the last good `poll` output, if any
+#   queue.sh <host> post answer <id>    stdin, one line: {"option": "...", "text": "..."}
+#   queue.sh <host> post reject <id>
+#   queue.sh <host> post run <id> <sha256>
+#   queue.sh <host> web                 r2d2's page through the local forward of 8765, pneuma's on 8766
 # post: exit 0 prints {"status": ...}; 10 an HTTP error, body {"error": ...} on
 # stdout; 11 ssh or network failure; 12 refused here before any request.
-# QUEUE_TEST_URL and QUEUE_TEST_TOKEN_FILE point the remote half at a local fake
-# server for tests; nothing else sets them.
+# QUEUE_TEST_URL_<host> and QUEUE_TEST_TOKEN_FILE_<host> point that host's
+# remote half at a local fake server for tests; nothing else sets them.
 set -euo pipefail
 export PATH=$HOME/.local/bin:$HOME/.linuxbrew/bin:/home/linuxbrew/.linuxbrew/bin:$PATH
 
-CACHE_DIR=${XDG_RUNTIME_DIR:-/tmp}/pneuma-queue${QUEUE_TEST_URL:+-test}
+host=${1:-}
+case $host in
+r2d2) port=8765 ;;
+pneuma) port=8766 ;;
+*) echo "usage: queue.sh r2d2|pneuma poll|cached|post|web" >&2; exit 12 ;;
+esac
+test_url=QUEUE_TEST_URL_$host test_token=QUEUE_TEST_TOKEN_FILE_$host
+CACHE_DIR=${XDG_RUNTIME_DIR:-/tmp}/pneuma-queue${!test_url:+-test}
 
 # The remote script arrives on stdin, so a request body cannot: it travels
-# inside the script as base64, which holds only [A-Za-z0-9+/=].
-r2d2() {
+# inside the script as base64, which holds only [A-Za-z0-9+/=]. It runs on the
+# queue's host: over ssh on r2d2, under local bash here.
+remote() {
   local script=$1
-  if [[ -n ${QUEUE_TEST_URL:-} ]]; then
-    script=$(printf 'URL=%q\nTOKEN=%q\n%s' "$QUEUE_TEST_URL" "$QUEUE_TEST_TOKEN_FILE" "$script")
-    printf '%s\n' "$script" | timeout 25 bash -s
+  if [[ -n ${!test_url:-} ]]; then
+    printf 'URL=%q\nTOKEN=%q\n%s\n' "${!test_url}" "${!test_token}" "$script" | timeout 25 bash -s
+  elif [[ $host == pneuma ]]; then
+    printf 'URL=http://127.0.0.1:%s\n%s\n' "$port" "$script" | timeout 25 bash -s
   else
     printf '%s\n' "$script" | timeout 25 ssh -o BatchMode=yes -o ConnectTimeout=5 r2d2 bash -s
   fi
 }
 
-# Exit 11 with the reason on stderr when r2d2() failed with status $1.
+# Exit 11 with the reason on stderr when remote() failed with status $1.
 unreachable() {
   if (($1 == 255)); then echo "ssh failed" >&2; elif (($1 == 124)); then echo "timeout" >&2; else echo "queue API error (exit $1)" >&2; fi
   exit 11
 }
 
-# The queue holds thousands of settled cards, so the runs are picked on r2d2;
-# a run's output is cut there to its last 8192 characters.
+# The queue holds thousands of settled cards, so the runs are picked on its
+# host; a run's output is cut there to its last 8192 characters.
 cmd_poll() {
   local out rc=0
-  out=$(r2d2 "$(cat <<'REMOTE'
+  out=$(remote "$(cat <<'REMOTE'
 set -o pipefail
 printf 'Authorization: Bearer %s' "$(cat "${TOKEN:-$HOME/.local/state/hq-dash/token}")" |
   curl -fsS -m 10 -H @- "${URL:-http://127.0.0.1:8765}/api/queue" |
@@ -71,11 +80,12 @@ printf 'Authorization: Bearer %s' "$(cat "${TOKEN:-$HOME/.local/state/hq-dash/to
 REMOTE
 )") || rc=$?
   ((rc == 0)) || unreachable "$rc"
-  jq -e '(.open | type) == "array" and (.runs | type) == "array"' <<<"$out" >/dev/null || { echo "bad queue reply" >&2; exit 11; }
+  out=$(jq -ce --arg host "$host" 'select((.open | type) == "array" and (.runs | type) == "array")
+    | .open[].host = $host | .runs[].host = $host' <<<"$out") || { echo "bad queue reply" >&2; exit 11; }
   umask 077
   mkdir -p "$CACHE_DIR"
-  printf '%s\n' "$out" >"$CACHE_DIR/poll.json.tmp"
-  mv "$CACHE_DIR/poll.json.tmp" "$CACHE_DIR/poll.json"
+  printf '%s\n' "$out" >"$CACHE_DIR/poll-$host.json.tmp"
+  mv "$CACHE_DIR/poll-$host.json.tmp" "$CACHE_DIR/poll-$host.json"
   printf '%s\n' "$out"
 }
 
@@ -105,7 +115,7 @@ cmd_post() {
   local out rc=0 code
   # The route is one of three literals, the base64 is [A-Za-z0-9+/=]: nothing
   # else is interpolated into the script.
-  out=$(r2d2 "$(cat <<REMOTE
+  out=$(remote "$(cat <<REMOTE
 set -o pipefail
 printf %s '$(printf %s "$body" | base64 -w0)' | base64 -d |
   curl -sS -m 20 -H @<(printf 'Authorization: Bearer %s' "\$(cat "\${TOKEN:-\$HOME/.local/state/hq-dash/token}")") \\
@@ -125,11 +135,10 @@ REMOTE
   fi
 }
 
-case ${1:-} in
+case ${2:-} in
 poll) cmd_poll ;;
-open) cmd_poll | jq -c .open ;;
-cached) cat "$CACHE_DIR/poll.json" 2>/dev/null || true ;;
-post) shift; cmd_post "$@" ;;
-web) exec xdg-open http://127.0.0.1:8765/queue ;;
-*) echo "usage: queue.sh poll|open|cached|post|web" >&2; exit 12 ;;
+cached) cat "$CACHE_DIR/poll-$host.json" 2>/dev/null || true ;;
+post) shift 2; cmd_post "$@" ;;
+web) exec xdg-open "http://127.0.0.1:$port/queue" ;;
+*) echo "usage: queue.sh r2d2|pneuma poll|cached|post|web" >&2; exit 12 ;;
 esac
