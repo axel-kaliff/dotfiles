@@ -385,6 +385,33 @@ ShellRoot {
         width: Math.round(found.width), contentWidth: Math.round(found.contentWidth), x: Math.round(found.x),
         columnWidth: Math.round(found.parent.width), index: shown.indexOf(found), plate: plate })
     }
+    // The robot warning plate: its visible texts in order, and each text's left
+    // and right edge inside the plate against the plate's width; "none" when hidden.
+    function plate(): string {
+      var found = null
+      function walk(item) {
+        if (found || !item || !item.visible) return
+        if (item.text === "ACCEPTING THIS MOVES THE ROBOT" && item.width > 0) { found = item; return }
+        var kids = item.children || []
+        for (var i = 0; i < kids.length; i++) walk(kids[i])
+      }
+      walk(shell.topItem())
+      if (!found) return "none"
+      var box = found
+      while (box.parent && box.border === undefined) box = box.parent
+      var texts = [], left = box.width, right = 0
+      function each(item) {
+        if (!item || !item.visible) return
+        if (typeof item.text === "string" && item.text !== "" && item.width > 0) {
+          var p = item.mapToItem(box, 0, 0)
+          texts.push(item.text); left = Math.min(left, p.x); right = Math.max(right, p.x + item.width)
+        }
+        var kids = item.children || []
+        for (var i = 0; i < kids.length; i++) each(kids[i])
+      }
+      each(box)
+      return JSON.stringify({ texts: texts, left: Math.round(left), right: Math.round(right), width: Math.round(box.width) })
+    }
     // "true" only while the harness panel is open and its window holds keyboard focus.
     function focus(): string {
       var w = shell.keyWindow()

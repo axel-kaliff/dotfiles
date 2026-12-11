@@ -1,9 +1,11 @@
 """Invented dry-run receipt cards for the pneuma.queue widget tests; usage: python3 -I make_dry_fixture.py <out dir>.
 
 hq's coming `dry` field on command cards: {path, sha256, at, tail} when a dry
-run passed, {none: reason} when the stager declared there is none.
+run passed, {none: reason} when the stager declared there is none; robot cards
+also come without it, with neither key, and with a value that is not an object.
 """
 
+import datetime
 import hashlib
 import json
 import pathlib
@@ -41,11 +43,12 @@ def card(
     return c
 
 
-def passed(n: int) -> dict:
+def passed(n: int, days_ago: int) -> dict:
+    at = datetime.datetime.now(tz=datetime.UTC) - datetime.timedelta(days=days_ago)
     return {
         "path": f"/srv/example/dry/u{n}.txt",
         "sha256": "0" * 64,
-        "at": "2026-12-11T13:05:42Z",
+        "at": at.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "tail": "step 1 ok\nstep 2 ok\nDRY PASS 2 of 2",
     }
 
@@ -67,7 +70,7 @@ def main() -> None:
             "Rebuild the sample index",
             "other",
             "echo sample-index",
-            passed(8001),
+            passed(8001, 0),
         ),
         card(
             8002,
@@ -108,7 +111,7 @@ def main() -> None:
             "Replay the sample motion",
             "robot",
             "echo sample-replay",
-            passed(8007),
+            passed(8007, 2),
         ),
         {
             "id": "u8008",
@@ -126,6 +129,13 @@ def main() -> None:
             "created": "2026-12-11T09:08:00.000001+01:00",
             "for": None,
         },
+        card(8009, 9, "Lift the sample tray", "robot", "echo sample-lift"),
+        card(8010, 10, "Lower the sample tray", "robot", "echo sample-lower", {}),
+    ] + [
+        card(
+            n, n - 8000, f"Turn the sample wrist {n}", "robot", f"echo sample-{n}", dry
+        )
+        for n, dry in [(8011, "yes"), (8012, 1), (8013, ["at"]), (8014, True)]
     ]
     (OUT / "fixture_dry.json").write_text(
         json.dumps({"items": items, "gates": []}, ensure_ascii=False, indent=1)

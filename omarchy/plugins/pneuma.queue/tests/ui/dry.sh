@@ -1,8 +1,9 @@
 #!/bin/bash
 # hq's dry-run receipt on command cards: queue.sh passes `dry` through as
 # {at, none}; the detail view shows a "DRY PASS HH:MM" pill in the ok tone, or
-# "NO DRY RUN: <reason>" in the attention tone, in the alarm tone directly under
-# the plate on a robot card; nothing without `dry`. Fake servers only.
+# "NO DRY RUN: <reason>" in the attention tone, in the alarm tone directly
+# under the plate on a robot card; a robot card without a passed dry run says
+# NO DRY RUN on its plate; nothing else without `dry`. Fake servers only.
 source "$(dirname "$0")/lib.sh"
 guard
 RT=$S/dev/rt-dry-$$; mkdir -p $RT
@@ -11,8 +12,11 @@ info() { $H/ipc.sh textInfo "$1"; }
 field() { python3 -c 'import json,sys; s=sys.argv[1]; print("none" if s == "none" else json.loads(s).get(sys.argv[2]))' "$1" "$2"; }
 pills() { $H/ipc.sh detailPills; }
 pick() { sel "$1"; sleep 0.5; }
-reason() { python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print([c for c in d["items"] if c["id"]==sys.argv[2]][0]["dry"]["none"])' $S/fake/fixture_dry.json "$1"; }
-CLOCK=$(date -d 2026-12-11T13:05:42Z +%H:%M)
+dry() { python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print([c for c in d["items"] if c["id"]==sys.argv[2]][0]["dry"][sys.argv[3]])' $S/fake/fixture_dry.json "$1" "$2"; }
+# pass <id>: the pill its dry run's time should give.
+pass() { date -d "$(dry "$1" at)" +'DRY PASS %H:%M'; }
+# plated: "1" when the robot plate says NO DRY RUN, "0" when it does not, "none" without a plate.
+plated() { local p; p=$($H/ipc.sh plate); [[ $p == none ]] && echo none || jq -r '[.texts[] | select(. == "NO DRY RUN")] | length' <<<"$p"; }
 
 log ""
 log "## Dry-run receipt ($(date +%T)); plugin $PLUGIN; look $($H/ipc.sh theme)"
@@ -21,7 +25,7 @@ mode ok; pmode ok; load fixture_dry.json; pload fixture_empty.json; $H/ipc.sh re
 
 log "## 1. queue.sh poll passes dry through as {at, none}"
 o=$(q poll)
-check "u8001 (dry passed): at, no none" "$(jq -c '.open[] | select(.id=="u8001") | .dry' <<<"$o")" '{"at":"2026-12-11T13:05:42Z","none":null}'
+check "u8001 (dry passed): at, no none" "$(jq -c '.open[] | select(.id=="u8001") | .dry' <<<"$o")" "{\"at\":\"$(dry u8001 at)\",\"none\":null}"
 check "u8002 (no dry run): its reason" "$(jq -c '.open[] | select(.id=="u8002") | .dry' <<<"$o")" '{"at":null,"none":"the issue tracker has no dry mode"}'
 check "u8004 (no dry field): null" "$(jq -c '.open[] | select(.id=="u8004") | .dry' <<<"$o")" null
 check "u8008 (a question): null" "$(jq -c '.open[] | select(.id=="u8008") | .dry' <<<"$o")" null
@@ -29,40 +33,51 @@ check "only at and none cross (no path, sha256 or tail)" "$(jq -c '[.open[].dry 
 
 log "## 2. a passed dry run: the pill, in the ok tone"
 pick u8001
-check "u8001: pill DRY PASS $CLOCK (local time of at)" "$(pills | jq -c 'map(select(startswith("DRY")))')" "[\"DRY PASS $CLOCK\"]"
-check "  in the ok tone" "$($H/ipc.sh pillTint "DRY PASS $CLOCK")" "$($H/ipc.sh tone ok)"
-check "  no NO DRY RUN line" "$(info 'NO DRY RUN')" none
+check "u8001 (passed today): pill $(pass u8001)" "$(pills | jq -c 'map(select(startswith("DRY")))')" "[\"$(pass u8001)\"]"
+check "  in the ok tone" "$($H/ipc.sh pillTint "$(pass u8001)")" "$($H/ipc.sh tone ok)"
+check "  no NO DRY RUN line, no plate" "$(info 'NO DRY RUN') $(plated)" "none none"
 pick u8007
-check "u8007 (robot, passed): pill, and the robot plate" "$(pills | jq -c 'map(select(startswith("DRY")))') $($H/ipc.sh count 'ACCEPTING THIS MOVES THE ROBOT')" "[\"DRY PASS $CLOCK\"] 1"
+check "u8007 (robot, passed 2 days ago): pill $(pass u8007), the plate without NO DRY RUN" "$(pills | jq -c 'map(select(startswith("DRY")))') $($H/ipc.sh count 'ACCEPTING THIS MOVES THE ROBOT') $(plated)" "[\"$(pass u8007)\"] 1 0"
 
 log "## 3. no dry run: the line"
 pick u8002
 i=$(info 'NO DRY RUN')
-check "u8002 (github-write): NO DRY RUN: <reason>" "$(field "$i" text)" "NO DRY RUN: $(reason u8002)"
+check "u8002 (github-write): NO DRY RUN: <reason>" "$(field "$i" text)" "NO DRY RUN: $(dry u8002 none)"
 check "  in the attention tone" "$(field "$i" color)" "$($H/ipc.sh tone soapstone)"
-check "  no pill" "$(pills | jq -c 'map(select(startswith("DRY")))')" '[]'
+check "  no pill, no plate" "$(pills | jq -c 'map(select(startswith("DRY")))') $(plated)" '[] none'
 pick u8003
-i=$(info 'NO DRY RUN')
-check "u8003 (robot): NO DRY RUN: <reason>" "$(field "$i" text)" "NO DRY RUN: $(reason u8003)"
+i=$(info 'NO DRY RUN:')
+check "u8003 (robot): NO DRY RUN: <reason>" "$(field "$i" text)" "NO DRY RUN: $(dry u8003 none)"
 check "  in the alarm tone" "$(field "$i" color)" "$($H/ipc.sh tone bloodLight)"
 plate=$(field "$i" plate)
 check "  directly under the robot plate (index, plate shown)" "$(field "$i" index) $(( plate >= 0 ))" "$(( plate + 1 )) 1"
+check "  and the plate says NO DRY RUN" "$(plated)" 1
+p=$($H/ipc.sh plate)
+check "  the plate's texts fit inside it" "$(jq -c '[.left >= 0, .right <= .width]' <<<"$p")" '[true,true]'
+log "    plate: $p"
 
-log "## 4. no dry field: nothing"
-for id in u8004 u8008; do
+log "## 4. a robot card without a passed dry run: NO DRY RUN on the plate"
+for id in u8009 u8010 u8011 u8012 u8013 u8014; do
   pick $id
-  check "$id: no pill, no line" "$(pills | jq -c 'map(select(startswith("DRY")))') $(info 'NO DRY RUN')" '[] none'
+  check "$id ($(jq -c --arg id $id '.items[] | select(.id == $id) | .dry // "no dry"' $S/fake/fixture_dry.json)): plate says NO DRY RUN; no pill, no line" \
+    "$(plated) $(pills | jq -c 'map(select(startswith("DRY")))') $(info 'NO DRY RUN:')" '1 [] none'
 done
 
-log "## 5. the reason is plain text"
+log "## 5. no dry field on other cards: nothing"
+for id in u8004 u8008; do
+  pick $id
+  check "$id: no pill, no line, no plate" "$(pills | jq -c 'map(select(startswith("DRY")))') $(info 'NO DRY RUN') $(plated)" '[] none none'
+done
+
+log "## 6. the reason is plain text"
 pick u8005
 i=$(info 'NO DRY RUN')
 check "u8005: <b> and &amp; shown literally" "$(field "$i" text)" 'NO DRY RUN: <b>not bold</b> &amp; <i>not italic</i>'
 check "  as PlainText (0)" "$(field "$i" format)" 0
 
-log "## 6. a 300-character reason wraps inside the panel"
+log "## 7. a 300-character reason wraps inside the panel"
 pick u8006
-i=$(info 'NO DRY RUN')
+i=$(info 'NO DRY RUN:')
 check "u8006: the whole reason" "$(field "$i" text | wc -c)" $(( 12 + 300 + 1 ))
 check "  wraps (3 lines or more)" "$(( $(field "$i" lines) >= 3 ))" 1
 check "  its lines fit its width, and it fits the column" \

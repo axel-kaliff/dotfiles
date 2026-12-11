@@ -55,6 +55,8 @@ Panel {
   readonly property bool isRobot: card !== null && card.risk === "robot"
   // A command card's dry-run receipt from queue.sh, {at, none}; null when the card has none.
   readonly property var dry: card !== null && card.dry ? card.dry : null
+  // Only a recorded pass counts: until hq sends one, a robot card's plate says NO DRY RUN.
+  readonly property bool dryPassed: dry !== null && !!dry.at
   // The selected entry's own queue, r2d2's while nothing is selected: it
   // sends, goes stale and opens its web page apart from the other.
   readonly property var queue: queues.filter(function (q) { return q.host === (root.entry ? root.entry.host : "r2d2") })[0] || null
@@ -897,12 +899,14 @@ Panel {
                       font.pixelSize: Style.font.body
                       font.letterSpacing: 2
                     }
+                    Text { visible: !root.dryPassed; text: "·"; color: robotText.color; font: robotText.font }
+                    Text { visible: !root.dryPassed; text: "NO DRY RUN"; color: robotText.color; font: robotText.font }
                   }
                 }
 
                 Pill {
                   visible: text !== ""
-                  text: root.dry && root.dry.at !== null ? "DRY PASS " + root.clock(root.dry.at) : ""
+                  text: root.dryPassed ? "DRY PASS " + root.clock(root.dry.at) : ""
                   tint: tones.ok
                   ink: tones
                 }
@@ -910,7 +914,7 @@ Panel {
                 Text {
                   visible: text !== ""
                   width: parent.width
-                  text: root.dry && root.dry.none !== null ? "NO DRY RUN: " + root.dry.none : ""
+                  text: root.dry && root.dry.none ? "NO DRY RUN: " + root.dry.none : ""
                   textFormat: Text.PlainText
                   wrapMode: Text.Wrap
                   color: root.isRobot ? tones.bloodLight : tones.soapstone
