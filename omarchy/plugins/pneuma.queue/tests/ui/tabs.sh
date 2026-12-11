@@ -4,7 +4,9 @@
 # gloss beside the shown one in eva; on the sessions tab the queue's keys post
 # nothing and j/k move the sessions' selection, not the cards'; w and t work on
 # both; Esc closes; the panel opens on the queue tab while a card is open, else
-# on the tab used last. Fake servers only.
+# on the tab used last; a switch, by click or key, takes the keys from the
+# reply field, and back on the queue tab a card waits 400 ms for a again. Fake
+# servers only.
 source "$(dirname "$0")/lib.sh"
 guard
 
@@ -22,6 +24,7 @@ shown() { [[ $($H/ipc.sh where "$1") != none ]] && echo shown || echo absent; }
 # glosses: which tab word has its kanji beside it ("none" in Dark Souls).
 glosses() { echo "$(shown 待ち行列) $(shown セッション)"; }
 webs() { grep -c . $W/logs/xdg-open.log 2>/dev/null || echo 0; }
+keys() { [[ $($H/ipc.sh focusItem) == TextField* ]] && echo field || echo panel; }
 
 log ""
 log "## Tabs ($(date +%T)); plugin $PLUGIN; look $($H/ipc.sh theme)"
@@ -82,6 +85,37 @@ k l; reopen
 check "no card open: reopens on the sessions tab" "$(tab)" sessions
 k h; reopen
 check "and on the queue tab when that was last" "$(tab)" queue
+
+log "## 5. a switch takes the keys from the reply field"
+both fixture_sessions.json fixture_sessions_pneuma.json
+[[ $(tab) == queue ]] || k h
+sel r2d2/u3001; k /; sleep 0.3
+check "/ on a question: the reply field has the keys" "$(keys)" field
+mark; pmark
+click SESSIONS
+check "a click on SESSIONS: the sessions tab, the keys with the panel" "$(tab) $(keys)" "sessions panel"
+k j; $H/key.sh -k Return; sleep 1
+check "  j and Return there post nothing; the card's draft stays empty" "$(nnew) $(pnew) [$(st draft)]" "0 0 []"
+k k; k h
+sel r2d2/u3002; k /; sleep 0.3; mark; pmark
+click SESSIONS; k h
+check "/, a click on SESSIONS, then h: the queue tab, the keys with the panel" "$(tab) $(keys)" "queue panel"
+k l; k j; $H/key.sh -k Return; sleep 1
+check "  then l, j and Return post nothing; the card's draft stays empty" "$(nnew) $(pnew) [$(st draft)]" "0 0 []"
+k k; k h
+
+log "## 6. back on the queue tab, a card that came meanwhile waits 400 ms for a"
+both fixture_empty.json fixture_empty.json
+k l
+python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); d["items"]=[c for c in d["items"] if c["status"] != "open" or c.get("risk") == "robot"]; json.dump(d, open(sys.argv[2], "w"))' \
+  $S/fake/fixture_runs.json $S/fake/fixture_robot.json
+load fixture_robot.json; $H/ipc.sh refresh
+for _ in $(seq 20); do [[ $(st cards) != 0 ]] && break; sleep 0.25; done; sleep 1
+check "a robot card came while the sessions tab was shown: it is selected" "$(tab) $(st selectedId)" "sessions u6004"
+mark; $H/key.sh -k h -k a; sleep 1
+check "h then a at once: nothing posted" "$(nnew)" 0
+k a; sleep 1
+check "a after 400 ms: the run posted" "$(since | grep -c '"path": "/api/queue/run"')" 1
 
 check "harness log has no QML warnings" "$(qlog | grep -c .)" 0
 log "## end of tabs: $(sed -n "$(grep -n "^## Tabs (" $R | tail -1 | cut -d: -f1),\$p" $R | grep -c '^  PASS ') PASS, $(sed -n "$(grep -n "^## Tabs (" $R | tail -1 | cut -d: -f1),\$p" $R | grep -c '^  FAIL ') FAIL"
