@@ -103,8 +103,11 @@ check "only the pneuma override set: pneuma poll reaches its server" \
 NS=$T/ns
 mkdir -p "$NS/home/.local/bin"
 printf '#!/bin/bash\n# Test stub for ssh: ignores the options and host, runs the remote command here.\nexec bash -s\n' >"$NS/home/.local/bin/ssh"
-chmod +x "$NS/home/.local/bin/ssh"
-[[ $(env PATH="$NS/home/.local/bin:$PATH" bash -c 'command -v ssh') == "$NS/home/.local/bin/ssh" ]] || { echo "ABORT: the ssh stub is not first on PATH"; exit 1; }
+printf '#!/bin/sh\n# Test stub for notify-send: the notices of the polls here never reach the desktop.\n' >"$NS/home/.local/bin/notify-send"
+chmod +x "$NS/home/.local/bin/ssh" "$NS/home/.local/bin/notify-send"
+for stub in ssh notify-send; do
+  [[ $(env PATH="$NS/home/.local/bin:$PATH" bash -c "command -v $stub") == "$NS/home/.local/bin/$stub" ]] || { echo "ABORT: the $stub stub is not first on PATH"; exit 1; }
+done
 isolated() {
   timeout 60 unshare -rn bash -c '
     ns=$1 host=$2 port=$3 verb=$4 tests=$5 plugin=$6; shift 6

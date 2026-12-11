@@ -1,7 +1,8 @@
 # Tests
 
 Run a request suite from anywhere: `bash tests/hosts.sh` (also `headers.sh`, `dry.sh`, `contract.sh`,
-`sessions.sh`, `private.sh`, `qml.sh`); each exits 1 on any FAIL.
+`sessions.sh`, `notify.sh`, `private.sh`, `qml.sh`); each exits 1 on any FAIL. Notices go to a
+`notify-send` stub, never the desktop.
 
 Needs hq installed at `~/.local/bin/hq` (each suite starts its own `hq dash serve` on a temp
 state dir), `python3`, `curl`, `jq`, for `hosts.sh` `unshare` with user namespaces, and for
