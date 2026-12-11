@@ -2,6 +2,7 @@
 Description=hq dashboard and queue (local)
 
 [Service]
+Environment=HQ_CLAUDE_BIN=%h/.local/share/mise/installs/claude/latest/claude
 ExecStart=%h/.local/bin/hq dash serve --port 8766
 Restart=on-failure
 RestartSec=5
