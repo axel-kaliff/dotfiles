@@ -182,9 +182,13 @@ Item {
     running: true
     stdout: StdioCollector { id: cachedOut }
     onExited: {
-      if (root.loaded || cachedOut.text.trim() === "" || !root.applyOpen(cachedOut.text)) return
+      if (root.loaded || cachedOut.text.trim() === "") return
+      // A poll that failed before the cache was read keeps its count and reason.
+      var failures = root.failures, reason = root.reason
+      if (!root.applyOpen(cachedOut.text)) return
       root.stale = true
-      root.reason = "not refreshed yet"
+      root.failures = failures
+      root.reason = failures > 0 ? reason : "not refreshed yet"
       root.lastGoodAt = JSON.parse(cachedOut.text).seen
     }
   }
