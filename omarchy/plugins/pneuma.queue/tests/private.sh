@@ -15,6 +15,9 @@ answer_file r2d2 $K1 "Sample answer title"$'\n'"The second line, $ANSWERED."
 echo "## Privacy: queue.sh against the fake (${URL[r2d2]})"
 
 leaks() { grep -c -e "$SAID" -e "$ANSWERED" "$@"; }
+# A file of the last reply's keys already there, so the cards are announced too
+# (the first poll after a boot records them without a notice).
+mkdir -p "$T/run/pneuma-queue-test" && echo '[]' >"$T/run/pneuma-queue-test/notified-r2d2.json"
 o=$(q r2d2 poll 2>"$T/err")
 check "poll: exit 0, the ask canary in its reply" "$? $(grep -c "$SAID" <<<"$o")" "0 1"
 check "  its stderr holds neither canary" "$(leaks "$T/err")" 0
