@@ -238,6 +238,12 @@ Panel {
 
   function clock(t) { return Qt.formatTime(new Date(stamp(t)), "HH:mm") }
 
+  // A dry run's time, with its date (12-10 14:05) when it is not from today.
+  function dryClock(t) {
+    var day = new Date(stamp(t)).toDateString() === new Date(now).toDateString()
+    return (day ? "" : Qt.formatDate(new Date(stamp(t)), "MM-dd") + " ") + clock(t)
+  }
+
   function rcText(rc) { return rc === null ? "did not start" : "rc " + rc }
 
   function runCaption(status, rc, since) {
@@ -906,7 +912,7 @@ Panel {
 
                 Pill {
                   visible: text !== ""
-                  text: root.dryPassed ? "DRY PASS " + root.clock(root.dry.at) : ""
+                  text: root.dryPassed ? "DRY PASS " + root.dryClock(root.dry.at) : ""
                   tint: tones.ok
                   ink: tones
                 }

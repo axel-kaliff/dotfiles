@@ -1,9 +1,10 @@
 #!/bin/bash
 # hq's dry-run receipt on command cards: queue.sh passes `dry` through as
-# {at, none}; the detail view shows a "DRY PASS HH:MM" pill in the ok tone, or
-# "NO DRY RUN: <reason>" in the attention tone, in the alarm tone directly
-# under the plate on a robot card; a robot card without a passed dry run says
-# NO DRY RUN on its plate; nothing else without `dry`. Fake servers only.
+# {at, none}; the detail view shows a "DRY PASS HH:MM" pill in the ok tone, with
+# the date when not from today, or "NO DRY RUN: <reason>" in the attention
+# tone, in the alarm tone directly under the plate on a robot card; a robot
+# card without a passed dry run says NO DRY RUN on its plate; nothing else
+# without `dry`. Fake servers only.
 source "$(dirname "$0")/lib.sh"
 guard
 RT=$S/dev/rt-dry-$$; mkdir -p $RT
@@ -13,8 +14,8 @@ field() { python3 -c 'import json,sys; s=sys.argv[1]; print("none" if s == "none
 pills() { $H/ipc.sh detailPills; }
 pick() { sel "$1"; sleep 0.5; }
 dry() { python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print([c for c in d["items"] if c["id"]==sys.argv[2]][0]["dry"][sys.argv[3]])' $S/fake/fixture_dry.json "$1" "$2"; }
-# pass <id>: the pill its dry run's time should give.
-pass() { date -d "$(dry "$1" at)" +'DRY PASS %H:%M'; }
+# pass <id>: the pill its dry run's time should give, with the date when not from today.
+pass() { local at; at=$(dry "$1" at); [[ $(date -d "$at" +%F) == $(date +%F) ]] && date -d "$at" +'DRY PASS %H:%M' || date -d "$at" +'DRY PASS %m-%d %H:%M'; }
 # plated: "1" when the robot plate says NO DRY RUN, "0" when it does not, "none" without a plate.
 plated() { local p; p=$($H/ipc.sh plate); [[ $p == none ]] && echo none || jq -r '[.texts[] | select(. == "NO DRY RUN")] | length' <<<"$p"; }
 
