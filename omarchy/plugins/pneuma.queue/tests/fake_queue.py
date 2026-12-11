@@ -226,7 +226,8 @@ def widget() -> bytes:
     reply = {
         "open": sorted(
             (open_card(card) for card in cards if card["status"] == "open"),
-            key=lambda card: card["created"],
+            # A gate may have no created time: first, as jq's sort_by puts null.
+            key=lambda card: (card["created"] is not None, card["created"] or ""),
         ),
         "runs": [run_card(card) for card in running + ended],
         "sessions": STATE.get("sessions", []),
