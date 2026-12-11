@@ -31,6 +31,7 @@ TOKEN = (STATE_DIR / "token").read_text().strip()
 POSTS = STATE_DIR / "posts.log"
 CTL = STATE_DIR / "ctl.log"
 ID_RE = re.compile(r"^[ug][0-9]{1,9}$")
+HOST_RE = re.compile(r"(?:127\.0\.0\.1|localhost|\[::1\])(?::[0-9]+)?")
 STATE: dict = {"items": [], "gates": [], "name": ""}
 
 
@@ -84,8 +85,6 @@ def answer(body: dict):
         return 400, {"error": "invalid queue fields"}
     if not ID_RE.match(body["id"]):
         return 400, {"error": "invalid queue fields"}
-    if body["option"] == "" and body["text"] == "":
-        return 400, {"error": "choose an option or write an answer"}
     card = find(body["id"])
     if card is None:
         return 404, {"error": "unknown item"}
@@ -93,10 +92,11 @@ def answer(body: dict):
         mode() == "refuse-answer"
         or card["kind"] != "question"
         or card["status"] != "open"
+        or body["option"] not in ["", *(card.get("options") or [])]
     ):
         return 409, {"error": "not an open question"}
-    if body["option"] not in ["", *(card["options"] or [])]:
-        return 400, {"error": "option is not one of the card's options"}
+    if body["option"] == "" and not body["text"].strip():
+        return 400, {"error": "choose an option or write an answer"}
     card["status"] = "answered"
     card["answer"] = {"option": body["option"], "text": body["text"]}
     return 200, {"status": "answered"}
@@ -126,7 +126,7 @@ def run(body: dict):
         return 404, {"error": "unknown item"}
     if mode() == "refuse-run":
         return 409, {"error": "refused: the test server blocks every run in this mode"}
-    # The live server runs a gate exactly as a command (coordinator, 2026-12-10).
+    # The live server runs a gate exactly as a command.
     if card["kind"] not in ("command", "gate") or card["status"] != "open":
         return 409, {"error": "not an open command"}
     if body["sha256"] != card["sha256"] or body["sha256"] != digest(card):
@@ -163,10 +163,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
         values = self.headers.get_all("Authorization") or []
         return values == [f"Bearer {TOKEN}"]
 
+    def host_ok(self) -> bool:
+        hosts = self.headers.get_all("Host") or []
+        return len(hosts) == 1 and HOST_RE.fullmatch(hosts[0]) is not None
+
     def do_GET(self) -> None:
         url = urllib.parse.urlparse(self.path)
         if url.path.startswith("/ctl/"):
             self.control(url)
+            return
+        if not self.host_ok():
+            self.reply(403, {"error": "forbidden host"})
             return
         if mode() == "slow":
             time.sleep(30)
@@ -206,18 +213,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
             "origin": self.headers.get("Origin"),
             "body": raw.decode("utf-8", "replace"),
         }
-        # The live server's POST header rules (coordinator, 2026-12-10); the 415
-        # message is a guess, the codes and the two 403 messages are not.
-        if length > 8192:
-            code, payload = 413, {"error": "request body too large"}
+        # The live server's POST rules, in its order.
+        if not self.host_ok():
+            code, payload = 403, {"error": "forbidden host"}
+        elif not record["auth_ok"]:
+            code, payload = 401, {"error": "unauthorized"}
         elif self.headers.get("Origin") != f"http://{self.headers.get('Host')}":
             code, payload = 403, {"error": "forbidden origin"}
         elif self.headers.get("Sec-Fetch-Site") not in (None, "same-origin"):
             code, payload = 403, {"error": "forbidden fetch site"}
         elif self.headers.get("Content-Type") != "application/json":
-            code, payload = 415, {"error": "unsupported media type"}
-        elif not record["auth_ok"]:
-            code, payload = 401, {"error": "unauthorized"}
+            code, payload = 415, {"error": "content type must be application/json"}
+        elif length > 8192:
+            code, payload = 413, {"error": "body exceeds 8192 bytes"}
         elif self.path not in ROUTES:
             code, payload = 404, {"error": "not found"}
         else:

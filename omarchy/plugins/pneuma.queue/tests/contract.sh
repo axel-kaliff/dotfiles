@@ -51,6 +51,7 @@ same "POST answer" POST /api/queue/answer "$(answer u3001 'Teal (recommended)')"
 same "POST answer again" POST /api/queue/answer "$(answer u3001 'Teal (recommended)')"
 same "POST answer, an option the card lacks" POST /api/queue/answer "$(answer u3002 Nope)"
 same "POST answer, no option and no text" POST /api/queue/answer "$(answer u3002 '')"
+same "POST answer, no option and only spaces" POST /api/queue/answer "$(answer u3002 '' "   ")"
 same "POST answer, an extra field" POST /api/queue/answer '{"id":"u3002","option":"","text":"x","more":1}'
 same "POST answer, a bad id" POST /api/queue/answer "$(answer x1 '' text)"
 same "POST reject a question" POST /api/queue/reject '{"id":"u3002"}'
@@ -61,6 +62,7 @@ same "POST run" POST /api/queue/run "{\"id\":\"u3004\",\"sha256\":\"$(sha r2d2.j
 same "POST run again" POST /api/queue/run "{\"id\":\"u3004\",\"sha256\":\"$(sha r2d2.json u3004)\"}"
 same "POST without Origin" POST /api/queue/reject '{"id":"u3005"}' -origin
 same "POST with a foreign Origin" POST /api/queue/reject '{"id":"u3005"}' origin=http://example.invalid
+same "POST with a foreign Host" POST /api/queue/reject '{"id":"u3005"}' host=example.invalid
 same "POST with Sec-Fetch-Site cross-site" POST /api/queue/reject '{"id":"u3005"}' site=cross-site
 same "POST with Content-Type text/plain" POST /api/queue/reject '{"id":"u3005"}' type=text/plain
 same "POST without a token" POST /api/queue/reject '{"id":"u3005"}' -auth
