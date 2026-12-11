@@ -47,6 +47,8 @@ BarWidget {
     watchChanges: true
     printErrors: false
     onFileChanged: reload()
+    // Loaded before the first frame, so an eva bar never starts as Dark Souls.
+    Component.onCompleted: waitForJob()
     JsonAdapter { id: saved; property bool eva: false }
   }
   readonly property bool eva: saved.eva

@@ -1,7 +1,7 @@
 import QtQuick
 import qs.Commons
 
-// A caps serif label on a 2 px plate tinted by `tone`. `strong` fills the
+// A caps serif label on a plate tinted by `tone`. `strong` fills the
 // plate; `pending` (waiting on the server) pulses it.
 Rectangle {
   id: root

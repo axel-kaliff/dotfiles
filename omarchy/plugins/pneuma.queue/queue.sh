@@ -38,7 +38,7 @@ remote() {
   elif [[ $host == pneuma ]]; then
     printf 'URL=http://127.0.0.1:%s\nTOKEN=\n%s\n' "$port" "$script" | timeout 25 bash -s
   else
-    printf '%s\n' "$script" | timeout 25 ssh -o BatchMode=yes -o ConnectTimeout=5 r2d2 bash -s
+    printf 'URL=\nTOKEN=\n%s\n' "$script" | timeout 25 ssh -o BatchMode=yes -o ConnectTimeout=5 r2d2 bash -s
   fi
 }
 

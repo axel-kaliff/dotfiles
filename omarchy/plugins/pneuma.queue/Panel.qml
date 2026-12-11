@@ -84,6 +84,8 @@ Panel {
   property bool changed: false
   // Set by a press of a and cleared by its real release, so a held key accepts once.
   property bool aHeld: false
+  // The same for Return on the key catcher; the reply field reads isAutoRepeat.
+  property bool enterHeld: false
   // The same for t, so a held t switches the look once.
   property bool tHeld: false
 
@@ -181,7 +183,7 @@ Panel {
       show()
       announce(unheralded.filter(function (r) { return Date.now() - root.stamp(r.result.at) < 60000 }))
       unheralded = []
-    } else { armed = false; aHeld = false; tHeld = false }
+    } else { armed = false; aHeld = false; tHeld = false; enterHeld = false }
   }
 
   function markViewed() {
@@ -287,7 +289,6 @@ Panel {
   readonly property int sendIndex: !isQuestion ? -1 : chosen >= 0 ? chosen : replyField.text === "" ? queue.recIndex(card) : -1
 
   function sendAnswer() {
-    if (!isQuestion || !live) return
     var text = replyField.text
     if (sendIndex < 0 && text === "") {
       error = "choose an option or write an answer"
@@ -332,7 +333,7 @@ Panel {
       target: modelData
       function onPosted(ok, id, route, message) {
         if (!ok) {
-          root.error = modelData.host + " " + id + ": " + message
+          root.error = (message.indexOf(modelData.host) < 0 ? modelData.host + " " : "") + id + ": " + message
           shake.restart()
           return
         }
@@ -376,6 +377,7 @@ Panel {
         if (event.text !== "d" || event.isAutoRepeat) root.armed = false
         if (event.text === "a" && !event.isAutoRepeat) root.aHeld = false
         if (event.text === "t" && !event.isAutoRepeat) root.tHeld = false
+        if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !event.isAutoRepeat) root.enterHeld = false
       }
       // With no card open, Esc first puts a selected run away for the bonfire.
       onCloseRequested: {
@@ -383,7 +385,7 @@ Panel {
         else root.close()
       }
       onMoveRequested: function (dx, dy) { if (dy !== 0) root.move(dy) }
-      onReturnRequested: if (root.isQuestion) root.sendAnswer()
+      onReturnRequested: if (root.isQuestion && !root.enterHeld) { root.enterHeld = true; root.accept() }
       onTabRequested: if (root.isQuestion && root.live) replyField.forceActiveFocus()
       onTextKey: function (text, modifiers) {
         if (modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
@@ -626,8 +628,12 @@ Panel {
                   PauseAnimation { duration: 200 }
                   NumberAnimation { property: "y"; duration: 300; easing.type: Easing.OutCubic }
                 }
+                NumberAnimation { properties: "rise,shown"; to: 1; duration: 360 }
               }
-              move: Transition { NumberAnimation { property: "y"; duration: 300; easing.type: Easing.OutCubic } }
+              move: Transition {
+                NumberAnimation { property: "y"; duration: 300; easing.type: Easing.OutCubic }
+                NumberAnimation { properties: "rise,shown"; to: 1; duration: 360 }
+              }
 
               delegate: Item {
                 id: row
@@ -1132,7 +1138,13 @@ Panel {
                   border.color: replyField.activeFocus ? tones.gold : tones.alpha(tones.border, 0.9)
                 }
                 onTextChanged: root.drafts[root.selectedId] = text
-                onAccepted: root.sendAnswer()
+                // The field is disabled while its answer is sent, so its Return release
+                // never arrives: a held Return is told by isAutoRepeat instead.
+                Keys.onPressed: function (event) {
+                  if (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter) return
+                  event.accepted = true
+                  if (!event.isAutoRepeat) root.accept()
+                }
                 Keys.onEscapePressed: keyCatcher.forceActiveFocus()
               }
 
@@ -1180,7 +1192,7 @@ Panel {
                   tone: tones.gold
                   strong: true
                   ink: tones
-                  onClicked: root.sendAnswer()
+                  onClicked: root.accept()
                 }
                 EmberButton {
                   visible: root.card !== null && !root.isQuestion
