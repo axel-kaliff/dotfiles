@@ -6,7 +6,7 @@ import qs.Commons
 import qs.Ui
 
 // Test harness: a stub bar hosting the real pneuma.queue BarWidget on one
-// output of the nested test compositor. Scratch only.
+// output of the nested test compositor.
 ShellRoot {
   id: shell
 
@@ -57,12 +57,6 @@ ShellRoot {
       color: Qt.rgba(1, 1, 1, 0.08)
     }
 
-    // The look on the bar's first frame: the first animation tick, which comes just before it is drawn.
-    FrameAnimation {
-      running: true
-      onTriggered: { shell.frameEva = widgetLoader.item ? widgetLoader.item.eva === true : null; running = false }
-    }
-
     Loader {
       id: widgetLoader
       anchors.right: parent.right
@@ -104,7 +98,6 @@ ShellRoot {
   property var hooked: null
   property var aLog: []
   property bool firstEva: false
-  property var frameEva: null
   property var hookedRuns: null
   property var endedLog: []
 
@@ -222,7 +215,7 @@ ShellRoot {
 
     // The look: the widget's eva, the panel's Tones.eva, and which bar icon shows.
     function theme(): string {
-      var out = { widget: shell.widget() ? shell.widget().eva : null, first: shell.firstEva, frame: shell.frameEva }
+      var out = { widget: shell.widget() ? shell.widget().eva : null, first: shell.firstEva }
       var p = shell.panel()
       var t = p ? shell.findChild(p, function (c) { return c.serif !== undefined && c.alpha !== undefined }) : null
       out.panel = t ? t.eva : null
@@ -287,7 +280,6 @@ ShellRoot {
       walk(shell.topItem())
       return n
     }
-    function toggle(): void { if (shell.widget()) shell.widget().togglePanel() }
     function open(): void { if (shell.widget()) shell.widget().open() }
     function close(): void { if (shell.widget()) shell.widget().close() }
     function refresh(): void { shell.queues().forEach(function (q) { q.refresh() }) }
@@ -419,14 +411,6 @@ ShellRoot {
       var top = w ? w.focusTarget : null
       while (top && top.parent) top = top.parent
       return String(!!(p && p.opened && top && top.activeFocus))
-    }
-    function debug(): string {
-      var p = shell.panel()
-      var w = shell.keyWindow()
-      var out = { panel: !!p, win: !!w, kids: [] }
-      if (p) for (var i = 0; i < p.data.length; i++) out.kids.push(String(p.data[i]))
-      if (w) { var top = w.focusTarget; while (top && top.parent) top = top.parent; out.top = String(top); out.af = top ? top.activeFocus : null; out.catcher = w.focusTarget.activeFocus; out.open = w.open }
-      return JSON.stringify(out)
     }
     // The deepest item holding active focus in the panel window.
     function focusItem(): string {
