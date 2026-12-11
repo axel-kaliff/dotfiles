@@ -106,5 +106,11 @@ k t; sleep 0.6
 check "t again: back" "$(look widget) $(st tab) $(nses)" "$before sessions True 9 4"
 k h; pload fixture_empty.json; $H/ipc.sh refresh; sleep 1
 
+log "## 8. the run's own look again, for the suites after this one"
+own=$([[ ${THEME:-} == eva ]] && echo True || echo False)
+echo "{\"eva\": ${own,,}}" > $TF.tmp && mv $TF.tmp $TF
+for _ in $(seq 20); do [[ $(look widget) == "$own" ]] && break; sleep 0.25; done
+check "widget, panel and file in the look the run started with" "$(look widget panel) $(saved)" "$own $own $own"
+
 check "harness log has no QML warnings" "$(qlog | grep -c .)" 0
 log "## end of theme switch: $(sed -n "$(grep -n "^## Theme switch" $R | tail -1 | cut -d: -f1),\$p" $R | grep -c '^  PASS ') PASS, $(sed -n "$(grep -n "^## Theme switch" $R | tail -1 | cut -d: -f1),\$p" $R | grep -c '^  FAIL ') FAIL"
