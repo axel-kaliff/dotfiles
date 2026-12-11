@@ -1,0 +1,456 @@
+import QtQuick
+import Quickshell
+import Quickshell.Io
+import Quickshell.Wayland
+import qs.Commons
+import qs.Ui
+
+// Test harness: a stub bar hosting the real pneuma.queue BarWidget on one
+// output of the nested test compositor. Scratch only.
+ShellRoot {
+  id: shell
+
+  readonly property string pluginDir: Quickshell.env("QTEST_PLUGIN")
+  readonly property string outputName: Quickshell.env("QTEST_OUTPUT") || "QLAPTOP"
+
+  PanelWindow {
+    id: barWindow
+    screen: Quickshell.screens.find(function (s) { return s.name === shell.outputName }) || null
+    anchors { top: true; left: true; right: true }
+    implicitHeight: Style.bar.sizeHorizontal
+    color: Color.bar.background
+    WlrLayershell.namespace: "qtest-bar"
+
+    QtObject {
+      id: barApi
+      property color foreground: Color.bar.text
+      property color barForeground: Color.bar.text
+      property color background: Color.bar.background
+      property color urgent: Color.bar.active
+      property string fontFamily: Style.font.family
+      property string position: "top"
+      property bool vertical: false
+      property int barSize: Style.bar.sizeHorizontal
+      property bool foregroundAnimationEnabled: true
+      property var activePopout: null
+      property var clickTargets: []
+      property var cards: ({})
+      function barSizeFor(name) { return barSize }
+      function showTooltip(target, text) {}
+      function hideTooltip(target) {}
+      function registerClickTarget(t) { clickTargets = clickTargets.concat([t]) }
+      function unregisterClickTarget(t) { clickTargets = clickTargets.filter(function (x) { return x !== t }) }
+      function requestPopout(owner) { activePopout = owner }
+      function releasePopout(owner) { if (activePopout === owner) activePopout = null }
+      function notePopoutCard(card) {}
+      function popoutCardFor(owner) { return null }
+      function switchPanelFrom(owner, d) { return false }
+      function targetBelongsToWindow(t, w) { return true }
+      function moduleWidgets(id) { return widgetLoader.item ? [widgetLoader.item] : [] }
+    }
+
+    Rectangle {
+      anchors.left: parent.left
+      anchors.leftMargin: 12
+      anchors.verticalCenter: parent.verticalCenter
+      width: 180; height: 10; radius: 5
+      color: Qt.rgba(1, 1, 1, 0.08)
+    }
+
+    // The look on the bar's first frame: the first animation tick, which comes just before it is drawn.
+    FrameAnimation {
+      running: true
+      onTriggered: { shell.frameEva = widgetLoader.item ? widgetLoader.item.eva === true : null; running = false }
+    }
+
+    Loader {
+      id: widgetLoader
+      anchors.right: parent.right
+      anchors.rightMargin: Style.space(90)
+      anchors.verticalCenter: parent.verticalCenter
+      source: "file://" + shell.pluginDir + "/BarWidget.qml"
+      // The look the widget had when it was created: false here means a Dark Souls first frame.
+      onLoaded: { item.bar = barApi; shell.firstEva = item.eva === true }
+    }
+  }
+
+  function findChild(object, test) {
+    if (!object) return null
+    var kids = object.data || []
+    for (var i = 0; i < kids.length; i++) if (kids[i] && test(kids[i])) return kids[i]
+    return null
+  }
+  function widget() { return widgetLoader.item }
+  function panel() {
+    var loader = findChild(widget(), function (c) { return c.item !== undefined && c.item && c.item.aHeld !== undefined })
+    return loader ? loader.item : null
+  }
+  // A host's queue (r2d2 by default); a plugin from before hosts has one queue, taken as r2d2's.
+  function queue(host) { return findChild(widget(), function (c) { return c.cards !== undefined && c.refresh !== undefined && (c.host || "r2d2") === (host || "r2d2") }) }
+  function queues() { return (widget() ? widget().data : []).filter(function (c) { return c && c.cards !== undefined && c.refresh !== undefined }) }
+  function topItem() {
+    var w = shell.keyWindow()
+    var top = w ? w.focusTarget : null
+    while (top && top.parent) top = top.parent
+    return top
+  }
+  function isPill(item) { return item.ink !== undefined && item.tint !== undefined && item.text !== undefined }
+  function keyWindow() {
+    var p = panel()
+    return findChild(p, function (c) { return c.focusTarget !== undefined && c.contentItem !== undefined })
+  }
+
+  // Each a the panel's key catcher passes on, logged after the panel handled it.
+  property var hooked: null
+  property var aLog: []
+  property bool firstEva: false
+  property var frameEva: null
+  property var hookedRuns: null
+  property var endedLog: []
+
+  IpcHandler {
+    target: "qtest"
+
+    function hookKeys(): void {
+      var w = shell.keyWindow(); var c = w ? w.focusTarget : null
+      if (!c || shell.hooked === c) return
+      shell.hooked = c
+      c.textKey.connect(function (text) {
+        if (text !== "a") return
+        var p = shell.panel(); var q = shell.queue(); var t = Date.now()
+        var l = shell.aLog
+        l.push({ t: t, sinceShown: t - p.shownAt, sending: q.sending, sel: p.selectedId })
+        shell.aLog = l
+      })
+    }
+    function aLog(): string { return JSON.stringify(shell.aLog) }
+    // Each runsEnded the queue emits, by id and status.
+    function hookRuns(): void {
+      var q = shell.queue()
+      if (!q || shell.hookedRuns === q) return
+      shell.hookedRuns = q
+      q.runsEnded.connect(function (ended) {
+        var l = shell.endedLog
+        l.push(ended.map(function (r) { return r.id + ":" + r.status }).join(" "))
+        shell.endedLog = l
+      })
+    }
+    function endedLog(): string { return JSON.stringify(shell.endedLog) }
+    // The output box of the selected run: its scroll and wrap.
+    function outBox(top: string): string {
+      var p = shell.panel()
+      var out = p && p.run && p.run.result ? (p.run.result.output || "(no output)") : null
+      var w = shell.keyWindow()
+      var root = w ? w.focusTarget : null
+      while (root && root.parent) root = root.parent
+      var found = null
+      function walk(item) {
+        if (found || !item || !item.visible) return
+        if (item.text === out && item.lineCount !== undefined && item.selectByMouse !== undefined) { found = item; return }
+        var kids = item.children || []
+        for (var i = 0; i < kids.length; i++) walk(kids[i])
+      }
+      if (out !== null) walk(root)
+      if (!found) return "none"
+      var f = found.parent.parent
+      if (top !== "keep") f.contentY = Number(top)
+      return JSON.stringify({ contentY: Math.round(f.contentY), contentHeight: Math.round(f.contentHeight), height: Math.round(f.height),
+        atEnd: Math.abs(f.contentY - Math.max(0, f.contentHeight - f.height)) < 1, lineCount: found.lineCount,
+        contentWidth: Math.round(found.contentWidth), width: Math.round(found.width), boxWidth: Math.round(f.width),
+        plain: found.text === out, textLength: found.text.length,
+        centre: (function () { var pt = f.mapToItem(null, f.width / 2, f.height / 2); return Math.round(pt.x) + " " + Math.round(pt.y) })() })
+    }
+    // The empty-state art of the current look (Bonfire, or HexField in eva): shown,
+    // animating, lit, and the x of its centre in the window.
+    function bonfire(): string {
+      var w = shell.keyWindow()
+      var top = w ? w.focusTarget : null
+      while (top && top.parent) top = top.parent
+      var found = null
+      var eva = shell.widget() && shell.widget().eva === true
+      function walk(item) {
+        if (found || !item) return
+        if (item.lit !== undefined && item.running !== undefined && (eva ? item.cells !== undefined : item.heat !== undefined)) { found = item; return }
+        var kids = item.children || []
+        for (var i = 0; i < kids.length; i++) walk(kids[i])
+      }
+      walk(top)
+      if (!found) return "none"
+      var pt = found.mapToItem(top, found.width / 2, 0)
+      return JSON.stringify({ visible: found.visible, running: found.running, lit: found.lit, x: Math.round(pt.x) })
+    }
+    // How many visible items show exactly `label`.
+    function count(label: string): int {
+      var w = shell.keyWindow()
+      var top = w ? w.focusTarget : null
+      while (top && top.parent) top = top.parent
+      var n = 0
+      function walk(item) {
+        if (!item || !item.visible) return
+        if (item.text === label && item.width > 0) n++
+        var kids = item.children || []
+        for (var i = 0; i < kids.length; i++) walk(kids[i])
+      }
+      walk(top)
+      return n
+    }
+    // The bar's count label and its shown icon (sword, or hex in eva).
+    function bar(): string {
+      var out = {}
+      function walk(item) {
+        if (!item) return
+        if (item.lit !== undefined && item.badge !== undefined) { if (item.visible) { out.lit = item.lit; out.animated = item.animated } }
+        else if (item.font !== undefined && item.text !== undefined && item.visible) out.count = item.text
+        var kids = item.children || []
+        for (var i = 0; i < kids.length; i++) walk(kids[i])
+      }
+      walk(shell.widget())
+      return JSON.stringify(out)
+    }
+    // The sword's stale badge and the bar button's tooltip.
+    function badge(): string {
+      var out = { tooltip: shell.widget().tooltip }
+      function walk(item) {
+        if (!item) return
+        if (item.lit !== undefined && item.badge !== undefined && item.visible) out.badge = item.badge
+        var kids = item.children || []
+        for (var i = 0; i < kids.length; i++) walk(kids[i])
+      }
+      walk(shell.widget())
+      return JSON.stringify(out)
+    }
+
+    // The look: the widget's eva, the panel's Tones.eva, and which bar icon shows.
+    function theme(): string {
+      var out = { widget: shell.widget() ? shell.widget().eva : null, first: shell.firstEva, frame: shell.frameEva }
+      var p = shell.panel()
+      var t = p ? shell.findChild(p, function (c) { return c.serif !== undefined && c.alpha !== undefined }) : null
+      out.panel = t ? t.eva : null
+      function walk(item) {
+        if (!item) return
+        if (item.lit !== undefined && item.badge !== undefined && item.visible) out.icon = item.heat !== undefined ? "sword" : "hex"
+        var kids = item.children || []
+        for (var i = 0; i < kids.length; i++) walk(kids[i])
+      }
+      walk(shell.widget())
+      return JSON.stringify(out)
+    }
+    // The list rows (cards and runs): how many, and the lowest fade-in (shown) and
+    // rise any of them sits at; both end at 1 once a row has arrived.
+    function fades(): string {
+      var out = { n: 0, minShown: 1, minRise: 1 }
+      function walk(item) {
+        if (!item) return
+        if (item.rise !== undefined && item.shown !== undefined && item.burn !== undefined) {
+          out.n++
+          out.minShown = Math.min(out.minShown, Math.round(item.shown * 1000) / 1000)
+          out.minRise = Math.min(out.minRise, Math.round(item.rise * 1000) / 1000)
+          return
+        }
+        var kids = item.children || []
+        for (var i = 0; i < kids.length; i++) walk(kids[i])
+      }
+      walk(shell.topItem())
+      return JSON.stringify(out)
+    }
+    // For pixel comparisons only: stills every random or clock-driven drawing
+    // (motes hidden, bonfire and bar sword pinned, the running-row pulse at 1).
+    // Breaks those bindings until the next restart.
+    function freeze(): string {
+      var n = 0
+      function walk(item) {
+        if (!item) return
+        if (item.motes !== undefined && item.sources !== undefined) { item.running = false; item.visible = false; n++; return }
+        if (item.heatTarget !== undefined && item.t !== undefined) { item.running = false; item.heat = 0.8; item.heatTarget = 0.8; item.t = 0; n++ }
+        if (item.lickA !== undefined) { item.animated = false; item.heat = 0.8; item.heatTarget = 0.8; item.lickA = 1; item.lickB = 1; item.sparks = [{ x: 0, y: 0, life: 0 }, { x: 0, y: 0, life: 0 }]; n++ }
+        var kids = item.children || []
+        for (var i = 0; i < kids.length; i++) walk(kids[i])
+      }
+      walk(shell.topItem())
+      walk(shell.widget())
+      var p = shell.panel()
+      if (p) {
+        (p.data || []).forEach(function (o) { if (o && o.interval === 100 && o.repeat !== undefined) { o.running = false; n++ } })
+        p.pulse = 1
+      }
+      return String(n)
+    }
+    // The header's status strip: how many 3x3 ticks exist (shown or not).
+    function ticks(): int {
+      var n = 0
+      function walk(item) {
+        if (!item) return
+        if (item.modelData !== undefined && item.width === 3 && item.height === 3) n++
+        var kids = item.children || []
+        for (var i = 0; i < kids.length; i++) walk(kids[i])
+      }
+      walk(shell.topItem())
+      return n
+    }
+    function toggle(): void { if (shell.widget()) shell.widget().togglePanel() }
+    function open(): void { if (shell.widget()) shell.widget().open() }
+    function close(): void { if (shell.widget()) shell.widget().close() }
+    function refresh(): void { shell.queues().forEach(function (q) { q.refresh() }) }
+    // One host's queue: its counts, state and the ids it holds.
+    function hostState(host: string): string {
+      var q = shell.queue(host)
+      if (!q) return "{}"
+      return JSON.stringify({ count: q.count, stale: q.stale, loaded: q.loaded, sending: q.sending, reason: q.reason,
+        doing: q.doing, cards: q.cards.map(function (c) { return c.id }).join(","), runs: q.runs.map(function (r) { return r.id + ":" + r.status }).join(",") })
+    }
+    // Every list row now made: its key, host, the text of its pill, selected, dot.
+    function rows(): string {
+      var out = []
+      function pillIn(item) {
+        if (!item || !item.visible) return null
+        if (shell.isPill(item)) return item.text
+        var kids = item.children || []
+        for (var i = 0; i < kids.length; i++) { var t = pillIn(kids[i]); if (t !== null) return t }
+        return null
+      }
+      function dotIn(item) {
+        if (!item) return false
+        if (item.text === "●" && item.visible) return true
+        var kids = item.children || []
+        for (var i = 0; i < kids.length; i++) if (dotIn(kids[i])) return true
+        return false
+      }
+      function walk(item) {
+        if (!item) return
+        if (item.cid !== undefined && item.key !== undefined && item.selected !== undefined) {
+          out.push({ key: item.key, host: item.host, pill: pillIn(item), selected: item.selected, dot: dotIn(item), y: Math.round(item.y) })
+          return
+        }
+        var kids = item.children || []
+        for (var i = 0; i < kids.length; i++) walk(kids[i])
+      }
+      walk(shell.topItem())
+      out.sort(function (a, b) { return a.y - b.y })
+      return JSON.stringify(out)
+    }
+    // The texts of the visible pills outside the list rows: the detail header's (and "recommended").
+    function detailPills(): string {
+      var out = []
+      function walk(item) {
+        if (!item || !item.visible || item.cid !== undefined) return
+        if (shell.isPill(item)) { out.push(item.text); return }
+        var kids = item.children || []
+        for (var i = 0; i < kids.length; i++) walk(kids[i])
+      }
+      walk(shell.topItem())
+      return JSON.stringify(out)
+    }
+    // The tint of the first visible pill showing exactly `label`, or "none".
+    function pillTint(label: string): string {
+      var found = null
+      function walk(item) {
+        if (found || !item || !item.visible) return
+        if (shell.isPill(item) && item.text === label) { found = item; return }
+        var kids = item.children || []
+        for (var i = 0; i < kids.length; i++) walk(kids[i])
+      }
+      walk(shell.topItem())
+      return found ? String(found.tint) : "none"
+    }
+    // A colour token of the panel's current look (Tones.qml), e.g. ok, soapstone, bloodLight.
+    function tone(name: string): string {
+      var p = shell.panel()
+      var t = p ? shell.findChild(p, function (c) { return c.serif !== undefined && c.alpha !== undefined }) : null
+      return t ? String(t[name]) : "none"
+    }
+    // The first visible text item whose text starts with `prefix`: its text, format,
+    // colour, wrap and fit in its column, and where it sits among the column's visible
+    // items next to the robot warning plate (-1 when there is none).
+    function textInfo(prefix: string): string {
+      var found = null
+      function walk(item) {
+        if (found || !item || !item.visible) return
+        if (typeof item.text === "string" && item.textFormat !== undefined && item.text.indexOf(prefix) === 0 && item.width > 0) { found = item; return }
+        var kids = item.children || []
+        for (var i = 0; i < kids.length; i++) walk(kids[i])
+      }
+      walk(shell.topItem())
+      if (!found) return "none"
+      function holds(item, label) {
+        if (!item) return false
+        if (item.text === label) return true
+        var kids = item.children || []
+        for (var i = 0; i < kids.length; i++) if (holds(kids[i], label)) return true
+        return false
+      }
+      var shown = (found.parent.children || []).filter(function (c) { return c.visible && c.height > 0 })
+      var plate = -1
+      for (var i = 0; i < shown.length; i++) if (holds(shown[i], "ACCEPTING THIS MOVES THE ROBOT")) plate = i
+      return JSON.stringify({ text: found.text, format: found.textFormat, color: String(found.color), lines: found.lineCount,
+        width: Math.round(found.width), contentWidth: Math.round(found.contentWidth), x: Math.round(found.x),
+        columnWidth: Math.round(found.parent.width), index: shown.indexOf(found), plate: plate })
+    }
+    // "true" only while the harness panel is open and its window holds keyboard focus.
+    function focus(): string {
+      var w = shell.keyWindow()
+      var p = shell.panel()
+      var top = w ? w.focusTarget : null
+      while (top && top.parent) top = top.parent
+      return String(!!(p && p.opened && top && top.activeFocus))
+    }
+    function debug(): string {
+      var p = shell.panel()
+      var w = shell.keyWindow()
+      var out = { panel: !!p, win: !!w, kids: [] }
+      if (p) for (var i = 0; i < p.data.length; i++) out.kids.push(String(p.data[i]))
+      if (w) { var top = w.focusTarget; while (top && top.parent) top = top.parent; out.top = String(top); out.af = top ? top.activeFocus : null; out.catcher = w.focusTarget.activeFocus; out.open = w.open }
+      return JSON.stringify(out)
+    }
+    // The deepest item holding active focus in the panel window.
+    function focusItem(): string {
+      var w = shell.keyWindow()
+      var top = w ? w.focusTarget : null
+      while (top && top.parent) top = top.parent
+      var deepest = null
+      function walk(item) {
+        if (!item) return
+        if (item.activeFocus) deepest = item
+        var kids = item.children || []
+        for (var i = 0; i < kids.length; i++) walk(kids[i])
+      }
+      walk(top)
+      return String(deepest)
+    }
+    // As a click on the row does; an id not on the list is refused.
+    function select(id: string): string { var p = shell.panel(); var i = p ? p.indexOfId(id) : -1; if (i >= 0) p.select(i); return i >= 0 ? "ok" : "missing" }
+    // Centre of the first visible item whose `text` equals `label`, in output logical coordinates.
+    function where(label: string): string {
+      var w = shell.keyWindow()
+      var top = w ? w.focusTarget : null
+      while (top && top.parent) top = top.parent
+      var found = null
+      function walk(item) {
+        if (found || !item || !item.visible) return
+        if (item.text === label && item.width > 0) { found = item; return }
+        var kids = item.children || []
+        for (var i = 0; i < kids.length; i++) walk(kids[i])
+      }
+      walk(top)
+      if (!found) return "none"
+      var pt = found.mapToItem(null, found.width / 2, found.height / 2)
+      return Math.round(pt.x) + " " + Math.round(pt.y)
+    }
+    function state(): string {
+      var p = shell.panel()
+      var q = shell.queue()
+      if (!p || !q) return "{}"
+      return JSON.stringify({
+        opened: p.opened, armed: p.armed, chosen: p.chosen, changed: p.changed, aHeld: p.aHeld, enterHeld: p.enterHeld, shownAt: p.shownAt, doing: p.doing, draft: p.drafts[p.selectedId] || "",
+        runs: q.runs.length, run: p.run ? p.run.id : "", runStatus: p.run ? p.run.status : "", entries: p.entries.length,
+        viewed: Object.keys(p.viewed).join(","),
+        runIds: q.runs.map(function (r) { return r.id + ":" + r.status }).join(","),
+        runLine: p.run ? p.runStatus(p.run) : "",
+        error: p.error, note: p.note, selectedId: p.selectedId, sel: p.sel,
+        cards: p.cards.length, host: p.entry ? p.entry.host || "" : "", title: p.entry ? p.entry.title : "",
+        keys: p.entries.map(function (e) { return p.keyOf ? p.keyOf(e) : e.id }).join(","),
+        count: q.count, stale: q.stale, loaded: q.loaded, sending: q.sending, reason: q.reason,
+        emptyState: p.emptyState, live: p.live, focus: focus()
+      })
+    }
+  }
+}

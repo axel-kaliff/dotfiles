@@ -9,9 +9,10 @@ An accepted run turns "approved", then after runplan.json's delay (default 3 s)
 does when the command ends.
 /ctl/load?f=<fixture>, /ctl/settle?id=<id>, /ctl/mutate?id=<id> change state
 without being logged as posts (they are logged to ctl.log).
-Usage: fake_queue.py <state dir>; the state dir holds token, mode,
+Usage: fake_queue.py <state dir> [port]; the state dir holds token, mode,
 runplan.json, the fixtures, posts.log and ctl.log. It listens on 127.0.0.1, on
-a port the kernel picks, and prints its URL; the queue starts empty.
+the port given (ui/, whose harness has the URLs fixed) or one the kernel picks,
+and prints its URL; the queue starts empty.
 """
 
 import datetime
@@ -238,7 +239,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 
 def main() -> None:
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    port = int(sys.argv[2]) if len(sys.argv) > 2 else 0
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
     print(f"http://127.0.0.1:{server.server_port}/", flush=True)
     server.serve_forever()
 

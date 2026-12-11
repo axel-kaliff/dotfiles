@@ -1,0 +1,135 @@
+"""Invented dry-run receipt cards for the pneuma.queue widget tests; usage: python3 -I make_dry_fixture.py <out dir>.
+
+hq's coming `dry` field on command cards: {path, sha256, at, tail} when a dry
+run passed, {none: reason} when the stager declared there is none.
+"""
+
+import hashlib
+import json
+import pathlib
+import sys
+
+OUT = pathlib.Path(sys.argv[1])
+
+
+def sha(cwd: str, command: str, risk: str) -> str:
+    return hashlib.sha256(f"{cwd}\0{command}\0{risk}".encode()).hexdigest()
+
+
+def card(
+    n: int, minute: int, title: str, risk: str, command: str, dry=None, kind="command"
+) -> dict:
+    cwd = "/srv/example/project"
+    c = {
+        "id": f"u{n}",
+        "kind": kind,
+        "status": "open",
+        "title": title,
+        "body": "",
+        "options": None,
+        "links": [],
+        "why": "A pretend command for the receipt test.",
+        "cwd": cwd,
+        "command": command,
+        "risk": risk,
+        "sha256": sha(cwd, command, risk),
+        "created": f"2026-12-11T09:{minute:02d}:00.000001+01:00",
+        "for": None,
+    }
+    if dry is not None:
+        c["dry"] = dry
+    return c
+
+
+def passed(n: int) -> dict:
+    return {
+        "path": f"/srv/example/dry/u{n}.txt",
+        "sha256": "0" * 64,
+        "at": "2026-12-11T13:05:42Z",
+        "tail": "step 1 ok\nstep 2 ok\nDRY PASS 2 of 2",
+    }
+
+
+LONG = (
+    "The recovery has to run on the live arm because no replay of this motion was ever recorded, "
+    + "x" * 100
+    + " and the reads-only mode does not cover the gripper; this reason is long on purpose"
+)
+LONG = (LONG + " " + "y" * 300)[:300]
+assert len(LONG) == 300
+
+
+def main() -> None:
+    items = [
+        card(
+            8001,
+            1,
+            "Rebuild the sample index",
+            "other",
+            "echo sample-index",
+            passed(8001),
+        ),
+        card(
+            8002,
+            2,
+            "Comment on the sample issue",
+            "github-write",
+            "echo sample-comment",
+            {"none": "the issue tracker has no dry mode"},
+        ),
+        card(
+            8003,
+            3,
+            "Move the arm to the sample pose",
+            "robot",
+            "echo sample-pose",
+            {"none": "recovery needs the live arm"},
+        ),
+        card(8004, 4, "Tidy the example cache", "other", "echo sample-cache"),
+        card(
+            8005,
+            5,
+            "Refresh the demo API key",
+            "credential",
+            "echo sample-key",
+            {"none": "<b>not bold</b> &amp; <i>not italic</i>"},
+        ),
+        card(
+            8006,
+            6,
+            "Park the arm at the sample rest pose",
+            "robot",
+            "echo sample-rest",
+            {"none": LONG},
+        ),
+        card(
+            8007,
+            7,
+            "Replay the sample motion",
+            "robot",
+            "echo sample-replay",
+            passed(8007),
+        ),
+        {
+            "id": "u8008",
+            "kind": "question",
+            "status": "open",
+            "title": "Pick a colour for the sample plot",
+            "body": "Which colour?",
+            "options": ["Teal (recommended)", "Orange"],
+            "links": [],
+            "why": None,
+            "cwd": None,
+            "command": None,
+            "risk": None,
+            "sha256": None,
+            "created": "2026-12-11T09:08:00.000001+01:00",
+            "for": None,
+        },
+    ]
+    (OUT / "fixture_dry.json").write_text(
+        json.dumps({"items": items, "gates": []}, ensure_ascii=False, indent=1)
+    )
+
+
+main()

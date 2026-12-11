@@ -1,0 +1,443 @@
+"""Invented queue fixtures for the pneuma.queue widget tests; usage: python3 -I make_fixtures.py <out dir>."""
+
+import datetime
+import hashlib
+import json
+import pathlib
+import random
+import sys
+
+OUT = pathlib.Path(sys.argv[1])
+random.seed(7)
+
+
+def sha(cwd: str, command: str, risk: str) -> str:
+    return hashlib.sha256(f"{cwd}\0{command}\0{risk}".encode()).hexdigest()
+
+
+def stamp(minute: int) -> str:
+    h, m = divmod(minute, 60)
+    return f"2026-12-10T{h:02d}:{m:02d}:{random.randint(0, 59):02d}.{random.randint(0, 999999):06d}+01:00"
+
+
+LOREM = (
+    "The sample pipeline reads the example dataset, groups the rows by week and draws one line per group. "
+    "Nothing here touches a real system; it is filler text for the layout test. "
+)
+LONG_OPTION = (
+    "Take the slower path: rebuild the whole example index from scratch, re-run every sample step in order, "
+    "compare each output with the stored reference copy, write a short note for every difference found, "
+    "and only then publish the refreshed demo page, accepting that this takes most of the afternoon and "
+    "that the preview stays out of date until the last comparison has finished and the notes are reviewed "
+    "by whoever owns the demo next week, which is the cautious choice if the reference copy is trusted."
+)
+assert 470 <= len(LONG_OPTION) <= 500, len(LONG_OPTION)
+
+QUESTIONS = [
+    (
+        "Pick a colour for the sample plot",
+        ["Teal (recommended)", "Orange", "Grey"],
+        [],
+        "Which colour should the demo plot use?",
+        "sample-lane",
+    ),
+    (
+        "Which font for the poster draft?",
+        ["Serif", "Sans", "Mono (recommended)"],
+        [],
+        "The poster draft needs one family.",
+        "",
+    ),
+    (
+        "Name the new example module",
+        ["widgets", "gadgets"],
+        [],
+        "No strong preference either way.",
+        "demo-orch",
+    ),
+    (
+        "How thorough should the demo refresh be?",
+        ["Quick refresh (recommended)", LONG_OPTION],
+        [],
+        "Two ways to refresh the example page.",
+        "",
+    ),
+    (
+        "Read the long design note before choosing",
+        ["Accept the note (recommended)", "Ask for a shorter one"],
+        [],
+        (LOREM * 40)[:5100],
+        "notes-lane",
+    ),
+    (
+        "Where should the reference links live?",
+        ["In the README (recommended)", "In a wiki page"],
+        [
+            "https://example.com/docs/plan",
+            "https://example.org/issue/42",
+            "notes/sample-readme.md",
+            "https://example.net/a/very/long/path/that/keeps/going/for/the/wrap/test?with=query&and=more",
+        ],
+        "Four links: three web pages and one repo path.",
+        "",
+    ),
+    (
+        "Describe the bug you saw in the demo",
+        [],
+        [],
+        "Free text only: there are no options.",
+        "",
+    ),
+    (
+        "Confirm the sample schedule",
+        ["Yes, keep Tuesdays (recommended)"],
+        [],
+        "One option only.",
+        "sched-lane",
+    ),
+    (
+        "Choose a size for the example thumbnails",
+        ["64 px", "96 px (recommended)", "128 px", "160 px"],
+        [],
+        "Four sizes.",
+        "",
+    ),
+    (
+        "Keep the old demo branch?",
+        ["Delete it (recommended)", "Keep it"],
+        [],
+        "It is a made-up branch.",
+        "",
+    ),
+    (
+        "Sort order for the sample table",
+        ["Newest first (recommended)", "Oldest first"],
+        [],
+        "",
+        "",
+    ),
+    (
+        "Retry the flaky example test?",
+        ["Retry once (recommended)", "Skip it"],
+        [],
+        "The demo test failed once.",
+        "ci-lane",
+    ),
+    (
+        "Pick the tone for the release note",
+        ["Plain (recommended)", "Playful"],
+        [],
+        "Short release note for a fake app.",
+        "",
+    ),
+    (
+        "Use tabs or spaces in the sample config?",
+        ["Spaces (recommended)", "Tabs"],
+        [],
+        "",
+        "",
+    ),
+    (
+        "Archive last month's demo logs?",
+        ["Archive (recommended)", "Leave them"],
+        [],
+        "They are invented logs.",
+        "",
+    ),
+    (
+        "Which example city for the map demo?",
+        ["Uppsala", "Lund", "Umeå (recommended)"],
+        [],
+        "Any city works.",
+        "",
+    ),
+    (
+        "Quote style for the example strings",
+        ["Double (recommended)", "Single"],
+        [],
+        "Text with \"quotes\" and a 'single' one.",
+        "",
+    ),
+    (
+        "Approve the made-up budget line?",
+        ["Approve (recommended)", "Reduce by half"],
+        [],
+        "A pretend budget line.",
+        "",
+    ),
+]
+
+LONG_COMMAND = "\n".join(
+    f"echo 'step {i:02d}: example batch {i}' && ./run-step {i}" for i in range(1, 61)
+)
+assert 2900 <= len(LONG_COMMAND) <= 3300, len(LONG_COMMAND)
+
+COMMANDS = [
+    (
+        "Run the nightly cleanup script",
+        "other",
+        "/srv/example/project",
+        "./scripts/cleanup.sh --dry-run=false --keep 7",
+        "Frees space used by old demo builds.",
+    ),
+    (
+        "Rebuild the sample index",
+        "other",
+        "/srv/example/project",
+        "make index && make check-index",
+        "The index is out of date after the fake import.",
+    ),
+    (
+        "Run the 60-step example batch",
+        "other",
+        "/srv/example/project/batch",
+        LONG_COMMAND,
+        "A long command for the layout test.",
+    ),
+    (
+        "Comment on the sample issue",
+        "github-write",
+        "/srv/example/project",
+        "gh issue comment 1 --body 'A made-up note'",
+        "Posts a note on the invented issue.",
+    ),
+    (
+        "Tidy the example cache",
+        "other",
+        "/srv/example/cache",
+        "du -sh . && rm -f ./tmp-*.bin",
+        "Old cache files from the made-up job.",
+    ),
+    (
+        "Push the sample branch",
+        "push",
+        "/srv/example/project",
+        "git push origin demo/sample-branch",
+        "Publishes the invented branch.",
+    ),
+    (
+        "Refresh the demo API key",
+        "credential",
+        "/srv/example/keys",
+        "./rotate-demo-key --service sample",
+        "Rotates a key that does not exist.",
+    ),
+    (
+        "Move the arm to the sample pose",
+        "robot",
+        "/srv/example/robot",
+        "./move --pose sample-home --speed 0.1",
+        "A pretend robot motion.",
+    ),
+]
+
+GATES = [
+    ("Push the docs fix", "push", "/srv/example/docs", "git push origin docs/fix-typo"),
+    (
+        "Push the sample tests",
+        "push",
+        "/srv/example/project",
+        "git push origin test/sample",
+    ),
+    (
+        "Push the example release tag",
+        "push",
+        "/srv/example/project",
+        "git push origin v0.0.1-demo",
+    ),
+    (
+        "Open the sample pull request",
+        "github-write",
+        "/srv/example/project",
+        "gh pr create --title 'Sample change' --body 'Made up'",
+    ),
+]
+
+SETTLED_STATUSES = ["answered", "done", "failed", "rejected", "closed", "approved"]
+
+
+def question(n: int, minute: int, spec, status: str = "open") -> dict:
+    title, options, links, body, origin = spec
+    return {
+        "id": f"u{n}",
+        "kind": "question",
+        "status": status,
+        "title": title,
+        "body": body,
+        "options": options,
+        "links": links,
+        "why": None,
+        "cwd": None,
+        "command": None,
+        "risk": None,
+        "sha256": None,
+        "created": stamp(minute),
+        "for": origin or None,
+    }
+
+
+def command(n: int, minute: int, spec, status: str = "open") -> dict:
+    title, risk, cwd, cmd, why = spec
+    return {
+        "id": f"u{n}",
+        "kind": "command",
+        "status": status,
+        "title": title,
+        "body": "",
+        "options": None,
+        "links": [],
+        "why": why,
+        "cwd": cwd,
+        "command": cmd,
+        "risk": risk,
+        "sha256": sha(cwd, cmd, risk),
+        "created": stamp(minute),
+        "for": None,
+    }
+
+
+def gate(n: int, minute: int, spec, status: str = "open") -> dict:
+    title, risk, cwd, cmd = spec
+    return {
+        "id": f"g{n}",
+        "kind": "gate",
+        "status": status,
+        "title": title,
+        "body": "",
+        "options": None,
+        "links": [],
+        "why": "A made-up gate.",
+        "cwd": cwd,
+        "command": cmd,
+        "risk": risk,
+        "sha256": sha(cwd, cmd, risk),
+        "created": None,  # the live queue sends null for every gate
+        "for": {"lane": "x"} if n == 2 else None,
+    }
+
+
+def settled(start: int) -> list[dict]:
+    out = []
+    for k in range(60):
+        status = SETTLED_STATUSES[k % len(SETTLED_STATUSES)]
+        if k % 3 == 0:
+            card = command(start + k, 60 + k, COMMANDS[k % len(COMMANDS)], status)
+        else:
+            card = question(start + k, 60 + k, QUESTIONS[k % len(QUESTIONS)], status)
+        card["title"] = "Settled: " + card["title"]
+        out.append(card)
+    return out
+
+
+def write(name: str, items: list[dict], gates: list[dict]) -> None:
+    random.shuffle(items)
+    (OUT / name).write_text(
+        json.dumps({"items": items, "gates": gates}, ensure_ascii=False, indent=1)
+    )
+
+
+def main() -> None:
+    open_items = []
+    n = 1000
+    minute = 7 * 60
+    order = list(range(len(QUESTIONS))) + [f"c{i}" for i in range(len(COMMANDS))]
+    random.shuffle(order)
+    for entry in order:
+        n += 1
+        minute += random.randint(3, 20)
+        if isinstance(entry, int):
+            open_items.append(question(n, minute, QUESTIONS[entry]))
+        else:
+            open_items.append(command(n, minute, COMMANDS[int(entry[1:])]))
+    # A second robot card, newest, added after the others so their ids and
+    # stamps stay as they were.
+    robot2 = (
+        "Park the arm at the sample rest pose",
+        "robot",
+        "/srv/example/robot",
+        "./move --pose sample-rest --speed 0.1",
+        "Another pretend robot motion.",
+    )
+    open_items.append(command(1031, 12 * 60, robot2))
+    gates = [gate(i + 1, 8 * 60 + 40 * i, spec) for i, spec in enumerate(GATES)]
+    write("fixture.json", open_items + settled(2000), gates)
+    write("fixture_empty.json", settled(2000), [])
+    few = [
+        question(3001, 17 * 60, QUESTIONS[0]),
+        question(3002, 17 * 60 + 9, QUESTIONS[3]),
+        command(3003, 17 * 60 + 30, COMMANDS[0]),
+    ]
+    write("fixture_few.json", few + settled(2000)[:6], [gate(9, 18 * 60, GATES[0])])
+    write("fixture_one.json", [question(4001, 18 * 60, QUESTIONS[0])], [])
+
+    # Runs, timed from now.
+    big = "\n".join(
+        f"line {i:04d}: example output from the made-up batch step {i}"
+        for i in range(520)
+    )
+    hostile = (
+        "\x1b[31mred\x1b[0m and \x1b[1mbold\x1b[22m escapes\n<b>not bold</b> &amp; <i>not italic</i>\n"
+        + "A" * 5000
+        + "\nreplacement \ufffd\ufffd, nul \x00, bell \x07, tab\there\n"
+    )
+    ended = [
+        (5002, "done", 600, 0, "Removed 3 old demo builds\nFreed 120 MB\n"),
+        (5003, "done", 1200, 0, big),
+        (5004, "done", 1800, 0, ""),
+        (5005, "failed", 2400, 2, "make: *** [index] Error 2\n"),
+        (5006, "failed", 3000, None, "[hq] cwd /srv/example/gone: no such directory"),
+        (5007, "failed", 3600, -9, "step 1 of 3\nstep 2 of 3\n[hq] killed after 600 s"),
+        (5008, "failed", 4200, 1, hostile),
+    ] + [
+        (5010 + k, "done", 7200 + 3600 * k, 0, f"example step {k} finished\n")
+        for k in range(16)
+    ]
+    ended.append((5099, "done", 25 * 3600, 0, "too old to show\n"))
+    runs = [ran(5001, COMMANDS[0], "approved", 120)]
+    runs += [
+        ran(n, COMMANDS[n % 7], status, ago + 30, ago, rc, out)
+        for n, status, ago, rc, out in ended
+    ]
+    old_gate = gate(9, 0, GATES[2], "done")
+    old_gate.update(
+        approved=iso(5430), result={"rc": 0, "output": "pushed\n", "at": iso(5400)}
+    )
+    few_open = [
+        question(6001, 17 * 60, QUESTIONS[0]),
+        command(6002, 17 * 60 + 5, COMMANDS[0]),
+        command(6003, 17 * 60 + 9, COMMANDS[1]),
+        command(6004, 17 * 60 + 14, COMMANDS[7]),
+    ]
+    write("fixture_runs.json", few_open + runs + settled(2000)[:6], [old_gate])
+    idle = [
+        ran(7001, COMMANDS[4], "approved", 60),
+        ran(7002, COMMANDS[0], "done", 330, 300, 0, "ok\n"),
+        ran(7003, COMMANDS[1], "failed", 930, 900, 1, "error: example index missing\n"),
+        ran(7004, COMMANDS[5], "done", 1530, 1500, 0, "pushed\n"),
+    ]
+    write("fixture_idle.json", idle + settled(2000)[:6], [])
+    write("fixture_last.json", [command(8001, 17 * 60, COMMANDS[0])] + idle, [])
+
+
+def iso(ago_s: float) -> str:
+    then = datetime.datetime.now().astimezone() - datetime.timedelta(seconds=ago_s)
+    return then.isoformat(timespec="microseconds")
+
+
+def ran(
+    n: int,
+    spec,
+    status: str,
+    approved_ago: float,
+    ended_ago: float = 0,
+    rc=0,
+    output: str = "",
+) -> dict:
+    card = command(n, 9 * 60, spec, status)
+    card["approved"] = iso(approved_ago)
+    if status != "approved":
+        card["result"] = {"rc": rc, "output": output, "at": iso(ended_ago)}
+    return card
+
+
+main()
