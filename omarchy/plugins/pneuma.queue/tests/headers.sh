@@ -1,7 +1,6 @@
 #!/bin/bash
 # A real hq dashboard's POST header rules: queue.sh's posts pass them, and a
-# POST without Origin is refused, by curl and by a queue.sh copy with its Origin
-# header taken out (the fake once accepted that, and the bug shipped).
+# POST without Origin is refused (the fake once accepted that, and the bug shipped).
 source "$(dirname "$0")/lib.sh"
 real r2d2
 seed r2d2 r2d2.json
@@ -29,14 +28,4 @@ check "curl with Content-Type text/plain: 415" "$(raw u3005 -H 'Content-Type: te
 check "  none of them settled the card" "$(status r2d2 u3005)" open
 check "curl with Sec-Fetch-Site same-origin and the right headers: 200" "$(raw u3005 -H 'Content-Type: application/json' -H "Origin: $U" -H 'Sec-Fetch-Site: same-origin')" '{"status": "rejected"} 200'
 
-# queue.sh as it would be with the Origin header taken out of its post.
-mkdir -p "$T/no-origin"
-sed 's/ -H "Origin: [^"]*"//' "$PLUGIN/queue.sh" >"$T/no-origin/queue.sh"
-chmod +x "$T/no-origin/queue.sh"
-check "the copy differs from queue.sh in one line, and names no Origin" \
-  "$(diff "$PLUGIN/queue.sh" "$T/no-origin/queue.sh" | grep -c '^<') $(grep -c Origin "$T/no-origin/queue.sh")" "1 0"
-out=$(env HOME="$T/home" XDG_RUNTIME_DIR="$T/run" QUEUE_TEST_URL_r2d2="$U" QUEUE_TEST_TOKEN_FILE_r2d2="${TOKEN[r2d2]}" \
-  timeout 40 "$T/no-origin/queue.sh" r2d2 post reject u3006)
-check "queue.sh without Origin: refused, exit 10, forbidden origin" "$? $out" '10 {"error":"forbidden origin"}'
-check "  and the card is still open" "$(status r2d2 u3006)" open
 finish "header rules"

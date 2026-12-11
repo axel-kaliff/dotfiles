@@ -6,7 +6,8 @@
 set -uo pipefail
 TESTS=$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 PLUGIN=$(dirname "$TESTS")
-T=$(mktemp -d "${TMPDIR:-/tmp}/pneuma-queue-tests.XXXXXX")
+[[ -x $HOME/.local/bin/hq ]] || { echo "ABORT: these tests start hq's dashboard; $HOME/.local/bin/hq is missing"; exit 1; }
+T=$(mktemp -d "${TMPDIR:-/tmp}/pneuma-queue-tests.XXXXXX") || exit 1
 # Per server name: its URL, token file, the dir its fixtures go to, its kind and PID.
 declare -A URL TOKEN STORE KIND PID
 PIDS=()
