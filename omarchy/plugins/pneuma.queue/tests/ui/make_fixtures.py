@@ -424,6 +424,131 @@ def main() -> None:
     write("fixture_idle.json", idle + settled(2000)[:6], [])
     write("fixture_last.json", [command(8001, 17 * 60, COMMANDS[0])] + idle, [])
 
+    # Sessions and plan usage, timed from now: one session in each display
+    # state, seven on r2d2 (with fixture_few's cards) and two on pneuma; none;
+    # and sixty. Their answers go to answers/, as hq's Stop hook writes them.
+    m = 60
+    write_sessions(
+        "fixture_sessions.json",
+        few,
+        [gate(9, 18 * 60, GATES[0])],
+        [
+            session(
+                1,
+                "sample-super",
+                "super",
+                "prompt",
+                2 * 3600,
+                182000,
+                4 * m,
+                "permission prompt",
+                None,
+                (6 * m, SAMPLE_ANSWER, False),
+            ),
+            session(
+                2,
+                "demo-lane-b",
+                "lane",
+                "input",
+                3 * 3600,
+                96000,
+                12 * m,
+                "input needed",
+                "Which colour should the sample plot use?",
+            ),
+            session(3, "lorem-lane", "lane", "limited", 30 * m, 74000, 2 * m),
+            session(4, "amet-lane", "lane", "failed", 80 * m, None, 15 * m),
+            session(5, "dolor-sub", "sub", "working", 3600, 121000),
+            session(
+                6,
+                "ipsum-lane",
+                "lane",
+                "idle",
+                2 * 3600,
+                74000,
+                answer=(2 * 3600, BIG_ANSWER, True),
+            ),
+            session(
+                7,
+                "sit-lane",
+                "",
+                "done",
+                5 * 3600,
+                88000,
+                answer=(3 * 3600, MARKUP_ANSWER, False),
+            ),
+        ],
+        [
+            account("default", (41.2, 2 * 3600), (63.0, 3 * 86400), 100),
+            account("work", (91.4, 3600), (22.0, 5 * 86400), 100),
+        ],
+    )
+    write_sessions(
+        "fixture_sessions_pneuma.json",
+        [],
+        [],
+        [
+            session(8, "consectetur-local", "lane", "stale", 4 * 3600, 50000, 20 * m),
+            session(
+                9,
+                "adipiscing-local",
+                "",
+                "stopped",
+                9 * 3600,
+                None,
+                answer=(8 * 3600, "Short sample answer\nIt has two lines.", False),
+            ),
+        ],
+        [
+            account(
+                "default", (70.0, -10 * m), (30.0, 4 * 86400), 50 * m, "login expired"
+            ),
+            {
+                "account": "spare",
+                "fiveHour": None,
+                "sevenDay": None,
+                "at": None,
+                "error": "offline",
+            },
+        ],
+    )
+    write_sessions(
+        "fixture_sessions_none.json",
+        [],
+        [],
+        [],
+        [account("default", (12.0, 3 * 3600), (5.0, 6 * 86400), 100)],
+    )
+    states = [
+        "prompt",
+        "input",
+        "limited",
+        "failed",
+        "stale",
+        "working",
+        "idle",
+        "done",
+        "stopped",
+    ]
+    write_sessions(
+        "fixture_sessions60.json",
+        [],
+        [],
+        [
+            session(
+                100 + k,
+                f"sample-{k:02d}",
+                ["super", "sub", "lane", ""][k % 4],
+                states[k % 9],
+                (k + 1) * 300,
+                1000 * k,
+                (k + 1) * 60 if k % 9 < 5 else None,
+            )
+            for k in range(60)
+        ],
+        [account("default", (12.0, 3 * 3600), (5.0, 6 * 86400), 100)],
+    )
+
 
 def iso(ago_s: float) -> str:
     then = datetime.datetime.now().astimezone() - datetime.timedelta(seconds=ago_s)
@@ -444,6 +569,94 @@ def ran(
     if status != "approved":
         card["result"] = {"rc": rc, "output": output, "at": iso(ended_ago)}
     return card
+
+
+SAMPLE_ANSWER = "Sample answer title\n\n" + "\n".join(
+    f"{i:02d}. {LOREM.strip()}" for i in range(1, 15)
+)
+# 64 KiB, as hq's Stop hook cuts a longer answer.
+BIG_ANSWER = (
+    "Long sample answer\n"
+    + "".join(f"line {i:04d}: {LOREM.strip()}\n" for i in range(1, 2000))
+)[:65536]
+# Markup that must show as typed: a fetched image would reach the fake's log.
+MARKUP_ANSWER = (
+    "Markup sample\n"
+    '<img src="http://127.0.0.1:18765/canary-img.png"> <b>not bold</b> &amp; <i>not italic</i>\n'
+    "![sample image](http://127.0.0.1:18765/canary-md.png)\n"
+    "# not a heading\n"
+)
+
+
+def session(
+    n: int,
+    name: str,
+    role: str,
+    state: str,
+    started_ago: float,
+    context,
+    since_ago=None,
+    waiting=None,
+    ask=None,
+    answer=None,
+) -> dict:
+    """A row of /api/widget's sessions; answer, (ago, text, cut), is also written to answers/."""
+    key = f"00000000-0000-4000-8000-{n:012x}"
+    row = {
+        "key": key,
+        "id": f"{n:08x}",
+        "name": name,
+        "role": role,
+        "state": state,
+        "waitingFor": waiting,
+        "ask": ask,
+        "since": None if since_ago is None else iso(since_ago),
+        "started": iso(started_ago),
+        "context": context,
+        "answer": None,
+    }
+    if answer is not None:
+        ago, text, cut = answer
+        at = iso(ago)
+        row["answer"] = {
+            "at": at,
+            "title": text.split("\n")[0][:80],
+            "bytes": len(text.encode()),
+        }
+        (OUT / "answers").mkdir(exist_ok=True)
+        (OUT / "answers" / f"{key}.json").write_text(
+            json.dumps({"at": at, "text": text, "cut": cut, "context": context})
+        )
+    return row
+
+
+def account(name: str, five, seven, ago: float, error=None) -> dict:
+    """One account's plan usage: five and seven are (used %, seconds to the reset)."""
+    return {
+        "account": name,
+        "fiveHour": {"used": five[0], "resetsAt": iso(-five[1])},
+        "sevenDay": {"used": seven[0], "resetsAt": iso(-seven[1])},
+        "at": iso(ago),
+        "error": error,
+    }
+
+
+def write_sessions(
+    name: str, items: list, gates: list, sessions: list, quota: list
+) -> None:
+    (OUT / name).write_text(
+        json.dumps(
+            {
+                "items": items,
+                "gates": gates,
+                "sessions": sessions,
+                "sessionsError": None,
+                "quota": quota,
+            },
+            ensure_ascii=False,
+            indent=1,
+        )
+    )
 
 
 main()

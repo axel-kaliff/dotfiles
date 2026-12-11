@@ -71,6 +71,14 @@ Panel {
   readonly property bool emptyState: entries.length === 0 && heard
   readonly property bool anyRunning: runs.some(function (r) { return r.status === "approved" })
 
+  // The tab shown: the sessions (Sessions.qml), else the cards. h/l switch it.
+  property bool sessionsTab: false
+  // Sessions that need the user, on both hosts: the tab's count and the bar's tooltip.
+  readonly property int needYou: sessionsView.needYou
+  // The queue whose web page w opens: on the sessions tab the selected session's host.
+  readonly property var webQueue: sessionsTab && sessionsView.session
+    ? queues.filter(function (q) { return q.host === sessionsView.session.host })[0] : queue
+
   property int chosen: -1
   property string chosenText: ""
   property bool armed: false
@@ -185,6 +193,8 @@ Panel {
   }
   onOpenedChanged: {
     if (opened) {
+      // An open card brings the panel up on the queue tab, else on the tab used last.
+      if (cards.length > 0) sessionsTab = false
       if (cards.length === 0) selectedId = ""
       show()
       announce(unheralded.filter(function (r) { return Date.now() - root.stamp(r.result.at) < 60000 }))
@@ -400,19 +410,26 @@ Panel {
       }
       // With no card open, Esc first puts a selected run away for the bonfire.
       onCloseRequested: {
-        if (root.cards.length === 0 && root.selectedId !== "") root.selectedId = ""
+        if (!root.sessionsTab && root.cards.length === 0 && root.selectedId !== "") root.selectedId = ""
         else root.close()
       }
-      onMoveRequested: function (dx, dy) { if (dy !== 0) root.move(dy) }
-      onReturnRequested: if (root.isQuestion && !root.enterHeld) { root.enterHeld = true; root.accept() }
-      onTabRequested: if (root.isQuestion && root.live) replyField.forceActiveFocus()
+      // h/l (Left/Right) switch tabs; j/k move in the tab shown.
+      onMoveRequested: function (dx, dy) {
+        if (dx !== 0) root.sessionsTab = dx > 0
+        else if (root.sessionsTab) sessionsView.move(dy)
+        else root.move(dy)
+      }
+      onReturnRequested: if (!root.sessionsTab && root.isQuestion && !root.enterHeld) { root.enterHeld = true; root.accept() }
+      onTabRequested: if (!root.sessionsTab && root.isQuestion && root.live) replyField.forceActiveFocus()
       onTextKey: function (text, modifiers) {
         if (modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
+        // The queue's keys act on the queue tab only; w and t on both.
+        if (root.sessionsTab && text !== "w" && text !== "t") return
         if (text === "a") { if (!root.aHeld) { root.aHeld = true; root.accept() } }
         else if (text >= "1" && text <= "9") root.choose(Number(text) - 1)
         else if (text === "r") root.chooseRecommended()
         else if (text === "d") root.reject()
-        else if (text === "w") { root.queue.web(); root.close() }
+        else if (text === "w") { root.webQueue.web(); root.close() }
         else if (text === "/" && root.isQuestion && root.live) replyField.forceActiveFocus()
         else if (text === "t") { if (!root.tHeld) { root.tHeld = true; root.hostWidget.toggleTheme() } }
       }
@@ -478,19 +495,41 @@ Panel {
           spacing: Style.space(10)
 
           Diamond { anchors.verticalCenter: parent.verticalCenter; tint: tones.gold; size: Style.space(7) }
+          // Two tabs, the shown one in gold: the queue and its open cards, the
+          // sessions and those that need the user (! when a host could not list them).
           Text {
             anchors.verticalCenter: parent.verticalCenter
             text: "QUEUE"
-            color: tones.gold
+            color: root.sessionsTab ? tones.ash : tones.gold
             font.family: tones.serif
             font.pixelSize: Style.font.subtitle
             font.letterSpacing: 4
+            TapHandler { onTapped: root.sessionsTab = false }
           }
-          Kanji { anchors.verticalCenter: parent.verticalCenter; text: "待ち行列"; color: tones.live }
+          Kanji { visible: tones.eva && !root.sessionsTab; anchors.verticalCenter: parent.verticalCenter; text: "待ち行列"; color: tones.live }
           Text {
             anchors.verticalCenter: parent.verticalCenter
             text: tones.eva ? String(root.cards.length).padStart(2, "0") : root.cards.length
             color: root.cards.length > 0 ? tones.soapstone : tones.ash
+            font.family: tones.serif
+            font.pixelSize: Style.font.subtitle
+          }
+          Text {
+            anchors.verticalCenter: parent.verticalCenter
+            leftPadding: Style.space(12)
+            text: "SESSIONS"
+            color: root.sessionsTab ? tones.gold : tones.ash
+            font.family: tones.serif
+            font.pixelSize: Style.font.subtitle
+            font.letterSpacing: 4
+            TapHandler { onTapped: root.sessionsTab = true }
+          }
+          Kanji { visible: tones.eva && root.sessionsTab; anchors.verticalCenter: parent.verticalCenter; text: "セッション"; color: tones.live }
+          Text {
+            anchors.verticalCenter: parent.verticalCenter
+            text: (tones.eva ? String(root.needYou).padStart(2, "0") : root.needYou)
+              + (root.queues.some(function (q) { return q.sessionsError !== "" }) ? " !" : "")
+            color: root.needYou > 0 ? tones.soapstone : tones.ash
             font.family: tones.serif
             font.pixelSize: Style.font.subtitle
           }
@@ -585,7 +624,7 @@ Panel {
         anchors.bottom: parent.bottom
 
         Row {
-          visible: !root.emptyState
+          visible: !root.sessionsTab && !root.emptyState
           anchors.fill: parent
           spacing: 0
 
@@ -1283,7 +1322,7 @@ Panel {
         // over the whole body, or beside the runs while none is selected
         Column {
           id: rest
-          visible: root.entry === null && root.cards.length === 0 && root.heard
+          visible: !root.sessionsTab && root.entry === null && root.cards.length === 0 && root.heard
           x: root.emptyState ? (parent.width - width) / 2 : detail.x + (detail.width - width) / 2
           anchors.verticalCenter: parent.verticalCenter
           spacing: Style.space(12)
@@ -1330,6 +1369,14 @@ Panel {
             font.family: tones.mono
             font.pixelSize: Style.font.caption
           }
+        }
+
+        Sessions {
+          id: sessionsView
+          visible: root.sessionsTab
+          anchors.fill: parent
+          panel: root
+          ink: tones
         }
       }
     }
