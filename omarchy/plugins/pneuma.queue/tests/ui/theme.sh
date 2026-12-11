@@ -2,7 +2,8 @@
 # The second look (eva): t switches it, the choice is kept in the harness's own
 # state file (the run's own HOME, never the user's) and across a restart, the
 # bar icon follows, a write from another bar is followed, t in the reply field
-# types a letter, a held t switches once, and a's guards hold. Fake server only.
+# types a letter, a held t switches once, a's guards hold, and the sessions tab
+# shows in both looks. Fake server only.
 source "$(dirname "$0")/lib.sh"
 guard
 pmode ok; pload fixture_empty.json   # pneuma's queue stays empty here
@@ -92,6 +93,18 @@ pick u1008; k t; k a; sleep 0.5
 check "stale: t then a posts nothing" "$(st stale) $(nnew)" "True 0"
 mode ok; $H/ipc.sh refresh; for _ in $(seq 20); do [[ $(st stale) == False ]] && break; sleep 0.25; done
 check "the look is the last t's (file and widget agree)" "$(look widget) $(saved)" "$(saved) $(saved)"
+
+log "## 7. the sessions tab in both looks"
+mode ok; pmode ok; load fixture_sessions.json; pload fixture_sessions_pneuma.json; $H/ipc.sh refresh; sleep 2
+[[ $(st opened) == True ]] || openp; [[ $($H/ipc.sh focusItem) == TextField* ]] && esc
+nses() { $H/ipc.sh sessions | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["shown"], len(d["rows"]), len(d["quota"]))'; }
+k l; sleep 0.3
+check "the sessions tab: nine rows, four quota lines" "$(st tab) $(nses)" "sessions True 9 4"
+before=$(look widget); k t; sleep 0.6
+check "t: the other look, the same tab and rows" "$(look widget) $(st tab) $(nses)" "$([[ $before == True ]] && echo False || echo True) sessions True 9 4"
+k t; sleep 0.6
+check "t again: back" "$(look widget) $(st tab) $(nses)" "$before sessions True 9 4"
+k h; pload fixture_empty.json; $H/ipc.sh refresh; sleep 1
 
 check "harness log has no QML warnings" "$(qlog | grep -c .)" 0
 log "## end of theme switch: $(sed -n "$(grep -n "^## Theme switch" $R | tail -1 | cut -d: -f1),\$p" $R | grep -c '^  PASS ') PASS, $(sed -n "$(grep -n "^## Theme switch" $R | tail -1 | cut -d: -f1),\$p" $R | grep -c '^  FAIL ') FAIL"

@@ -1,0 +1,489 @@
+import QtQuick
+import QtQuick.Controls as QQC
+import qs.Commons
+
+// The panel's sessions tab (Panel.qml): both hosts' Claude Code sessions in
+// one list, grouped by what they need from the user, the selected one's detail
+// beside it, and each host's plan usage per account on the bottom line. A
+// session's name, ask and answer title come from the session: plain text only.
+Item {
+  id: root
+
+  // Panel.qml, for its queues, clock, look state and time helpers.
+  property var panel
+  property Tones ink
+
+  // The collector's display states: the word a row shows, its group (an index
+  // into `groups`) and its colour.
+  readonly property var states: ({
+    prompt: { word: "PROMPT", group: 0, tone: "bloodLight" },
+    input: { word: "BLOCKED", group: 0, tone: "soapstone" },
+    limited: { word: "LIMIT", group: 0, tone: "soapstone" },
+    failed: { word: "FAILED", group: 0, tone: "bloodLight" },
+    stale: { word: "STALLED", group: 0, tone: "soapstone" },
+    working: { word: "working", group: 1, tone: "live" },
+    idle: { word: "idle", group: 2, tone: "muted" },
+    done: { word: "done", group: 3, tone: "ash" },
+    stopped: { word: "stopped", group: 3, tone: "ash" }
+  })
+  readonly property var groups: ["NEEDS YOU", "WORKING", "IDLE", "FINISHED"]
+
+  // Both hosts' sessions by group: NEEDS YOU waiting longest first, WORKING and
+  // IDLE by name, FINISHED newest answer first.
+  readonly property var rows: panel.queues.reduce(function (all, q) { return all.concat(q.sessions) }, []).sort(function (a, b) {
+    var g = root.states[a.state].group, h = root.states[b.state].group
+    if (g !== h) return g - h
+    if (g === 0) return root.panel.stamp(a.since) - root.panel.stamp(b.since)
+    if (g === 3) return root.answerTime(b) - root.answerTime(a)
+    return root.label(a).localeCompare(root.label(b))
+  })
+  readonly property int needYou: rows.filter(function (s) { return root.states[s.state].group === 0 }).length
+  // Each host's accounts, r2d2's first, each with its host.
+  readonly property var quota: panel.queues.reduce(function (all, q) {
+    return all.concat(q.quota.map(function (a) { return Object.assign({ host: q.host }, a) }))
+  }, [])
+  // Why a host's dashboard could not list its sessions, one line per host.
+  readonly property string listErrors: panel.queues.filter(function (q) { return q.sessionsError !== "" })
+    .map(function (q) { return q.host + ": sessions not listed (" + q.sessionsError + "); these are the last listed" }).join("     ")
+
+  function label(s) { return s.name || s.id }
+  function keyOf(s) { return s.host + "/" + s.key }
+  function answerTime(s) { return s.answer ? panel.stamp(s.answer.at) : 0 }
+  function stale(s) { return panel.staleQueues.some(function (q) { return q.host === s.host }) }
+  // Tokens of the last request in thousands, — before the first captured turn.
+  function context(s) { return s.context === null ? "—" : Math.round(s.context / 1000) + "k" }
+  // A reset time: its clock today, else its weekday and clock.
+  function resets(t) {
+    var d = new Date(panel.stamp(t))
+    var day = d.toDateString() === new Date(panel.now).toDateString()
+    return (day ? "" : ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getDay()] + " ") + Qt.formatTime(d, "HH:mm")
+  }
+
+  // ------------------------------------------------------------ selection
+
+  property string selectedKey: ""
+  property int lastIndex: 0
+  readonly property int sel: rows.map(function (s) { return root.keyOf(s) }).indexOf(selectedKey)
+  readonly property var session: sel >= 0 ? rows[sel] : null
+
+  function select(i) {
+    lastIndex = i
+    selectedKey = keyOf(rows[i])
+    list.positionViewAtIndex(i, ListView.Contain)
+  }
+  function move(step) { if (rows.length > 0) select(Math.max(0, Math.min(rows.length - 1, sel + step))) }
+  // A new list keeps the selected session, or the place of one that left it,
+  // in view.
+  function keep() {
+    if (sel >= 0) list.positionViewAtIndex(sel, ListView.Contain)
+    else if (rows.length > 0) select(Math.min(lastIndex, rows.length - 1))
+  }
+  onRowsChanged: Qt.callLater(keep)
+
+  // ----------------------------------------------------------------- view
+
+  Item {
+    id: top
+    width: parent.width
+    height: parent.height - (strip.visible ? strip.height : 0)
+
+    // ---- list
+    Item {
+      id: listPane
+      visible: root.rows.length > 0
+      // Cached as a texture, as the card list is, so the embers do not redraw it.
+      layer.enabled: true
+      width: Math.round(parent.width * 0.5)
+      height: parent.height
+
+      ListView {
+        id: list
+        anchors.fill: parent
+        anchors.margins: Style.space(10)
+        anchors.leftMargin: Style.space(12)
+        clip: true
+        model: root.rows
+        boundsBehavior: Flickable.StopAtBounds
+        QQC.ScrollBar.vertical: Scroll {}
+
+        delegate: Column {
+          id: row
+          required property var modelData
+          required property int index
+          readonly property string rowKey: root.keyOf(modelData)
+          readonly property var look: root.states[modelData.state]
+          readonly property bool selected: rowKey === root.selectedKey
+          width: list.width - Style.space(10)
+
+          // A group's name above its first row, so it scrolls with its rows.
+          Text {
+            visible: row.index === 0 || root.states[root.rows[row.index - 1].state].group !== row.look.group
+            height: Style.space(24)
+            verticalAlignment: Text.AlignBottom
+            bottomPadding: Style.space(5)
+            text: root.groups[row.look.group]
+            color: root.ink.ash
+            font.family: root.ink.serif
+            font.pixelSize: Style.font.caption
+            font.letterSpacing: 4
+          }
+
+          Rectangle {
+            width: parent.width
+            height: Style.space(26)
+            radius: root.ink.radius
+            color: row.selected || rowHover.hovered ? root.ink.raised : "transparent"
+            border.width: row.selected ? 1 : 0
+            border.color: root.ink.focus
+            // A row of a host that cannot be reached is its last-seen state: dimmed.
+            opacity: root.stale(row.modelData) ? 0.6 : 1
+
+            Rectangle {
+              visible: row.look.group === 0
+              x: 1; y: 1
+              width: root.ink.eva ? 6 : 3
+              height: parent.height - 2
+              color: root.ink[row.look.tone]
+            }
+
+            Row {
+              anchors.fill: parent
+              anchors.leftMargin: Style.space(12)
+              anchors.rightMargin: Style.space(6)
+              spacing: Style.space(6)
+
+              Text {
+                width: parent.width - Style.space(192) - 5 * parent.spacing
+                anchors.verticalCenter: parent.verticalCenter
+                text: root.label(row.modelData)
+                textFormat: Text.PlainText
+                elide: Text.ElideMiddle
+                color: row.selected ? root.ink.text : root.ink.alpha(root.ink.text, 0.88)
+                font.family: root.ink.serif
+                font.pixelSize: Style.font.body
+              }
+              Cell { width: Style.space(34); text: row.modelData.role || "·" }
+              Cell {
+                width: Style.space(58)
+                text: row.look.word + (root.stale(row.modelData) ? "?" : "")
+                color: root.ink[row.look.tone]
+              }
+              Cell {
+                width: Style.space(28)
+                horizontalAlignment: Text.AlignRight
+                text: root.panel.age(row.look.group === 0 ? row.modelData.since : row.modelData.started)
+              }
+              Cell { width: Style.space(32); horizontalAlignment: Text.AlignRight; text: root.context(row.modelData) }
+              Cell {
+                width: Style.space(40)
+                horizontalAlignment: Text.AlignRight
+                text: row.modelData.host
+                color: row.modelData.host === "pneuma" ? root.ink.local : root.ink.muted
+              }
+            }
+
+            HoverHandler { id: rowHover }
+            TapHandler { onTapped: root.select(row.index) }
+          }
+        }
+      }
+    }
+
+    Rectangle {
+      visible: listPane.visible
+      x: listPane.width
+      width: 1
+      height: parent.height
+      gradient: Gradient {
+        GradientStop { position: 0; color: root.ink.alpha(root.ink.border, 0.2) }
+        GradientStop { position: 0.5; color: root.ink.border }
+        GradientStop { position: 1; color: root.ink.alpha(root.ink.border, 0.2) }
+      }
+    }
+
+    // ---- detail
+    Item {
+      id: detail
+      visible: root.session !== null
+      layer.enabled: true
+      x: listPane.width + 1
+      width: parent.width - x
+      height: parent.height
+
+      Column {
+        x: Style.space(18)
+        y: Style.space(14)
+        width: parent.width - Style.space(36)
+        spacing: Style.space(10)
+
+        Item {
+          width: parent.width
+          height: name.implicitHeight
+          Row {
+            spacing: Style.space(8)
+            Rectangle {
+              anchors.verticalCenter: parent.verticalCenter
+              width: Style.space(6)
+              height: width
+              rotation: root.ink.eva ? 0 : 45
+              antialiasing: true
+              color: root.session ? root.ink[root.states[root.session.state].tone] : root.ink.gold
+            }
+            Text {
+              id: name
+              width: Math.min(implicitWidth, detail.width - Style.space(60) - meta.implicitWidth)
+              text: root.session ? root.label(root.session) : ""
+              textFormat: Text.PlainText
+              elide: Text.ElideRight
+              color: root.ink.text
+              font.family: root.ink.serif
+              font.pixelSize: Style.font.heading + 3
+            }
+          }
+          Text {
+            id: meta
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            text: root.session ? [root.session.role, root.session.host, root.session.id].filter(Boolean).join("  ·  ") : ""
+            textFormat: Text.PlainText
+            color: root.ink.ash
+            font.family: root.ink.mono
+            font.pixelSize: Style.font.caption
+          }
+        }
+
+        // The state and how long it has lasted, which prompt, the age, the context.
+        Flow {
+          width: parent.width
+          spacing: Style.space(16)
+          Text {
+            text: root.session ? root.states[root.session.state].word + (root.stale(root.session) ? "?" : "")
+              + (root.states[root.session.state].group === 0 ? " " + root.panel.age(root.session.since) : "") : ""
+            color: root.session ? root.ink[root.states[root.session.state].tone] : root.ink.ash
+            font.family: root.ink.serif
+            font.pixelSize: Style.font.body
+            font.letterSpacing: 2
+          }
+          Text {
+            visible: text !== ""
+            text: root.session && root.session.waitingFor ? root.session.waitingFor : ""
+            textFormat: Text.PlainText
+            color: root.ink.soapstone
+            font.family: root.ink.serif
+            font.pixelSize: Style.font.body
+          }
+          Text {
+            text: root.session ? "started " + root.panel.age(root.session.started) + " ago" : ""
+            color: root.ink.muted
+            font.family: root.ink.serif
+            font.pixelSize: Style.font.body
+          }
+          Text {
+            text: root.session ? "context " + root.context(root.session) : ""
+            color: root.ink.muted
+            font.family: root.ink.serif
+            font.pixelSize: Style.font.body
+          }
+        }
+
+        Text {
+          visible: text !== ""
+          width: parent.width
+          text: root.session && root.session.ask ? "Waiting for: " + root.session.ask : ""
+          textFormat: Text.PlainText
+          wrapMode: Text.Wrap
+          color: root.ink.text
+          font.family: root.ink.serif
+          font.pixelSize: Style.font.title
+        }
+
+        Item { width: 1; height: Style.space(6) }
+
+        Text {
+          visible: root.session !== null && root.session.answer !== null
+          text: root.session && root.session.answer ? "LAST ANSWER  " + root.panel.dayClock(root.panel.stamp(root.session.answer.at)) : ""
+          color: root.ink.ash
+          font.family: root.ink.serif
+          font.pixelSize: Style.font.caption
+          font.letterSpacing: 2
+        }
+        Text {
+          visible: text !== ""
+          width: parent.width
+          text: root.session && root.session.answer ? root.session.answer.title : ""
+          textFormat: Text.PlainText
+          wrapMode: Text.Wrap
+          color: root.ink.alpha(root.ink.text, 0.9)
+          font.family: root.ink.serif
+          font.pixelSize: Style.font.title
+        }
+      }
+
+      Text {
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.leftMargin: Style.space(18)
+        anchors.bottomMargin: Style.space(10)
+        wrapMode: Text.Wrap
+        text: "j/k move  ·  h/l tabs  ·  w web  ·  t theme  ·  Esc close"
+        color: root.ink.ash
+        font.family: root.ink.mono
+        font.pixelSize: Style.font.caption
+      }
+    }
+
+    // ---- no session on either host: the bonfire, above the quota strip
+    Column {
+      visible: root.panel.heard && root.rows.length === 0
+      anchors.centerIn: parent
+      spacing: Style.space(12)
+
+      Bonfire {
+        visible: !root.ink.eva
+        anchors.horizontalCenter: parent.horizontalCenter
+        implicitHeight: Math.min(Style.space(380), top.height - Style.space(110))
+        lit: root.panel.staleQueues.length === 0
+        running: root.panel.opened && root.visible && parent.visible && !root.ink.eva
+      }
+      HexField {
+        visible: root.ink.eva
+        anchors.horizontalCenter: parent.horizontalCenter
+        implicitHeight: Math.min(Style.space(380), top.height - Style.space(110))
+        lit: root.panel.staleQueues.length === 0
+        running: root.panel.opened && root.visible && parent.visible && root.ink.eva
+      }
+      Row {
+        anchors.horizontalCenter: parent.horizontalCenter
+        spacing: Style.space(10)
+        Text {
+          text: root.ink.eva ? "STANDBY" : "NO SESSIONS"
+          color: root.ink.ok
+          font.family: root.ink.serif
+          font.pixelSize: Style.font.heading + 2
+          font.letterSpacing: 6
+        }
+        Text {
+          visible: root.ink.eva
+          anchors.verticalCenter: parent.verticalCenter
+          text: "待機"
+          color: root.ink.ok
+          font.family: "Noto Serif CJK JP"
+          font.pixelSize: Style.font.caption
+          font.weight: Font.Bold
+        }
+      }
+      Text {
+        anchors.horizontalCenter: parent.horizontalCenter
+        text: "h/l tabs  ·  w web page  ·  t theme  ·  Esc close"
+        color: root.ink.ash
+        font.family: root.ink.mono
+        font.pixelSize: Style.font.caption
+      }
+    }
+  }
+
+  // ---- the bottom line: why a listing failed, and each account's plan usage
+  Column {
+    id: strip
+    anchors.bottom: parent.bottom
+    width: parent.width
+    leftPadding: Style.space(16)
+    rightPadding: Style.space(16)
+    bottomPadding: Style.space(10)
+    spacing: Style.space(4)
+    visible: root.quota.length > 0 || root.listErrors !== ""
+
+    Rectangle {
+      width: parent.width - Style.space(32)
+      height: 1
+      gradient: Gradient {
+        orientation: Gradient.Horizontal
+        GradientStop { position: 0; color: "transparent" }
+        GradientStop { position: 0.5; color: root.ink.border }
+        GradientStop { position: 1; color: "transparent" }
+      }
+    }
+    Item { width: 1; height: Style.space(2) }
+    Text {
+      visible: text !== ""
+      width: parent.width - Style.space(32)
+      text: root.listErrors
+      textFormat: Text.PlainText
+      elide: Text.ElideRight
+      color: root.ink.soapstone
+      font.family: root.ink.serif
+      font.pixelSize: Style.font.caption
+    }
+    Repeater {
+      model: root.quota
+      Row {
+        id: account
+        required property var modelData
+        spacing: Style.space(14)
+        Cell { width: Style.space(96); text: account.modelData.host + " " + account.modelData.account; color: root.ink.muted; elide: Text.ElideRight }
+        Meter { label: "5h"; use: account.modelData.fiveHour; failing: account.modelData.error !== null }
+        Meter { label: "7d"; use: account.modelData.sevenDay; failing: account.modelData.error !== null }
+        Cell {
+          visible: account.modelData.error !== null
+          text: [account.modelData.at ? "as of " + root.panel.dayClock(root.panel.stamp(account.modelData.at)) : "", account.modelData.error].filter(Boolean).join(" · ")
+          color: root.ink.ash
+        }
+      }
+    }
+  }
+
+  // A small caption in the mono face, as the card rows' second line.
+  component Cell: Text {
+    anchors.verticalCenter: parent.verticalCenter
+    textFormat: Text.PlainText
+    color: root.ink.ash
+    font.family: root.ink.mono
+    font.pixelSize: Style.font.caption
+  }
+
+  // One window's use: a meter, its percent and when it resets; — before a good
+  // read, "reset due" once its reset time has passed. Grey while reads fail,
+  // the alarm tone from 90 %.
+  component Meter: Row {
+    id: meter
+    property string label
+    property var use
+    property bool failing
+    readonly property bool due: use !== null && root.panel.stamp(use.resetsAt) <= root.panel.now
+    readonly property bool shown: use !== null && !due
+    readonly property color tint: failing ? root.ink.ash : use !== null && use.used >= 90 ? root.ink.bloodLight : root.ink.gold
+    // Fixed, so the lines' meters stand in columns.
+    width: Style.space(200)
+    spacing: Style.space(6)
+    Cell { text: meter.label }
+    Cell { visible: !meter.shown; text: meter.due ? "reset due" : "—" }
+    Rectangle {
+      visible: meter.shown
+      anchors.verticalCenter: parent.verticalCenter
+      width: Style.space(64)
+      height: Style.space(5)
+      color: root.ink.alpha(meter.tint, 0.2)
+      Rectangle {
+        width: meter.shown ? parent.width * Math.min(100, meter.use.used) / 100 : 0
+        height: parent.height
+        color: meter.tint
+      }
+    }
+    Cell { visible: meter.shown; text: meter.shown ? Math.floor(meter.use.used) + " %" : ""; color: meter.tint }
+    Cell { visible: meter.shown; text: meter.shown ? "resets " + root.resets(meter.use.resetsAt) : "" }
+  }
+
+  // The panel's thin scrollbar (Panel.qml's Scroll), shown only when there is
+  // more to scroll to.
+  component Scroll: QQC.ScrollBar {
+    id: scroll
+    contentItem: Rectangle {
+      implicitWidth: 3
+      radius: 1.5
+      color: root.ink.focus
+      opacity: scroll.size >= 1 ? 0 : scroll.active ? 0.7 : 0.3
+      Behavior on opacity { NumberAnimation { duration: 200 } }
+    }
+  }
+}

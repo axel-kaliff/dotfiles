@@ -1,5 +1,5 @@
 #!/bin/bash
-# usage: run.sh <suite>...   (rest accept runs twohost sendq review rows strip theme dry link shots)
+# usage: run.sh <suite>...   (rest accept runs twohost sendq review rows strip theme dry link tabs sessions shots)
 # Runs panel suites against two fakes (r2d2 on 18765, pneuma on 18766) in a
 # nested Hyprland that this desktop's Hyprland starts on the hidden special
 # workspace qtest. PLUGIN picks the plugin dir (default: this one), THEME=eva
@@ -42,6 +42,7 @@ ln -sfn /usr/share/omarchy/shell/Commons "$W/qs/Commons"
 ln -sfn /usr/share/omarchy/shell/Ui "$W/qs/Ui"
 for f in make_fixtures.py make_pneuma_fixture.py make_dry_fixture.py; do python3 -I "$UI/$f" "$W/fake" || exit 1; done
 cp "$W"/fake/fixture_*.json "$W/fake2/"
+cp -r "$W/fake/answers" "$W/fake2/"
 for d in fake fake2; do head -c 24 /dev/urandom | base64 | tr -d '/+=' >"$W/$d/token"; echo ok >"$W/$d/mode"; done
 wayland-scanner client-header "$UI/wlr-virtual-pointer-unstable-v1.xml" "$W/build/vp-client.h" &&
   wayland-scanner private-code "$UI/wlr-virtual-pointer-unstable-v1.xml" "$W/build/vp-protocol.c" &&

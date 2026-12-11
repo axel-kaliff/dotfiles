@@ -35,8 +35,11 @@ BarWidget {
   readonly property var queues: [r2d2, pneuma]
   readonly property int count: r2d2.count + pneuma.count
   readonly property var staleHosts: queues.filter(function (q) { return q.stale }).map(function (q) { return q.host })
+  // Sessions on either host that need the user (the panel's NEEDS YOU group).
+  readonly property int needYou: panelLoader.item ? panelLoader.item.needYou : 0
 
   readonly property string tooltip: (count === 0 ? "Nothing waiting" : count + (count === 1 ? " decision waiting" : " decisions waiting"))
+    + (needYou > 0 ? " · " + needYou + (needYou === 1 ? " session needs you" : " sessions need you") : "")
     + (staleHosts.length > 0 ? " · queue unreachable on " + staleHosts.join(" and ") : "")
 
   // The look, Dark Souls or eva (Tones.qml), kept across restarts and shared

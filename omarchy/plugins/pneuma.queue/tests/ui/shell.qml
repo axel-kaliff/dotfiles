@@ -321,6 +321,53 @@ ShellRoot {
       out.sort(function (a, b) { return a.y - b.y })
       return JSON.stringify(out)
     }
+    // The sessions tab (Sessions.qml): the names in list order, the selected key,
+    // how many need the user; each row drawn: its group header ("" for none), its
+    // texts left to right, selected, opacity, and whether it lies wholly inside
+    // the list's view; each quota line: its texts, and its meters' label, tint and
+    // whether the bar shows.
+    function sessions(): string {
+      var view = null, list = null
+      function find(item) {
+        if (view || !item) return
+        if (item.needYou !== undefined && item.ink !== undefined) { view = item; return }
+        var kids = item.children || []
+        for (var i = 0; i < kids.length; i++) find(kids[i])
+      }
+      find(shell.topItem())
+      if (!view) return "{}"
+      function texts(item, out) {
+        if (!item || !item.visible) return out
+        if (typeof item.text === "string" && item.text !== "" && item.width > 0) out.push(item.text)
+        var kids = item.children || []
+        for (var i = 0; i < kids.length; i++) texts(kids[i], out)
+        return out
+      }
+      var rows = [], lines = []
+      function walk(item) {
+        if (!item) return
+        if (item.positionViewAtIndex !== undefined && !list) list = item
+        if (item.rowKey !== undefined) {
+          var header = item.children[0], plate = item.children[1]
+          var y = plate.mapToItem(list, 0, 0).y
+          rows.push({ key: item.rowKey, header: header.visible ? header.text : "", texts: texts(plate, []), selected: item.selected,
+            opacity: Math.round(plate.opacity * 100) / 100, y: Math.round(y), inView: y >= -0.5 && y + plate.height <= list.height + 0.5 })
+          return
+        }
+        if (item.modelData && item.modelData.account !== undefined) {
+          var meters = []
+          ;(item.children || []).forEach(function (m) { if (m.use !== undefined) meters.push({ label: m.label, tint: String(m.tint), shown: m.shown }) })
+          lines.push({ texts: texts(item, []), meters: meters })
+          return
+        }
+        var kids = item.children || []
+        for (var i = 0; i < kids.length; i++) walk(kids[i])
+      }
+      walk(view)
+      rows.sort(function (a, b) { return a.y - b.y })
+      return JSON.stringify({ names: view.rows.map(function (s) { return view.label(s) }), sel: view.selectedKey, needYou: view.needYou,
+        shown: view.visible, rows: rows, quota: lines })
+    }
     // The texts of the visible pills outside the list rows: the detail header's (and "recommended").
     function detailPills(): string {
       var out = []
@@ -461,7 +508,7 @@ ShellRoot {
         cards: p.cards.length, host: p.entry ? p.entry.host || "" : "", title: p.entry ? p.entry.title : "",
         keys: p.entries.map(function (e) { return p.keyOf ? p.keyOf(e) : e.id }).join(","),
         count: q.count, stale: q.stale, loaded: q.loaded, sending: q.sending, reason: q.reason,
-        emptyState: p.emptyState, live: p.live, focus: focus()
+        emptyState: p.emptyState, live: p.live, focus: focus(), tab: p.sessionsTab ? "sessions" : "queue"
       })
     }
   }
