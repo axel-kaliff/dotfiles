@@ -27,8 +27,6 @@ reopen() { [[ $(st opened) == True ]] && $H/ipc.sh close; sleep 0.3; openp; [[ $
 
 log ""
 log "## Two hosts in the panel ($(date +%T)); plugin $PLUGIN; harness pid $pid; r2d2 = fake on 18765, pneuma = fake2 on 18766 (guard passed)"
-# Runs timed from now: both hosts' fixtures written at the same moment.
-(cd $S/fake && python3 -I make_fixtures.py && python3 -I make_pneuma_fixture.py)
 echo '{"delay": 600}' > $S/fake/runplan.json; echo '{"delay": 600}' > $P/runplan.json
 both fixture_few.json fixture_pneuma.json
 
