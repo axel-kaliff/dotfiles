@@ -53,6 +53,8 @@ Panel {
   readonly property var run: entry !== null && entry.result !== undefined ? entry : null
   readonly property bool isQuestion: card !== null && card.kind === "question"
   readonly property bool isRobot: card !== null && card.risk === "robot"
+  // A command card's dry-run receipt from queue.sh, {at, none}; null when the card has none.
+  readonly property var dry: card !== null && card.dry ? card.dry : null
   // The selected entry's own queue, r2d2's while nothing is selected: it
   // sends, goes stale and opens its web page apart from the other.
   readonly property var queue: queues.filter(function (q) { return q.host === (root.entry ? root.entry.host : "r2d2") })[0] || null
@@ -896,6 +898,24 @@ Panel {
                       font.letterSpacing: 2
                     }
                   }
+                }
+
+                Pill {
+                  visible: text !== ""
+                  text: root.dry && root.dry.at !== null ? "DRY PASS " + root.clock(root.dry.at) : ""
+                  tint: tones.ok
+                  ink: tones
+                }
+                // No dry run: red on a robot card, right under its warning.
+                Text {
+                  visible: text !== ""
+                  width: parent.width
+                  text: root.dry && root.dry.none !== null ? "NO DRY RUN: " + root.dry.none : ""
+                  textFormat: Text.PlainText
+                  wrapMode: Text.Wrap
+                  color: root.isRobot ? tones.bloodLight : tones.soapstone
+                  font.family: tones.serif
+                  font.pixelSize: Style.font.body
                 }
 
                 TextEdit {
