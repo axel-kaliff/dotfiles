@@ -271,6 +271,30 @@ def test_both(repo: Path, aidev: Path) -> None:
     assert (result.returncode, result.stdout, result.stderr) == (0, '', '')
 
 
+SIX = (
+    'veteran-unix-reviewer', 'leanness-reviewer', 'simplicity-reviewer',
+    'agent-speak-reviewer', 'context-reviewer', 'ai-dev:review',
+)
+
+
+def write_sections(repo: Path, aidev: Path, names: tuple[str, ...]) -> None:
+    record(repo)
+    patch_id = (repo / '.git/lean-review' / BRANCH).read_text(encoding='utf-8').strip()
+    aidev.write_text(''.join(f'## {name} {patch_id}\n' for name in names), encoding='utf-8')
+
+
+@pytest.mark.parametrize('names', [SIX, (*SIX, 'import-boundary-reviewer', 'rethink')])
+def test_sections_pass(repo: Path, aidev: Path, names: tuple[str, ...]) -> None:
+    write_sections(repo, aidev, names)
+    result = check(repo, aidev)
+    assert (result.returncode, result.stdout, result.stderr) == (0, '', '')
+
+
+def test_section_missing(repo: Path, aidev: Path) -> None:
+    write_sections(repo, aidev, SIX[1:])
+    assert_fail(check(repo, aidev), 'without one: veteran-unix-reviewer;')
+
+
 @pytest.mark.parametrize('head', [['--chek'], ['--check', '-h'], []])
 def test_malformed_call_does_not_pass(repo: Path, aidev: Path, head: list[str]) -> None:
     record(repo)

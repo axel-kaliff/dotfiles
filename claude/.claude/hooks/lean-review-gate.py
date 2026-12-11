@@ -11,10 +11,10 @@ import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
-# The seven lean-review reviewers (skills/lean-review/SKILL.md) and the ai-dev review.
+# The five lean-review reviewers (skills/lean-review/SKILL.md) and the ai-dev review.
 SECTIONS = (
-    'veteran-unix-reviewer', 'leanness-reviewer', 'simplicity-reviewer', 'import-boundary-reviewer',
-    'agent-speak-reviewer', 'context-reviewer', 'rethink', 'ai-dev:review',
+    'veteran-unix-reviewer', 'leanness-reviewer', 'simplicity-reviewer',
+    'agent-speak-reviewer', 'context-reviewer', 'ai-dev:review',
 )
 # A commit made after --record that is not reviewed again: tests, docs or the reviewer's own fix as stated (CLAUDE.md).
 POST_REVIEW = re.compile(r'^post-review ([0-9a-f]{40}) (?:tests|docs|reviewer-fix):.*$', re.MULTILINE)
