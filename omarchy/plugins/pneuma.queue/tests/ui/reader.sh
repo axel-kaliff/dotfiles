@@ -7,7 +7,8 @@
 # fails. Opening marks the answer read in the harness's own queue-read.json:
 # its row loses the unread dot, across a restart too, until a newer answer;
 # a write from another panel is followed; a file that is not an object counts
-# as nothing read and is written anew. Fake servers only.
+# as nothing read and is written anew; the marks of a host not heard from yet
+# are kept. Fake servers only.
 source "$(dirname "$0")/lib.sh"
 guard
 
@@ -144,6 +145,18 @@ for bad in '{"r2d2/' null; do
   pick ipsum-lane; $H/key.sh -k Return; waitread; esc; sleep 0.5
   check "  opening one writes the file anew" "$(python3 -c 'import json,sys; print(list(json.load(open(sys.argv[1]))))' $RF 2>&1)" "['r2d2/$KBIG']"
 done
+
+log "## 7. a host not heard from keeps its read marks"
+python3 -c '
+import json, sys
+s = [s for s in json.load(open(sys.argv[1]))["sessions"] if s["name"] == "adipiscing-local"][0]
+json.dump({"pneuma/" + s["key"]: s["answer"]["at"]}, open(sys.argv[2], "w"))' $P/fixture_sessions_pneuma.json $RF
+refake stop pneuma; stopq; rm -f $XDG_RUNTIME_DIR/pneuma-queue-test/poll-pneuma.json
+restart; openp; [[ $(st tab) == sessions ]] || k l; sleep 1
+pick sit-lane; $H/key.sh -k Return; waitread; esc; sleep 0.5
+check "an r2d2 answer read while pneuma was never heard: pneuma's mark kept" "$(python3 -c 'import json,sys; print(sorted(json.load(open(sys.argv[1]))))' $RF)" "['pneuma/$KLOCAL', 'r2d2/$KSIT']"
+refake fixture_sessions_pneuma.json pneuma; pmode ok; $H/ipc.sh refresh; sleep 2
+check "pneuma back: its read answer has no dot" "$(dots)" "ipsum-lane sample-super"
 
 check "the user's own read file is untouched (absent)" "$([[ -e $HOME/.local/state/pneuma/queue-read.json ]] && echo present || echo absent)" absent
 k h  # the queue tab again, as the next suite expects
