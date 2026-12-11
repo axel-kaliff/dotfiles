@@ -108,5 +108,6 @@ check "  the first row has scrolled out, FINISHED's name is drawn" "$(ses 'print
 $H/key.sh $(printf -- '-k k %.0s' $(seq 59)); sleep 0.8
 check "59 k: the first again, in view" "$(ses 'r=[r for r in d["rows"] if r["selected"]]; print(r[0]["texts"][0] == d["names"][0], r[0]["inView"])')" "True True"
 
+k h  # the queue tab again, as the next suite expects
 check "harness log has no QML warnings" "$(qlog | grep -c .)" 0
 log "## end of sessions tab: $(sed -n "$(grep -n "^## Sessions tab" $R | tail -1 | cut -d: -f1),\$p" $R | grep -c '^  PASS ') PASS, $(sed -n "$(grep -n "^## Sessions tab" $R | tail -1 | cut -d: -f1),\$p" $R | grep -c '^  FAIL ') FAIL"
