@@ -1,4 +1,6 @@
 import QtQuick
+import Quickshell
+import Quickshell.Io
 import qs.Commons
 import qs.Ui
 
@@ -27,15 +29,28 @@ BarWidget {
     target.bar = root.bar
     target.anchorItem = button
     target.hostWidget = root
-    target.queues = [r2d2, pneuma]
+    target.queues = root.queues
   }
 
+  readonly property var queues: [r2d2, pneuma]
   readonly property int count: r2d2.count + pneuma.count
-  readonly property var staleHosts: [r2d2, pneuma].filter(function (q) { return q.stale }).map(function (q) { return q.host })
+  readonly property var staleHosts: queues.filter(function (q) { return q.stale }).map(function (q) { return q.host })
 
-  readonly property string tooltip: staleHosts.length > 0 ? "Queue unreachable on " + staleHosts.join(" and ")
-    : count === 0 ? "Nothing waiting"
-    : count + (count === 1 ? " decision waiting" : " decisions waiting")
+  readonly property string tooltip: (count === 0 ? "Nothing waiting" : count + (count === 1 ? " decision waiting" : " decisions waiting"))
+    + (staleHosts.length > 0 ? " · queue unreachable on " + staleHosts.join(" and ") : "")
+
+  // The look, Dark Souls or eva (Tones.qml), kept across restarts and shared
+  // by the bars of every monitor; t in the panel switches it.
+  FileView {
+    id: themeFile
+    path: Quickshell.env("HOME") + "/.local/state/pneuma/queue.json"
+    watchChanges: true
+    printErrors: false
+    onFileChanged: reload()
+    JsonAdapter { id: saved; property bool eva: false }
+  }
+  readonly property bool eva: saved.eva
+  function toggleTheme() { saved.eva = !saved.eva; themeFile.writeAdapter() }
 
   implicitWidth: button.implicitWidth
   implicitHeight: button.implicitHeight
@@ -99,9 +114,17 @@ BarWidget {
       }
 
       Sword {
+        visible: !root.eva
         length: Style.bar.iconSlot - 3
         lit: root.count > 0
-        animated: r2d2.count > 0 && !r2d2.stale || pneuma.count > 0 && !pneuma.stale
+        animated: root.queues.some(function (q) { return q.count > 0 && !q.stale })
+        badge: root.staleHosts.length > 0
+      }
+      Hex {
+        visible: root.eva
+        length: Style.bar.iconSlot - 3
+        lit: root.count > 0
+        animated: root.queues.some(function (q) { return q.count > 0 && !q.stale })
         badge: root.staleHosts.length > 0
       }
     }

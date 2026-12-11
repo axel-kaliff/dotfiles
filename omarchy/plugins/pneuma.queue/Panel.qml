@@ -8,14 +8,16 @@ import qs.Ui
 
 // The open cards of the hq queues on r2d2 and on this machine (pneuma), as
 // one list, oldest first, answered from the keyboard.
-// One key, a (or the Accept button), accepts the selected card: a question
-// sends its recommended option, a command, gate or robot command runs. r or a
-// digit then Enter sends a chosen option; choosing alone sends nothing.
+// One key, a, settles the selected card: a question sends its marked option,
+// or with none marked and no answer written its recommended one, as Send answer
+// and Enter do; a command, gate or robot command runs, as its Accept button
+// does. r or a digit marks an option; marking alone sends nothing.
 // Under the cards, RUNS lists the commands running and those ended in the
 // last 24 h, with their output; a run takes no keys but j/k, w and Esc.
 // BarWidget.qml owns the data (Queue.qml) and the button to anchor against.
 // The look is the web page's bonfire (Tones.qml): embers rise from a warm glow
-// behind the cards while the panel is open.
+// behind the cards while the panel is open. t switches to the second look, eva:
+// flat black, amber and vermilion, a hex field in place of the bonfire.
 Panel {
   id: root
   moduleName: "pneuma.queue"
@@ -36,7 +38,7 @@ Panel {
   // Open cards, then runs: one list for the view and for j/k.
   readonly property var entries: cards.concat(runs)
 
-  Tones { id: tones }
+  Tones { id: tones; eva: root.hostWidget ? root.hostWidget.eva : false }
 
   // ------------------------------------------------------------ selection
 
@@ -82,6 +84,8 @@ Panel {
   property bool changed: false
   // Set by a press of a and cleared by its real release, so a held key accepts once.
   property bool aHeld: false
+  // The same for t, so a held t switches the look once.
+  property bool tHeld: false
 
   // Failed runs the user has selected, which lose their dot.
   property var viewed: ({})
@@ -177,7 +181,7 @@ Panel {
       show()
       announce(unheralded.filter(function (r) { return Date.now() - root.stamp(r.result.at) < 60000 }))
       unheralded = []
-    } else { armed = false; aHeld = false }
+    } else { armed = false; aHeld = false; tHeld = false }
   }
 
   function markViewed() {
@@ -278,17 +282,21 @@ Panel {
     else choose(r)
   }
 
+  // The option a question's send carries: the marked one, else, with no answer
+  // written, the recommended one; -1 for none.
+  readonly property int sendIndex: !isQuestion ? -1 : chosen >= 0 ? chosen : replyField.text === "" ? queue.recIndex(card) : -1
+
   function sendAnswer() {
     if (!isQuestion || !live) return
     var text = replyField.text
-    if (chosen < 0 && text === "") {
+    if (sendIndex < 0 && text === "") {
       error = "choose an option or write an answer"
       shake.restart()
       return
     }
     error = ""
     queue.doing = "answer"
-    queue.send("answer", card.id, JSON.stringify({ option: chosen >= 0 ? chosenText : "", text: text }), "")
+    queue.send("answer", card.id, JSON.stringify({ option: sendIndex >= 0 ? card.options[sendIndex] : "", text: text }), "")
   }
 
   function reject() {
@@ -300,23 +308,17 @@ Panel {
     queue.send("reject", card.id, "", "")
   }
 
-  readonly property bool acceptable: isQuestion ? queue.recIndex(card) >= 0 : card !== null
-
   function accept() {
     if (!card) return
     // The status line already says why sending is off.
     if (queue.stale) { error = ""; shake.restart(); return }
     if (!live || Date.now() - shownAt < 400) return
     if (changed) { say("The card changed. Read it again."); return }
-    if (isQuestion && !acceptable) { say("No recommended option"); return }
+    if (isQuestion) { sendAnswer(); return }
     error = ""
     queue.doing = "accept"
-    if (isQuestion) {
-      queue.send("answer", card.id, JSON.stringify({ option: card.options[queue.recIndex(card)], text: "" }), "")
-    } else {
-      queue.runRisk = card.risk
-      queue.send("run", card.id, "", shownSha)
-    }
+    queue.runRisk = card.risk
+    queue.send("run", card.id, "", shownSha)
   }
 
   function openLink(link) {
@@ -330,19 +332,20 @@ Panel {
       target: modelData
       function onPosted(ok, id, route, message) {
         if (!ok) {
-          root.error = message
+          root.error = modelData.host + " " + id + ": " + message
           shake.restart()
           return
         }
         var host = modelData.host
+        var key = root.keyOf({ host: host, id: id })
         root.error = ""
-        root.burnId = host + "/" + id
+        root.burnId = key
         herald.show(route === "answer" ? "Answer sent to " + host : route === "run" ? "Running " + id + " on " + host + "  ·  " + modelData.runRisk : "Rejected on " + host)
-        if (route === "answer") delete root.drafts[host + "/" + id]
+        if (route === "answer") delete root.drafts[key]
         if (route === "run") root.say("Started " + id + " on " + host + "; its output shows under RUNS when it ends")
-        if (route === "reject") root.say("Rejected " + id)
+        if (route === "reject") root.say("Rejected " + id + " on " + host)
       }
-      function onSettledElsewhere(id) { root.say(id + " was already settled elsewhere") }
+      function onSettledElsewhere(id) { root.say(id + " was already settled elsewhere on " + modelData.host) }
       function onRunsEnded(ended) {
         if (root.opened) root.announce(ended)
         else root.unheralded = root.unheralded.concat(ended)
@@ -372,6 +375,7 @@ Panel {
         // Only d straight after d rejects: any other key, or a held d repeating, disarms.
         if (event.text !== "d" || event.isAutoRepeat) root.armed = false
         if (event.text === "a" && !event.isAutoRepeat) root.aHeld = false
+        if (event.text === "t" && !event.isAutoRepeat) root.tHeld = false
       }
       // With no card open, Esc first puts a selected run away for the bonfire.
       onCloseRequested: {
@@ -389,6 +393,7 @@ Panel {
         else if (text === "d") root.reject()
         else if (text === "w") { root.queue.web(); root.close() }
         else if (text === "/" && root.isQuestion && root.live) replyField.forceActiveFocus()
+        else if (text === "t") { if (!root.tHeld) { root.tHeld = true; root.hostWidget.toggleTheme() } }
       }
 
       // ---- smoulder: a warm glow from below and embers drifting up, behind everything
@@ -400,6 +405,7 @@ Panel {
         clip: true
 
         Shape {
+          visible: !tones.eva
           anchors.fill: parent
           ShapePath {
             strokeWidth: -1
@@ -416,8 +422,9 @@ Panel {
         }
 
         Motes {
+          visible: !tones.eva
           anchors.fill: parent
-          running: root.opened
+          running: root.opened && !tones.eva
           sources: ["assets/mote-orange.svg"]
           count: 60
           box: Qt.rect(width * 0.04, height - 6, width * 0.92, 6)
@@ -458,9 +465,10 @@ Panel {
             font.pixelSize: Style.font.subtitle
             font.letterSpacing: 4
           }
+          Kanji { anchors.verticalCenter: parent.verticalCenter; text: "待ち行列"; color: tones.gold }
           Text {
             anchors.verticalCenter: parent.verticalCenter
-            text: root.cards.length
+            text: tones.eva ? String(root.cards.length).padStart(2, "0") : root.cards.length
             color: root.cards.length > 0 ? tones.soapstone : tones.ash
             font.family: tones.serif
             font.pixelSize: Style.font.subtitle
@@ -468,7 +476,7 @@ Panel {
           Text {
             visible: text !== ""
             anchors.verticalCenter: parent.verticalCenter
-            text: root.staleQueues.filter(function (q) { return q.loaded }).map(function (q) { return "·  " + root.stalePhrase(q) }).join("  ")
+            text: root.staleQueues.map(function (q) { return "·  " + root.stalePhrase(q) }).join("  ")
             color: tones.bloodLight
             font.family: tones.serif
             font.pixelSize: Style.font.caption
@@ -566,7 +574,7 @@ Panel {
                 Rectangle {
                   width: listPane.width - Style.space(20)
                   height: Style.space(50)
-                  radius: 2
+                  radius: tones.radius
                   color: tones.alpha(tones.surface, 0.8)
                   border.width: 1
                   border.color: tones.alpha(tones.border, 0.35)
@@ -600,6 +608,7 @@ Panel {
                   font.family: tones.serif
                   font.pixelSize: Style.font.caption
                   font.letterSpacing: 4
+                  Kanji { anchors.left: parent.right; anchors.leftMargin: Style.space(4); anchors.baseline: parent.baseline; text: "実行"; color: tones.ash }
                 }
               }
 
@@ -656,7 +665,7 @@ Panel {
                 RectangularShadow {
                   anchors.fill: plate
                   visible: row.selected
-                  radius: 2
+                  radius: tones.radius
                   blur: Style.space(12)
                   color: tones.alpha(tones.gold, 0.32)
                 }
@@ -664,14 +673,14 @@ Panel {
                 Rectangle {
                   id: plate
                   anchors.fill: parent
-                  radius: 2
+                  radius: tones.radius
                   color: row.selected || rowHover.hovered ? tones.raised : tones.surface
                   border.width: 1
                   border.color: row.selected ? tones.gold : tones.alpha(tones.border, 0.6)
 
                   Rectangle {
                     x: 1; y: 1
-                    width: 3
+                    width: tones.eva ? 6 : 3
                     height: parent.height - 2
                     color: row.edge
                     opacity: row.mark
@@ -747,7 +756,7 @@ Panel {
                   // The ember flash of a card that a send just settled.
                   Rectangle {
                     anchors.fill: parent
-                    radius: 2
+                    radius: tones.radius
                     visible: row.key === root.burnId && row.burn > 0
                     opacity: row.burn < 0.3 ? row.burn / 0.3 : (1 - row.burn) / 0.7
                     gradient: Gradient {
@@ -847,18 +856,27 @@ Panel {
                   visible: root.isRobot
                   width: parent.width
                   height: robotText.implicitHeight + Style.space(16)
-                  radius: 2
-                  color: tones.alpha(tones.blood, 0.22)
+                  radius: tones.radius
+                  color: tones.eva ? tones.blood : tones.alpha(tones.blood, 0.22)
                   border.width: 1
                   border.color: tones.bloodLight
-                  Text {
-                    id: robotText
+                  // Hazard bands above and below: the only stripes on screen.
+                  Image { visible: tones.eva; anchors.bottom: parent.top; width: parent.width; height: 6; source: "assets/eva-stripes.svg"; fillMode: Image.Tile }
+                  Image { visible: tones.eva; anchors.top: parent.bottom; width: parent.width; height: 6; source: "assets/eva-stripes.svg"; fillMode: Image.Tile }
+                  Row {
                     anchors.centerIn: parent
-                    text: "ACCEPTING THIS MOVES THE ROBOT"
-                    color: tones.bloodLight
-                    font.family: tones.serif
-                    font.pixelSize: Style.font.body
-                    font.letterSpacing: 2
+                    spacing: Style.space(8)
+                    Text { visible: tones.eva; text: "WARNING"; color: robotText.color; font: robotText.font }
+                    Kanji { anchors.verticalCenter: parent.verticalCenter; text: "警告"; color: robotText.color }
+                    Text { visible: tones.eva; text: "·"; color: robotText.color; font: robotText.font }
+                    Text {
+                      id: robotText
+                      text: "ACCEPTING THIS MOVES THE ROBOT"
+                      color: tones.eva ? tones.bg : tones.bloodLight
+                      font.family: tones.serif
+                      font.pixelSize: Style.font.body
+                      font.letterSpacing: 2
+                    }
                   }
                 }
 
@@ -902,7 +920,7 @@ Panel {
                     readonly property bool picked: index === root.chosen
                     width: column.width
                     height: optionRow.implicitHeight + Style.space(16)
-                    radius: 2
+                    radius: tones.radius
                     color: picked || optionHover.hovered ? tones.raised : tones.surface
                     border.width: 1
                     border.color: picked ? tones.alpha(tones.gold, 0.75) : tones.alpha(tones.border, 0.6)
@@ -919,7 +937,7 @@ Panel {
                     }
                     Rectangle {
                       x: 1; y: 1
-                      width: 3
+                      width: tones.eva ? 6 : 3
                       height: parent.height - 2
                       visible: parent.picked
                       color: tones.gold
@@ -988,7 +1006,7 @@ Panel {
                   visible: root.entry !== null && !root.isQuestion
                   width: parent.width
                   height: Math.min(commandText.implicitHeight + Style.space(16), Style.space(180))
-                  radius: 2
+                  radius: tones.radius
                   color: tones.alpha("#000000", 0.45)
                   border.width: 1
                   border.color: tones.alpha(tones.border, 0.8)
@@ -1048,7 +1066,7 @@ Panel {
                   visible: root.run !== null && root.run.result !== null
                   width: parent.width
                   height: Math.max(Style.space(120), Math.min(outText.implicitHeight + Style.space(16), flick.height - y))
-                  radius: 2
+                  radius: tones.radius
                   color: tones.alpha("#000000", 0.45)
                   border.width: 1
                   border.color: tones.alpha(root.run && root.run.status === "failed" ? tones.bloodLight : tones.border, 0.8)
@@ -1108,7 +1126,7 @@ Panel {
                 selectionColor: tones.alpha(tones.gold, 0.35)
                 selectedTextColor: tones.text
                 background: Rectangle {
-                  radius: 2
+                  radius: tones.radius
                   color: tones.alpha("#000000", 0.4)
                   border.width: 1
                   border.color: replyField.activeFocus ? tones.gold : tones.alpha(tones.border, 0.9)
@@ -1145,11 +1163,11 @@ Panel {
               Row {
                 spacing: Style.space(8)
                 EmberButton {
-                  visible: root.acceptable
+                  visible: root.card !== null && !root.isQuestion
                   enabled: root.live || root.pending
                   pending: root.pending && root.queue.doing === "accept"
                   text: pending ? "Sending..." : root.isRobot ? "Accept (moves the robot)" : "Accept"
-                  tone: root.isQuestion ? tones.gold : tones.kind(root.card)
+                  tone: tones.kind(root.card)
                   strong: true
                   ink: tones
                   onClicked: root.accept()
@@ -1158,8 +1176,9 @@ Panel {
                   visible: root.isQuestion
                   enabled: root.live || root.pending
                   pending: root.pending && root.queue.doing === "answer"
-                  text: pending ? "Sending..." : "Send answer"
+                  text: pending ? "Sending..." : root.sendIndex >= 0 ? "Send answer (" + (root.sendIndex + 1) + ")" : "Send answer"
                   tone: tones.gold
+                  strong: true
                   ink: tones
                   onClicked: root.sendAnswer()
                 }
@@ -1185,7 +1204,7 @@ Panel {
                 width: parent.width
                 wrapMode: Text.Wrap
                 text: root.run !== null ? "w web  ·  j/k move  ·  Esc " + (root.cards.length === 0 ? "back" : "close")
-                  : root.isQuestion ? "a accept recommended  ·  1-9 or r, then Enter send  ·  / write  ·  w web  ·  Esc close"
+                  : root.isQuestion ? "a or Enter send  ·  1-9 or r mark  ·  / write  ·  w web  ·  Esc close"
                   : root.isRobot ? "a accept (moves the robot, runs on " + root.card.host + ")  ·  d d reject  ·  w web  ·  Esc close"
                   : root.card ? "a accept (runs it now on " + root.card.host + ")  ·  d d reject  ·  w web  ·  Esc close" : ""
                 color: tones.ash
@@ -1206,22 +1225,34 @@ Panel {
           spacing: Style.space(12)
 
           Bonfire {
+            visible: !tones.eva
             anchors.horizontalCenter: parent.horizontalCenter
             implicitHeight: Math.min(Style.space(380), body.height - Style.space(110))
             lit: root.staleQueues.length === 0
-            running: root.opened && rest.visible
+            running: root.opened && rest.visible && !tones.eva
+          }
+          HexField {
+            visible: tones.eva
+            anchors.horizontalCenter: parent.horizontalCenter
+            implicitHeight: Math.min(Style.space(380), body.height - Style.space(110))
+            lit: root.staleQueues.length === 0
+            running: root.opened && rest.visible && tones.eva
+          }
+          Row {
+            anchors.horizontalCenter: parent.horizontalCenter
+            spacing: Style.space(10)
+            Text {
+              text: root.staleQueues.length > 0 ? "CAN'T REACH THE QUEUE" : tones.eva ? "STANDBY" : "NOTHING TO DECIDE"
+              color: root.staleQueues.length > 0 ? tones.bloodLight : tones.gold
+              font.family: tones.serif
+              font.pixelSize: Style.font.heading + 2
+              font.letterSpacing: 6
+            }
+            Kanji { visible: tones.eva && root.staleQueues.length === 0; anchors.verticalCenter: parent.verticalCenter; text: "待機"; color: tones.gold }
           }
           Text {
             anchors.horizontalCenter: parent.horizontalCenter
-            text: root.staleQueues.length > 0 ? "CAN'T REACH THE QUEUE" : "NOTHING TO DECIDE"
-            color: root.staleQueues.length > 0 ? tones.bloodLight : tones.gold
-            font.family: tones.serif
-            font.pixelSize: Style.font.heading + 2
-            font.letterSpacing: 6
-          }
-          Text {
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: root.staleQueues.map(function (q) { return q.host + ": " + q.reason + "  ·  " }).join("") + (root.runs.length > 0 ? "j/k runs  ·  " : "") + "w web page  ·  Esc close"
+            text: root.staleQueues.map(function (q) { return q.host + ": " + q.reason + "  ·  " }).join("") + (root.runs.length > 0 ? "j/k runs  ·  " : "") + "w web page  ·  t theme  ·  Esc close"
             color: tones.ash
             font.family: tones.mono
             font.pixelSize: Style.font.caption
@@ -1243,13 +1274,21 @@ Panel {
     }
   }
 
+  // A Japanese gloss beside a label, shown in the eva look only.
+  component Kanji: Text {
+    visible: tones.eva
+    font.family: "Noto Serif CJK JP"
+    font.pixelSize: Style.font.caption
+    font.weight: Font.Bold
+  }
+
   // A small rotated square, the page's marker before an id.
   component Diamond: Rectangle {
     property real size: 6
     property color tint: "#c9a55a"
     width: size
     height: size
-    rotation: 45
+    rotation: tones.eva ? 0 : 45
     color: tint
     antialiasing: true
   }

@@ -16,8 +16,12 @@ Rectangle {
 
   implicitWidth: label.implicitWidth + Style.space(26)
   implicitHeight: label.implicitHeight + Style.space(12)
-  radius: 2
-  color: ink.alpha(tone, (strong ? 0.3 : 0.05) + (mouse.pressed ? 0.2 : mouse.containsMouse ? 0.1 : 0))
+  radius: ink.radius
+  // In the eva look a strong plate is solid while it can be pressed, and
+  // hovering dims it instead.
+  readonly property bool solid: strong && ink.eva && enabled && !pending
+  readonly property real lift: mouse.pressed ? 0.2 : mouse.containsMouse ? 0.1 : 0
+  color: ink.alpha(tone, solid ? 1 - lift : (strong ? 0.3 : 0.05) + lift)
   border.width: 1
   border.color: ink.alpha(tone, strong ? 0.9 : 0.55)
   opacity: !enabled ? 0.35 : pending ? pulse : 1
@@ -35,7 +39,7 @@ Rectangle {
     anchors.centerIn: parent
     text: root.text
     textFormat: Text.PlainText
-    color: root.strong ? root.ink.text : root.tone
+    color: root.solid ? root.ink.bg : root.strong ? root.ink.text : root.tone
     font.family: root.ink.serif
     font.pixelSize: Style.font.bodySmall
     font.letterSpacing: 2

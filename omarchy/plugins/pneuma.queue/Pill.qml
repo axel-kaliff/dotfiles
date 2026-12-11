@@ -11,7 +11,7 @@ Rectangle {
 
   implicitWidth: label.implicitWidth + Style.space(12)
   implicitHeight: label.implicitHeight + Style.space(4)
-  radius: 2
+  radius: ink.radius
   color: ink.alpha(tint, 0.12)
   border.width: 1
   border.color: ink.alpha(tint, 0.6)
