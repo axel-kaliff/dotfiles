@@ -37,7 +37,6 @@ Item {
   property var watching: ({})
   signal runsEnded(var ended)
   property bool stale: false
-  property double staleSince: 0
   property string reason: ""
   property bool loaded: false
   property int failures: 0
@@ -131,7 +130,6 @@ Item {
   }
 
   function fail(why) {
-    if (!stale) staleSince = Date.now()
     stale = true
     reason = why
     failures++
@@ -186,7 +184,6 @@ Item {
     onExited: {
       if (root.loaded || cachedOut.text.trim() === "" || !root.applyOpen(cachedOut.text)) return
       root.stale = true
-      root.staleSince = Date.now()
       root.reason = "not refreshed yet"
       root.lastGoodAt = JSON.parse(cachedOut.text).seen
     }

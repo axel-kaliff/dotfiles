@@ -1,5 +1,5 @@
 #!/bin/bash
-# usage: run.sh <suite>...   (rest accept runs twohost sendq review rows strip theme dry shots)
+# usage: run.sh <suite>...   (rest accept runs twohost sendq review rows strip theme dry link shots)
 # Runs panel suites against two fakes (r2d2 on 18765, pneuma on 18766) in a
 # nested Hyprland that this desktop's Hyprland starts on the hidden special
 # workspace qtest. PLUGIN picks the plugin dir (default: this one), THEME=eva

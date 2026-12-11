@@ -50,6 +50,10 @@ click() { # click <button text>
   local xy; xy=$($H/ipc.sh where "$1"); [[ $xy == none ]] && { echo "no '$1' on screen"; return 1; }
   vclick $xy click; sleep 0.3; }
 qlog() { WAYLAND_DISPLAY=$NEST qs log -p $Q 2>/dev/null | grep -E "WARN|ERROR|TypeError|ReferenceError" | grep -v "portal\|qt.qpa" ; }
+# text <prefix>: the first shown text that starts with it, "none" without one.
+text() { $H/ipc.sh textInfo "$1" | python3 -c 'import json,sys; s=sys.stdin.read().strip(); print("none" if s == "none" else json.loads(s)["text"])'; }
+# like <regex> <text>: "yes" when the whole text matches, else "no: <text>".
+like() { python3 -c 'import re,sys; print("yes" if re.fullmatch(sys.argv[1], sys.argv[2]) else "no: " + sys.argv[2])' "$1" "$2"; }
 # The empty state's word in the panel's current look.
 idleword() { [[ $($H/ipc.sh theme | python3 -c 'import json,sys; print(json.load(sys.stdin).get("panel"))') == True ]] && echo STANDBY || echo 'NOTHING TO DECIDE'; }
 pmode() { echo "$1" > $P/mode; }

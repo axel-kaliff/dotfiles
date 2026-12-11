@@ -87,7 +87,7 @@ log "## 4. one host down stales only its cards; the other still sends"
 both fixture_few.json fixture_pneuma.json
 refake stop pneuma; $H/ipc.sh refresh; waitfor pneuma stale True
 check "pneuma stale, r2d2 fresh" "$(hst pneuma stale) $(hst r2d2 stale)" "True False"
-check "header: PNEUMA STALE" "$(shown '·  PNEUMA STALE <1m')" shown
+check "header: PNEUMA LAST SEEN and the countdown" "$(like '·  PNEUMA LAST SEEN [0-9:]+ · RETRYING (IN [0-9]+ S|NOW)' "$(text '·  PNEUMA')")" yes
 check "badge, and the tooltip names pneuma" "$($H/ipc.sh badge)" '{"tooltip":"8 decisions waiting · queue unreachable on pneuma","badge":true}'
 check "bar keeps both counts, flames live for r2d2's" "$($H/ipc.sh bar)" '{"count":"8","lit":true,"animated":true}'
 mark; pick pneuma/u3001
@@ -105,7 +105,7 @@ check "a on r2d2/u3002 posts at r2d2's fake" "$(nnew) $(since | head -1 | first)
 mark; pick r2d2/u3003; k a; idle
 check "a on r2d2/u3003 runs at r2d2's fake" "$(nnew) $(since | head -1 | first | cut -d' ' -f1-2)" "1 /api/queue/run 202"
 refake fixture_pneuma.json pneuma; $H/ipc.sh refresh; waitfor pneuma stale False
-check "pneuma back: fresh, header without STALE" "$(hst pneuma stale) $(shown '·  PNEUMA STALE <1m')" "False absent"
+check "pneuma back: fresh, header without its phrase" "$(hst pneuma stale) $(text '·  PNEUMA')" "False none"
 log "  -- and the other way round"
 both fixture_few.json fixture_pneuma.json
 refake stop r2d2; $H/ipc.sh refresh; waitfor r2d2 stale True
