@@ -137,5 +137,6 @@ sleep 1
 check "another panel marks it read: the dot goes" "$(dots)" none
 
 check "the user's own read file is untouched (absent)" "$([[ -e $HOME/.local/state/pneuma/queue-read.json ]] && echo present || echo absent)" absent
+k h  # the queue tab again, as the next suite expects
 check "harness log has no QML warnings" "$(qlog | grep -c .)" 0
 log "## end of answer reader: $(sed -n "$(grep -n "^## Answer reader" $R | tail -1 | cut -d: -f1),\$p" $R | grep -c '^  PASS ') PASS, $(sed -n "$(grep -n "^## Answer reader" $R | tail -1 | cut -d: -f1),\$p" $R | grep -c '^  FAIL ') FAIL"
