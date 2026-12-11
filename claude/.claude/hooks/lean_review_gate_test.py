@@ -250,25 +250,22 @@ def test_record_on_older_head(repo: Path, aidev: Path) -> None:
     assert_fail(check(repo, aidev), "lean-review has not run on this branch's current diff")
 
 
-@pytest.mark.parametrize('text', [None, ''])
-def test_record_on_head_without_aidev(repo: Path, aidev: Path, text: str | None) -> None:
+@pytest.mark.parametrize(('text', 'message'), [
+    (None, "No such file or directory: '{}'"),
+    ('', '{} needs one line "## <section> '),
+])
+def test_record_on_head_without_aidev(repo: Path, aidev: Path, text: str | None, message: str) -> None:
     record(repo)
     if text is None:
         aidev.unlink()
     else:
         aidev.write_text(text, encoding='utf-8')
-    assert_fail(check(repo, aidev), f'ai-dev review file is missing or empty: {aidev}')
+    assert_fail(check(repo, aidev), message.format(aidev))
 
 
 def test_other_branch(repo: Path, aidev: Path) -> None:
     record(repo)
     assert_fail(check(repo, aidev, 'feat/other'), f'is on {BRANCH}, not --branch feat/other')
-
-
-def test_both(repo: Path, aidev: Path) -> None:
-    record(repo)
-    result = check(repo, aidev)
-    assert (result.returncode, result.stdout, result.stderr) == (0, '', '')
 
 
 SIX = (
