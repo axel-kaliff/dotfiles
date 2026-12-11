@@ -2,9 +2,10 @@
 # queue.sh poll's desktop notices, sent to lib.sh's notify-send stub: one per
 # session at a permission prompt, per blocked session, per host whose sessions
 # wait at the limit, per quota window at 90 % or more and per open card, each
-# once while it lasts; none on a 304; one for two polls at once; a second when
-# a condition ends and comes back; the host alone in the body; and under a test
-# override never the notify-send on PATH.
+# once while it lasts, but none for a card open at a poll with no file of the
+# last reply's keys (the first after a boot); none on a 304; one for two polls
+# at once; a second when a condition ends and comes back; the host alone in the
+# body; and under a test override never the notify-send on PATH.
 source "$(dirname "$0")/lib.sh"
 fake r2d2
 seed r2d2 sessions.json
@@ -15,25 +16,27 @@ count() { grep -c . "$N"; }
 line() { echo "[-a][hq queue][-u][normal][--][$1][r2d2]"; }
 echo "## Notices: queue.sh against the fake (${URL[r2d2]})"
 
-echo "## 1. each condition once, across three polls"
-o=$(q r2d2 poll)
+echo "## 1. each condition once, across three polls; the card open at the first, recorded"
+vary r2d2 sessions.json '.items |= .[:1]'
+q r2d2 poll >/dev/null
 q r2d2 poll >/dev/null
 q r2d2 poll >/dev/null
 all="$(line "sample-super waits: permission prompt")
 $(line "demo-lane is blocked")
 $(line "2 sessions wait at the limit")
-$(line "default: 5-hour use at 91 %")
-$(line "New question card u4001")
-$(line "New command card u4002")"
-check "the prompt, the blocked session, the limit, the quota window, two cards" "$(sort "$N")" "$(sort <<<"$all")"
-check "  none for a working, failed or done session, nor work's 7-day window at 89.9 %" "$(count)" 6
+$(line "default: 5-hour use at 91 %")"
+check "the prompt, the blocked session, the limit, the quota window; not the card open at the first poll" "$(sort "$N")" "$(sort <<<"$all")"
+check "  none for a working, failed or done session, nor work's 7-day window at 89.9 %" "$(count)" 4
+seed r2d2 sessions.json
+o=$(q r2d2 poll)
+check "a card opened since: one notice" "$(since 4)" "$(line "New command card u4002")"
 
-echo "## 2. none on a 304; after the notice file is lost, each once again"
+echo "## 2. none on a 304; after the notice file is lost, each once again but the open cards"
 mv "$C/notified-r2d2.json" "$T/notified.json"
 q r2d2 poll "$(jq -r .etag <<<"$o")" >/dev/null
-check "a 304 with no notice file: no notice" "$(count)" 6
+check "a 304 with no notice file: no notice" "$(count)" 5
 q r2d2 poll >/dev/null
-check "the next 200: the six again" "$(since 6 | sort)" "$(sort <<<"$all")"
+check "the next 200: the four again, no card" "$(since 5 | sort)" "$(sort <<<"$all")"
 
 echo "## 3. two polls at once send one"
 vary r2d2 sessions.json '.sessions[1].key = "00000000-0000-4000-8000-000000000012"'
@@ -99,5 +102,5 @@ env HOME="$T/bare" XDG_RUNTIME_DIR="$T/run2" PATH="$T/decoy:$PATH" \
   QUEUE_TEST_URL_r2d2="${URL[r2d2]}" QUEUE_TEST_TOKEN_FILE_r2d2="${TOKEN[r2d2]}" \
   timeout 40 "$PLUGIN/queue.sh" r2d2 poll >/dev/null 2>"$T/err"
 check "no stub in HOME: poll exits 0, says the notices were not sent, and the one on PATH is not run" \
-  "$? $(grep -c 'notice not sent' "$T/err") $([[ -e $T/decoy.log ]] && echo run || echo 'not run')" "0 6 not run"
+  "$? $(grep -c 'notice not sent' "$T/err") $([[ -e $T/decoy.log ]] && echo run || echo 'not run')" "0 4 not run"
 finish "notices (queue.sh)"

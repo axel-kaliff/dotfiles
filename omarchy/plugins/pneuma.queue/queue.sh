@@ -101,9 +101,11 @@ REMOTE
 # sessions at the limit (one notice for all), a quota window at 90 % or more,
 # an open card. The body is the host; the summary holds no ask, answer or title.
 # The lock and the file of the last reply's keys keep two Queues, or two polls,
-# from sending one twice. Under a test override only a stub in HOME is run.
+# from sending one twice. With no such file (the first poll after a boot: it is
+# on tmpfs) the open cards are recorded without a notice. Under a test override
+# only a stub in HOME is run.
 notify() {
-  local notifier=notify-send known=$CACHE_DIR/notified-$host.json notices key summary
+  local notifier=notify-send known=$CACHE_DIR/notified-$host.json notices key summary first
   [[ -z ${!test_url:-} ]] || notifier=$HOME/.local/bin/notify-send
   notices=$(jq -c 'def name: if (.name // "") != "" then .name else .id end;
     [ (.sessions[] | select(.state == "prompt") | {key: "prompt/\(.key)", summary: "\(name) waits: \(.waitingFor)"}),
@@ -116,10 +118,13 @@ notify() {
       (.open[] | {key: "card/\(.id)", summary: "New \(.kind) card \(.id)"}) ]' <<<"$1")
   exec 9>"$CACHE_DIR/notified-$host.lock"
   flock -w 10 9 || { echo "notices skipped: $host's notice lock is busy" >&2; return; }
+  first=false
+  [[ -e $known ]] || first=true
   while IFS=$'\t' read -r key summary; do
     timeout 5 "$notifier" -a "hq queue" -u normal -- "$summary" "$host" || echo "notice not sent: $key" >&2
-  done < <(jq -r --slurpfile known <(cat "$known" 2>/dev/null || echo '[]') \
-    '.[] | select(.key | IN($known[0][]) | not) | [.key, .summary] | @tsv' <<<"$notices")
+  done < <(jq -r --slurpfile known <(cat "$known" 2>/dev/null || echo '[]') --argjson first "$first" \
+    '.[] | select(.key | IN($known[0][]) | not) | select($first and (.key | startswith("card/")) | not)
+      | [.key, .summary] | @tsv' <<<"$notices")
   jq -c 'map(.key)' <<<"$notices" >"$known.tmp"
   mv "$known.tmp" "$known"
   exec 9>&-
