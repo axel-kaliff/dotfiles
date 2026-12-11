@@ -10,7 +10,8 @@
 #                                        "sessionsError", "quota"), each card, run and session with
 #                                        "host": <host>, and "etag": its ETag; {"unchanged":true}
 #                                        when that is still <etag>
-#   queue.sh <host> cached              the last good `poll` output, if any
+#   queue.sh <host> cached              the last good `poll` reply, if any, with "seen": when a
+#                                        poll last confirmed it (ms since the epoch)
 #   queue.sh <host> answer <key>        {"key", "at", "text", "cut"}: session <key>'s last answer
 #   queue.sh <host> post answer <id>    stdin, one line: {"option": "...", "text": "..."}
 #   queue.sh <host> post reject <id>
@@ -78,7 +79,7 @@ REMOTE
   } <<<"$out"
   case $code in
   200) ;;
-  304) echo '{"unchanged":true}'; return ;;
+  304) touch -c "$CACHE_DIR/poll-$host.json"; echo '{"unchanged":true}'; return ;;
   404) echo "dashboard too old" >&2; exit 11 ;;
   *) echo "queue API error (HTTP $code)" >&2; exit 11 ;;
   esac
@@ -158,7 +159,8 @@ REMOTE
 
 case ${2:-} in
 poll) cmd_poll "${3:-}" ;;
-cached) cat "$CACHE_DIR/poll-$host.json" 2>/dev/null || true ;;
+cached) [[ ! -f $CACHE_DIR/poll-$host.json ]] ||
+  jq -c --argjson seen "$(date -r "$CACHE_DIR/poll-$host.json" +%s%3N)" '.seen = $seen' "$CACHE_DIR/poll-$host.json" ;;
 answer) cmd_answer "${3:-}" ;;
 post) shift 2; cmd_post "$@" ;;
 web) exec xdg-open "http://127.0.0.1:$port/queue" ;;

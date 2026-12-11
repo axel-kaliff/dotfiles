@@ -2,7 +2,8 @@
 # Queue.qml, the panel's model, in a headless quickshell (its own Xvfb, temp
 # runtime dir and HOME), read and driven over quickshell's IPC, against the
 # fake: what the panel reads after a poll, an unchanged queue kept as it is, a
-# dashboard too old for the widget, and fetchAnswer's answerFetched.
+# dashboard too old for the widget, fetchAnswer's answerFetched, and after a
+# restart while the host is down the cached view and the retry schedule.
 source "$(dirname "$0")/lib.sh"
 fake r2d2
 seed r2d2 sessions.json
@@ -32,7 +33,8 @@ ShellRoot {
     function state(): string {
       var q = shell.queue
       return JSON.stringify({ cards: q.cards.map(function (c) { return c.id }), sessions: q.sessions, quota: q.quota,
-        sessionsError: q.sessionsError, stale: q.stale, reason: q.reason, loaded: q.loaded })
+        sessionsError: q.sessionsError, stale: q.stale, reason: q.reason, loaded: q.loaded,
+        nextTryAt: q.nextTryAt, lastGoodAt: q.lastGoodAt, now: Date.now() })
     }
     // fetchAnswer for each key, one call after the other.
     function fetch(keys: string): void { keys.split(" ").forEach(function (k) { shell.queue.fetchAnswer(k) }) }
@@ -49,14 +51,19 @@ PIDS+=("$!")
 exec 5>&-
 for _ in $(seq 50); do [[ -s $T/display ]] && break; sleep 0.1; done
 [[ -s $T/display ]] || { echo "ABORT: Xvfb did not start"; cat "$T/xvfb.log"; exit 1; }
-env -u WAYLAND_DISPLAY DISPLAY=":$(cat "$T/display")" QT_QPA_PLATFORM=offscreen HOME="$T/home" XDG_RUNTIME_DIR="$RT" \
-  PATH="$T/home/.local/bin:$PATH" QTEST_QUEUE="file://$PLUGIN/Queue.qml" \
-  QUEUE_TEST_URL_r2d2="${URL[r2d2]}" QUEUE_TEST_TOKEN_FILE_r2d2="${TOKEN[r2d2]}" \
-  QUEUE_TEST_URL_pneuma=http://127.0.0.1:9 QUEUE_TEST_TOKEN_FILE_pneuma=/dev/null \
-  quickshell --no-color -p "$T/qml" >"$T/qml.log" 2>&1 </dev/null &
-PIDS=("$!" "${PIDS[@]}") # stopped before its display
+# probe: starts the harness quickshell; it is stopped before its display.
+probe() {
+  env -u WAYLAND_DISPLAY DISPLAY=":$(cat "$T/display")" QT_QPA_PLATFORM=offscreen HOME="$T/home" XDG_RUNTIME_DIR="$RT" \
+    PATH="$T/home/.local/bin:$PATH" QTEST_QUEUE="file://$PLUGIN/Queue.qml" \
+    QUEUE_TEST_URL_r2d2="${URL[r2d2]}" QUEUE_TEST_TOKEN_FILE_r2d2="${TOKEN[r2d2]}" \
+    QUEUE_TEST_URL_pneuma=http://127.0.0.1:9 QUEUE_TEST_TOKEN_FILE_pneuma=/dev/null \
+    quickshell --no-color -p "$T/qml" >>"$T/qml.log" 2>&1 </dev/null &
+  PIDS=("$!" "${PIDS[@]}")
+}
+probe
 ipc() { env -u WAYLAND_DISPLAY DISPLAY=":$(cat "$T/display")" XDG_RUNTIME_DIR="$RT" timeout 10 qs -p "$T/qml" ipc call qtest "$@"; }
-st() { ipc state | jq -c "$1"; }
+# st [jq args...] <filter>: the Queue's state through the filter.
+st() { ipc state | jq -c "$@"; }
 # until <jq test on the state> [seconds]: waits for it to hold.
 until_state() {
   for _ in $(seq $((${2:-10} * 4))); do [[ $(st "$1" 2>/dev/null) == true ]] && return 0; sleep 0.25; done
@@ -70,6 +77,7 @@ check "cards" "$(st .cards)" '["u4001","u4002"]'
 check "sessions, each with host r2d2" "$(st '[.sessions[] | .name + "@" + .host]')" '["sample-super@r2d2","demo-lane@r2d2","lorem-lane@r2d2","ipsum-lane@r2d2","dolor-sub@r2d2","amet-lane@r2d2","sit-lane@r2d2"]'
 check "quota" "$(st '[.quota[].account]')" '["default","work"]'
 check "sessionsError empty, not stale" "$(st '[.sessionsError, .stale]')" '["",false]'
+check "the panel closed: the next poll 20 s after the last good one" "$(st '(.nextTryAt - .lastGoodAt) / 1000 | round')" 20
 
 echo "## 2. an unchanged queue"
 ipc open
@@ -91,5 +99,25 @@ check "the answer, then (asked during that fetch) a session without one: both si
 echo "## 4. a dashboard too old for the widget"
 echo old >"$F/mode"
 check "stale, its reason, the cards kept" "$(until_state .stale; st '[.stale, .reason, .cards]')" '[true,"dashboard too old",["u4001"]]'
+
+echo "## 5. a restart while the host is down"
+kill "${PIDS[0]}" && wait "${PIDS[0]}"
+echo get-fail >"$F/mode"
+touch -d @1765400000 "$RT/pneuma-queue-test/poll-r2d2.json"
+n=$(grep -c . "$F/gets.log")
+probe
+until_state .loaded 15 || { echo "ABORT: the Queue did not load the cache"; cat "$T/qml.log"; exit 1; }
+check "the cached view: stale, lastGoodAt the cache's mtime" "$(st '[.cards, .stale, .lastGoodAt]')" '[["u4001"],true,1765400000000]'
+for _ in $(seq 100); do (($(grep -c . "$F/gets.log") >= n + 4)) && break; sleep 0.25; done
+sleep 1
+tries=$(tail -n +$((n + 1)) "$F/gets.log" | jq -s -c '[.[:4][] | .t]')
+check "after failures 1, 2 and 3 the next tries come 2, 5 and 10 s later" \
+  "$(jq -r '[range(1; length) as $i | .[$i] - .[$i - 1] | round] | join(" ")' <<<"$tries")" "2 5 10"
+check "after the 4th, nextTryAt is 20 s on; lastGoodAt is still the cache's" \
+  "$(st --argjson t "$(jq '.[3]' <<<"$tries")" '[(.nextTryAt / 1000 - $t | round), .lastGoodAt]')" '[20,1765400000000]'
+echo ok >"$F/mode"
+ipc open
+check "opening the panel polls at once: live, lastGoodAt now, the next poll 5 s on" \
+  "$(until_state '.stale == false' 5; st '[.stale, (.now - .lastGoodAt < 3000), ((.nextTryAt - .lastGoodAt) / 1000 | round)]')" '[false,true,5]'
 check "no QML warning in the log" "$(grep -cE 'WARN|ERROR|TypeError|ReferenceError' "$T/qml.log")" 0
 finish "Queue.qml"
