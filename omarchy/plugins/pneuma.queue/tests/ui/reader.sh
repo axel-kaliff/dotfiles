@@ -6,7 +6,8 @@
 # line; FETCHING while the fetch runs, the reason and Return to retry when it
 # fails. Opening marks the answer read in the harness's own queue-read.json:
 # its row loses the unread dot, across a restart too, until a newer answer;
-# a write from another panel is followed. Fake servers only.
+# a write from another panel is followed; a file that is not an object counts
+# as nothing read and is written anew. Fake servers only.
 source "$(dirname "$0")/lib.sh"
 guard
 
@@ -135,6 +136,14 @@ d = json.load(open(sys.argv[1])); d["r2d2/" + sys.argv[2]] = "2026-12-01T09:00:0
 json.dump(d, open(sys.argv[1], "w"))' $RF $KSIT
 sleep 1
 check "another panel marks it read: the dot goes" "$(dots)" none
+
+log "## 6. a read file that does not hold an object"
+for bad in '{"r2d2/' null; do
+  printf '%s' "$bad" > $RF.tmp && mv $RF.tmp $RF; sleep 1
+  check "read file $bad: every answer unread, all nine rows drawn" "$(dots) $(ses 'print(len(d["rows"]))')" "adipiscing-local ipsum-lane sample-super sit-lane 9"
+  pick ipsum-lane; $H/key.sh -k Return; waitread; esc; sleep 0.5
+  check "  opening one writes the file anew" "$(python3 -c 'import json,sys; print(list(json.load(open(sys.argv[1]))))' $RF 2>&1)" "['r2d2/$KBIG']"
+done
 
 check "the user's own read file is untouched (absent)" "$([[ -e $HOME/.local/state/pneuma/queue-read.json ]] && echo present || echo absent)" absent
 k h  # the queue tab again, as the next suite expects

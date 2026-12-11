@@ -73,7 +73,11 @@ Item {
     printErrors: false
     onFileChanged: reload()
   }
-  readonly property var seen: readFile.text() !== "" ? JSON.parse(readFile.text()) : ({})
+  // A file that does not hold an object counts as nothing read; the next read writes it anew.
+  readonly property var seen: {
+    try { var read = JSON.parse(readFile.text()) } catch (e) { return {} }
+    return read !== null && typeof read === "object" && !Array.isArray(read) ? read : {}
+  }
   function unread(s) { return s.answer !== null && seen[keyOf(s)] !== s.answer.at }
   // Stores the answer's time, dropping the sessions neither host lists any more.
   function markRead(s) {
