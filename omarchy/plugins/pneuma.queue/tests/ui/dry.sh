@@ -5,8 +5,8 @@
 # tone, in the alarm tone directly under the plate on a robot card; a robot
 # card without a passed dry run (a reason, or no time in strict ISO 8601 form at
 # most 5 minutes ahead, is none) says NO DRY RUN on its plate; nothing else
-# without `dry`; markup in a card's origin shows as written; a long title leaves
-# the plate in view. Fake servers only.
+# without `dry`; markup in a card's origin shows as written; a long title, or a
+# card before it scrolled down, leaves the plate in view. Fake servers only.
 source "$(dirname "$0")/lib.sh"
 guard
 RT=$S/dev/rt-dry-$$; mkdir -p $RT
@@ -98,6 +98,15 @@ check "u8022: its origin as written, on one line, as PlainText (0)" "$(field "$i
 log "## 9. a 40-line title leaves the robot plate in view"
 pick u8023
 check "u8023: the plate lies wholly in the detail's visible area, unscrolled" "$($H/ipc.sh plate | jq -r .inView)" true
+
+log "## 10. a card that takes the place of one scrolled down shows from its top"
+pick u8024
+y0=$($H/ipc.sh where 'Sample choice 1' | cut -d' ' -f2)
+vclick $($H/ipc.sh where 'Sample choice 1') wheel 600; sleep 0.5
+check "u8024 scrolled down" "$(( $($H/ipc.sh where 'Sample choice 1' | cut -d' ' -f2) < y0 ))" 1
+curl -s -m 5 "http://127.0.0.1:18765/ctl/settle?id=u8024" >/dev/null; $H/ipc.sh refresh
+for _ in $(seq 20); do [[ $(st selectedId) == u8025 ]] && break; sleep 0.25; done
+check "a poll settles it: robot u8025 selected, its plate wholly in view" "$(st selectedId) $($H/ipc.sh plate | jq -r .inView)" "u8025 true"
 
 check "harness log has no QML warnings" "$(qlog | grep -c .)" 0
 load fixture.json; $H/ipc.sh refresh

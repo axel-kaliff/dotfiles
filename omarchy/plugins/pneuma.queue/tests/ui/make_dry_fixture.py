@@ -159,6 +159,16 @@ def main() -> None:
     items.append(marked)
     long_title = "\n".join(f"Line {n} of a long sample title" for n in range(1, 41))
     items.append(card(8023, 23, long_title, "robot", "echo sample-long"))
+    # A question long enough to scroll, and the robot card that takes its place.
+    choices = [f"Sample choice {n}" for n in range(1, 31)]
+    question = card(8024, 24, "Pick a tray for the sample run", "other", "")
+    question.update(kind="question", options=choices, why=None, cwd=None)
+    question.update(command=None, risk=None, sha256=None)
+    items.append(question)
+    reasons = "\n".join(f"Sample reason line {n}" for n in range(1, 61))
+    swept = card(8025, 25, "Sweep the sample bench", "robot", "echo sample-sweep")
+    swept.update(why=reasons)
+    items.append(swept)
     (OUT / "fixture_dry.json").write_text(
         json.dumps({"items": items, "gates": []}, ensure_ascii=False, indent=1)
     )
