@@ -111,7 +111,7 @@ REMOTE
 # on tmpfs) the open cards are recorded without a notice. Under a test override
 # only a stub in HOME is run.
 notify() {
-  local notifier=notify-send known=$CACHE_DIR/notified-$host.json notices key summary first
+  local notifier=notify-send known=$CACHE_DIR/notified-$host.json notices key summary first keep
   [[ -z ${!test_url:-} ]] || notifier=$HOME/.local/bin/notify-send
   notices=$(jq -c 'def name: if (.name // "") != "" then .name else .id end;
     [ (.sessions[] | select(.state == "prompt") | {key: "prompt/\(.key)", summary: "\(name) waits: \(.waitingFor)"}),
@@ -129,7 +129,12 @@ notify() {
   done < <(jq -r --slurpfile known <(cat "$known" 2>/dev/null || echo '[]') --argjson first "$first" \
     '.[] | select(.key | IN($known[0][]) | not) | select($first and (.key | startswith("card/")) | not)
       | [.key, .summary] | @tsv' <<<"$notices")
-  jq -c 'map(.key)' <<<"$notices" >"$known.tmp"
+  # A session listing that failed or came back empty (a dashboard just
+  # restarted) keeps the keys known before, so its waiting sessions are not
+  # announced again when it lists them.
+  keep=$(jq '(.sessionsError // "") != "" or .sessions == []' <<<"$1")
+  jq -c --slurpfile known <(cat "$known" 2>/dev/null || echo '[]') --argjson keep "$keep" \
+    'map(.key) + (if $keep then $known[0] else [] end) | unique' <<<"$notices" >"$known.tmp"
   mv "$known.tmp" "$known"
 }
 
