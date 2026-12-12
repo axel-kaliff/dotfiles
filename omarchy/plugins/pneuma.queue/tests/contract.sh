@@ -45,6 +45,21 @@ same() {
 }
 answer() { printf '{"id":"%s","option":"%s","text":"%s"}' "$1" "$2" "${3:-}"; }
 
+# The real dashboard's plan-usage reader looks for logins under its HOME: there
+# it finds none, so it reads no credentials file and asks no usage endpoint.
+# Each account as account:error ("read" for a good read), once one is listed.
+accounts() {
+  local out=""
+  for _ in $(seq 60); do
+    out=$(curl -sS -m 10 -H @<(printf 'Authorization: Bearer %s' "$(cat "${TOKEN[real]}")") "${URL[real]}/api/widget" |
+      jq -c '[.quota[] | .account + ":" + (.error // "read")]')
+    [[ $out != "[]" ]] && break
+    sleep 0.25
+  done
+  echo "$out"
+}
+check "the real dashboard's usage reader finds no login under its HOME" "$(accounts)" '["default:unreadable"]'
+
 same "GET the queue" GET /api/queue ""
 same "GET without a token" GET /api/queue "" -auth
 same "GET with a wrong token" GET /api/queue "" token=wrong
