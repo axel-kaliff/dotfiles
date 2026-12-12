@@ -2,8 +2,9 @@
 
 hq's `dry` field on command cards: {path, sha256, at, tail} when a dry run
 passed, {none: reason} when the stager declared there is none. The robot cards
-also cover no field, neither key, a value that is not an object, and an `at`
-that is not a time.
+also cover no field, neither key, a value that is not an object, an `at` that
+is not a time, and receipts that are no pass: a time beside a reason, a time
+in the future, and times not in strict ISO 8601 form.
 """
 
 import datetime
@@ -143,6 +144,11 @@ def main() -> None:
             (8014, True),
             (8015, {"at": "garbage"}),
             (8016, {"at": True}),
+            (8017, {"at": "2026-12-11T13:05:42Z", "none": "FAILED: rc 1"}),
+            (8018, {"at": "2099-01-01T00:00:00Z"}),
+            (8019, {"at": "2026"}),
+            (8020, {"at": ["2026-12-11T13:05:42Z"]}),
+            (8021, {"at": "2026-12-11T13:05:42Z garbage"}),
         ]
     ]
     (OUT / "fixture_dry.json").write_text(
