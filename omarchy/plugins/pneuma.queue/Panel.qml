@@ -107,8 +107,8 @@ Panel {
   // clears this. A field elsewhere that gives the keys back on such a change
   // sets it too.
   property bool lost: false
-  // Set when the reply field's own Return gives the keys back: until about 1 s
-  // after its send settles, a printable key at the panel is the rest of the
+  // Set when the reply field gives the keys back to send (handBack): until about
+  // 1 s after that send settles, a printable key at the panel is the rest of the
   // sentence, and locks the keys (lost) instead of acting.
   property bool typedOff: false
   // Set by a press of a and cleared by its real release, so a held key accepts once.
@@ -278,6 +278,9 @@ Panel {
 
   Timer { id: noteTimer; interval: 6000; onTriggered: root.note = "" }
   Timer { id: armTimer; interval: 2000; onTriggered: root.armed = false }
+  // The reply field gives the keys back before its answer goes, by Return or
+  // by Send answer, so the card that comes next is no swap under it.
+  function handBack() { typedOff = true; typedTimer.restart(); keyCatcher.forceActiveFocus() }
   // Ends typedOff 1 s after the reply field's Return, or after the send it
   // started settles (onPosted restarts it).
   Timer { id: typedTimer; interval: 1000; onTriggered: if (!root.queues.some(function (q) { return q.sending !== "" })) root.typedOff = false }
@@ -386,6 +389,7 @@ Panel {
       return
     }
     error = ""
+    if (replyField.focus) handBack()
     queue.doing = "answer"
     queue.send("answer", card.id, JSON.stringify({ option: sendIndex >= 0 ? card.options[sendIndex] : "", text: text }), "")
   }
@@ -1343,9 +1347,7 @@ Panel {
                   event.accepted = true
                   if (event.isAutoRepeat || !root.isQuestion || !visible) return
                   root.enterHeld = true
-                  root.typedOff = true
-                  typedTimer.restart()
-                  keyCatcher.forceActiveFocus()
+                  root.handBack()
                   root.accept()
                 }
                 Keys.onEscapePressed: keyCatcher.forceActiveFocus()
