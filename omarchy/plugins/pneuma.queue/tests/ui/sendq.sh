@@ -95,7 +95,7 @@ mode ok; $H/ipc.sh refresh; for _ in $(seq 20); do [[ $(st stale) == False ]] &&
 log "  -- a tap within 400 ms of the auto-advance, the next card with an option marked by r"
 fresh; $H/ipc.sh hookKeys; pick u1001
 for G in 150 250 350 450; do
-  mark; L=$(nlog); cur=$(st selectedId)
+  mark; L=$(nlog); cur=$(st selectedId); pick "$cur"
   $H/key.sh -k a -s $G -k r -k a; idle; sleep 0.6
   second=$($H/ipc.sh aLog | python3 -c 'import json,sys
 l = json.load(sys.stdin)[int(sys.argv[1]):]

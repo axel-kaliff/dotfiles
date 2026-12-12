@@ -78,7 +78,7 @@ check "a held, t tapped during the hold, a released: one run" "$(nnew) $(first |
 log "  -- t between an accept and a tap 0-400 ms after the auto-advance"
 fresh; $H/ipc.sh hookKeys
 for G in 150 250 350 450; do
-  mark; L=$(nlog); cur=$(st selectedId)
+  mark; L=$(nlog); cur=$(st selectedId); pick "$cur"
   $H/key.sh -k a -s $G -k t -k a; idle; sleep 0.6
   second=$($H/ipc.sh aLog | python3 -c 'import json,sys
 l = json.load(sys.stdin)[int(sys.argv[1]):]
