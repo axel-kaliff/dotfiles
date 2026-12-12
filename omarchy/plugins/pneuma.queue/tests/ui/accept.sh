@@ -226,6 +226,18 @@ $H/key.sh -k k -k j -k d -s 150 -k d; sleep 0.5
 check "  selected again with k then j, d d within 400 ms of that post nothing" "$(st selectedId) $(nnew)" "u1009 0"
 sleep 0.5; k dd; idle
 check "  d d once it has been shown 400 ms: rejected" "$(nnew) $(first)" '1 /api/queue/reject 200 {"id":"u1009"}'
+log "  -- a robot card that comes into an empty list"
+# only <fixture> <id>...: fixture.json with only those cards, as <fixture>.
+only() { python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); d["items"]=[c for c in d["items"] if c["id"] in sys.argv[3:]]; d["gates"]=[]; json.dump(d, open(sys.argv[2], "w"))' $S/fake/fixture.json "$S/fake/$1" "${@:2}"; }
+only fixture_s1_last.json u1008; only fixture_s1_robot.json u1009
+mode ok; load fixture_s1_last.json; $H/ipc.sh refresh; sleep 2; mark; pick u1008; k a; idle
+check "u1008, the last card, runs: none left, nothing selected" "$(nnew) $(st cards) [$(st selectedId)]" "1 0 []"
+load fixture_s1_robot.json; $H/ipc.sh refresh
+for _ in $(seq 20); do [[ $(st selectedId) == u1009 ]] && break; sleep 0.25; done; sleep 0.6
+mark; k a; ret; click "$RB"; idle
+check "robot u1009 comes by a poll and is selected; 400 ms on, a, Enter and Accept post nothing, and say why" "$(st selectedId) $(nnew) $(st note)" "u1009 0 The card changed. Read it again."
+sel u1009; sleep 0.5; k a; idle
+check "  its row clicked, a runs it" "$(nnew) $(first)" "1 $(want_run u1009)"
 log "  -- stale, another send in flight, and a changed robot card"
 fresh; mark; mode get-fail; $H/ipc.sh refresh; for _ in $(seq 20); do [[ $(st stale) == True ]] && break; sleep 0.25; done
 pick u1009; k a; click "$RB" 2>/dev/null
