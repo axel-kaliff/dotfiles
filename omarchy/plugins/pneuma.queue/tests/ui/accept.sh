@@ -1,7 +1,8 @@
 #!/bin/bash
 # One-key accept (a / Accept button) replaces the typed-run confirmation; a
-# card that a send or a poll put in the place of the one shown is accepted only
-# once selected again (j/k, a click) or the panel reopened. Fake server only.
+# card that a send or a poll put in the place of the one shown is accepted, or
+# rejected by d d, only once selected again (j/k, a click) or the panel
+# reopened, and d d too waits 400 ms after a card shows. Fake server only.
 source "$(dirname "$0")/lib.sh"
 guard
 pmode ok; pload fixture_empty.json   # pneuma's queue stays empty here
@@ -213,6 +214,16 @@ k a; ret; click "$RB"; idle
 check "u1009 selected; 400 ms on, a, Enter and the Accept click post nothing, and say why" "$(st selectedId) $(nnew) $(st note)" "u1009 0 The card changed. Read it again."
 $H/ipc.sh close; sleep 0.4; openp; sleep 0.5; k a; idle
 check "  the panel reopened, a runs u1009" "$(nnew) $(first)" "1 $(want_run u1009)"
+log "  -- d d on a card that a poll put in place of the one shown"
+fresh; mark; pick u1008
+curl -s -m 5 "http://127.0.0.1:18765/ctl/settle?id=u1008" >/dev/null; $H/ipc.sh refresh
+for _ in $(seq 20); do [[ $(st selectedId) == u1009 ]] && break; sleep 0.25; done
+$H/key.sh -k d -s 150 -k d; sleep 0.5
+check "u1009 selected; d d 150 ms apart post nothing, and say why" "$(st selectedId) $(nnew) $(st note)" "u1009 0 The card changed. Read it again."
+$H/key.sh -k k -k j -k d -s 150 -k d; sleep 0.5
+check "  selected again with k then j, d d within 400 ms of that post nothing" "$(st selectedId) $(nnew)" "u1009 0"
+sleep 0.5; k dd; idle
+check "  d d once it has been shown 400 ms: rejected" "$(nnew) $(first)" '1 /api/queue/reject 200 {"id":"u1009"}'
 log "  -- stale, another send in flight, and a changed robot card"
 fresh; mark; mode get-fail; $H/ipc.sh refresh; for _ in $(seq 20); do [[ $(st stale) == True ]] && break; sleep 0.25; done
 pick u1009; k a; click "$RB" 2>/dev/null
