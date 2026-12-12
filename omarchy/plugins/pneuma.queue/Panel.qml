@@ -238,10 +238,11 @@ Panel {
     } else { armed = false; aHeld = false; tHeld = false; enterHeld = false; sessionsView.closeReader() }
   }
   // A switch gives the keys back to the panel, so a hidden reply field cannot
-  // keep them; back on the queue tab the card is shown anew, 400 ms guard and all.
+  // keep them; back on the queue tab the card waits 400 ms again, and a changed
+  // card stays changed.
   onSessionsTabChanged: {
     keyCatcher.forceActiveFocus()
-    if (!sessionsTab) show()
+    if (!sessionsTab) shownAt = Date.now()
   }
 
   function markViewed() {

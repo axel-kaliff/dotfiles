@@ -231,6 +231,8 @@ k a; sleep 0.4
 check "  a still refuses the changed card, and says why" "$(nnew) $(st note)" "0 The card changed. Read it again."
 k k; k j; sleep 0.5; k a; idle
 check "  selected again with k then j, a runs u1008" "$(nnew) $(first | cut -d' ' -f1-2)" "1 /api/queue/run 202"
+swap u1026 u1031 'ok, '; click SESSIONS; click QUEUE; sleep 0.6; click "Accept (moves the robot)"; idle
+check "robot u1031 swapped in under the field; clicks on SESSIONS, QUEUE, then Accept 600 ms on: nothing posted" "$(nnew) $(st selectedId) $(st tab)" "0 u1031 queue"
 
 log "## 12. the rest of a sentence typed after the field's own Enter acts on nothing"
 # sent: the posts since the mark, as route:id.
