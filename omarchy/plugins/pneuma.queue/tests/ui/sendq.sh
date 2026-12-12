@@ -4,7 +4,8 @@
 # button names the option it will send; no Accept button on a question; a keeps
 # its guards; command, gate and robot cards keep Accept; the reply field gives
 # the keys back whenever the selected card changes, and its text goes to no
-# other card. Fake server only.
+# other card; after a swap under it the panel takes no key but Esc, which lifts
+# that lock. Fake server only.
 source "$(dirname "$0")/lib.sh"
 guard
 pmode ok; pload fixture_empty.json   # pneuma's queue stays empty here
@@ -162,7 +163,9 @@ for _ in $(seq 20); do [[ $(st selectedId) == u1008 ]] && break; sleep 0.25; don
 check "u1008 selected, the panel has the keys" "$(st selectedId) $(keys)" "u1008 panel"
 $H/key.sh -k Return; sleep 0.6
 check "  Enter: no post" "$(nnew)" 0
-check "  k and a act on the panel" "$(panelkeys)" "panel moved 1 0"
+check "  k and a do nothing while the keys are locked" "$(panelkeys)" "panel stuck 0 0"
+$H/key.sh -k Escape; sleep 0.3
+check "  Esc lifts the lock and leaves the panel open; then k and a act on it" "$(st opened) $(panelkeys)" "True panel moved 1 0"
 log "  -- / and text on u1007; a click on the row of the command card u1006 (selected first, so its row is in view)"
 fresh; mark; pick u1006; pick u1007; k /; $H/key.sh 'x'; click "Refresh the demo API key"; sleep 0.6
 check "u1006 selected, the panel has the keys" "$(st selectedId) $(keys)" "u1006 panel"
@@ -175,11 +178,44 @@ fresh; mark; pick u1001; k /; $H/key.sh 'yes go'
 curl -s -m 5 "http://127.0.0.1:18765/ctl/settle?id=u1001" >/dev/null; $H/ipc.sh refresh
 for _ in $(seq 20); do [[ $(st selectedId) == u1002 ]] && break; sleep 0.25; done
 check "a poll settles u1001 under the field: u1002 selected, the panel has the keys, the notice" \
-  "$(st selectedId) $(keys) $(st note)" "u1002 panel The card changed. Read it again."
+  "$(st selectedId) $(keys) $(shown 'The card changed. Read it again.')" "u1002 panel shown"
 $H/key.sh ' soon'; sleep 0.6; $H/key.sh -k Return; $H/key.sh -k Return; k a; k a; sleep 0.6
 check "  more text, then Enter, Enter, a, a: nothing posted; u1002's draft empty" "$(nnew) [$(st draft)]" "0 []"
 load fixture.json; $H/ipc.sh refresh; sleep 2; pick u1001
 check "  u1001 back on the list: the text typed for it is its draft" "[$(st draft)]" "[yes go]"
+k /; $H/key.sh -M ctrl a -m ctrl -k BackSpace; esc   # no draft left for the suites after this one
+
+log "## 11. the rest of a sentence typed after a swap acts on nothing"
+webs() { grep -c . $W/logs/xdg-open.log 2>/dev/null || echo 0; }
+# swap <question> <next> <words>: / on the question and some words, then a poll
+# settles it and <next> takes its place under the field.
+swap() {
+  fresh; mark; pick "$1"; k /; $H/key.sh "$3"
+  curl -s -m 5 "http://127.0.0.1:18765/ctl/settle?id=$1" >/dev/null; $H/ipc.sh refresh
+  for _ in $(seq 20); do [[ $(st selectedId) == "$2" ]] && break; sleep 0.25; done
+}
+# typed <words...>: the rest of the sentence at a person's pace, 120 ms a key.
+typed() { $H/key.sh -d 120 "$@"; sleep 0.6; }
+# after: what the panel did meanwhile.
+after() { echo "posts $(nnew), $(st selectedId), $(st tab), open $(st opened), web $(webs), look $([[ $($H/ipc.sh theme) == "$LOOK" ]] && echo same || echo changed)"; }
+LOOK=$($H/ipc.sh theme); W0=$(webs)
+swap u1007 u1008 'ok, '; typed 'just a moment and a bit'
+check "'just a moment and a bit' after u1007 left: j, a and t do nothing" "$(after)" "posts 0, u1008, queue, open True, web $W0, look same"
+swap u1007 u1008 'ok, '; typed 'just add'
+check "'just add': j and d d do nothing" "$(after)" "posts 0, u1008, queue, open True, web $W0, look same"
+swap u1007 u1008 'ok, '; typed "I'll check that and"
+check "'I'll check that and': l, h, k and a do nothing" "$(after)" "posts 0, u1008, queue, open True, web $W0, look same"
+swap u1005 u1006 'ok, '; typed 'just and/or yes' -k Return
+check "'just and/or yes' and Enter after u1005 left: / gives no field the keys, Enter sends nothing" "$(after) $(keys)" "posts 0, u1006, queue, open True, web $W0, look same panel"
+swap u1007 u1008 'ok, '; typed 'now…' -k Return
+check "'now…' and Enter: w neither opens the web page nor closes the panel" "$(after)" "posts 0, u1008, queue, open True, web $W0, look same"
+check "  the notice shows while the keys are locked" "$(shown 'The card changed. Read it again.')" shown
+$H/key.sh -k Escape; sleep 0.3
+check "  Esc lifts the lock only: the panel stays open, the notice goes" "$(st opened) $(shown 'The card changed. Read it again.')" "True absent"
+k a; sleep 0.4
+check "  a still refuses the changed card, and says why" "$(nnew) $(st note)" "0 The card changed. Read it again."
+k k; k j; sleep 0.5; k a; idle
+check "  selected again with k then j, a runs u1008" "$(nnew) $(first | cut -d' ' -f1-2)" "1 /api/queue/run 202"
 
 check "harness log has no QML warnings" "$(qlog | grep -c .)" 0
 log "## end of question send: $(sed -n "$(grep -n "^## Question send" $R | tail -1 | cut -d: -f1),\$p" $R | grep -c '^  PASS ') PASS, $(sed -n "$(grep -n "^## Question send" $R | tail -1 | cut -d: -f1),\$p" $R | grep -c '^  FAIL ') FAIL"
