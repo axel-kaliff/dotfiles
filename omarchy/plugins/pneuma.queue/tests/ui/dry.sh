@@ -3,7 +3,8 @@
 # {at, none}; the detail view shows a "DRY PASS HH:MM" pill in the ok tone, with
 # the date when not from today, or "NO DRY RUN: <reason>" in the attention
 # tone, in the alarm tone directly under the plate on a robot card; a robot
-# card without a passed dry run says NO DRY RUN on its plate; nothing else
+# card without a passed dry run (a reason, or no time in strict ISO 8601 form at
+# most 5 minutes ahead, is none) says NO DRY RUN on its plate; nothing else
 # without `dry`. Fake servers only.
 source "$(dirname "$0")/lib.sh"
 guard
@@ -58,7 +59,10 @@ check "  the plate's texts fit inside it" "$(jq -c '[.left >= 0, .right <= .widt
 log "    plate: $p"
 
 log "## 4. a robot card without a passed dry run: NO DRY RUN on the plate"
-for id in u8009 u8010 u8011 u8012 u8013 u8014 u8015 u8016; do
+pick u8017
+check "u8017 (a time beside a reason): plate says NO DRY RUN; no pill; the line NO DRY RUN: <reason>" \
+  "$(plated) $(pills | jq -c 'map(select(startswith("DRY")))') $(field "$(info 'NO DRY RUN:')" text)" "1 [] NO DRY RUN: $(dry u8017 none)"
+for id in u8009 u8010 u8011 u8012 u8013 u8014 u8015 u8016 u8018 u8019 u8020 u8021; do
   pick $id
   check "$id ($(jq -c --arg id $id '.items[] | select(.id == $id) | .dry // "no dry"' $S/fake/fixture_dry.json)): plate says NO DRY RUN; no pill, no line" \
     "$(plated) $(pills | jq -c 'map(select(startswith("DRY")))') $(info 'NO DRY RUN:')" '1 [] none'
