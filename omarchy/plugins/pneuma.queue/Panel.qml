@@ -960,11 +960,15 @@ Panel {
                   }
                 }
 
+                // At most 3 lines, so the robot plate under it is always in view
+                // without scrolling.
                 Text {
                   width: parent.width
                   text: root.entry ? root.entry.title : ""
                   textFormat: Text.PlainText
                   wrapMode: Text.Wrap
+                  maximumLineCount: 3
+                  elide: Text.ElideRight
                   color: tones.text
                   font.family: tones.serif
                   font.pixelSize: Style.font.heading + 3

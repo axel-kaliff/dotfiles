@@ -474,8 +474,9 @@ ShellRoot {
         width: Math.round(found.width), contentWidth: Math.round(found.contentWidth), x: Math.round(found.x),
         columnWidth: Math.round(found.parent.width), index: shown.indexOf(found), plate: plate })
     }
-    // The robot warning plate: its visible texts in order, and each text's left
-    // and right edge inside the plate against the plate's width; "none" when hidden.
+    // The robot warning plate: its visible texts in order, each text's left and
+    // right edge inside the plate against the plate's width, and whether the
+    // plate lies wholly in its scroll view's visible area; "none" when hidden.
     function plate(): string {
       var found = null
       function walk(item) {
@@ -499,7 +500,11 @@ ShellRoot {
         for (var i = 0; i < kids.length; i++) each(kids[i])
       }
       each(box)
-      return JSON.stringify({ texts: texts, left: Math.round(left), right: Math.round(right), width: Math.round(box.width) })
+      var view = box
+      while (view.parent && view.contentY === undefined) view = view.parent
+      var top = box.mapToItem(view, 0, 0).y
+      return JSON.stringify({ texts: texts, left: Math.round(left), right: Math.round(right), width: Math.round(box.width),
+        inView: top >= 0 && top + box.height <= view.height })
     }
     // "true" only while the harness panel is open and its window holds keyboard focus.
     function focus(): string {

@@ -157,6 +157,8 @@ def main() -> None:
     marked = card(8022, 22, "Check the sample gripper", "robot", "echo sample-grip")
     marked.update({"created": None, "for": MARKUP})
     items.append(marked)
+    long_title = "\n".join(f"Line {n} of a long sample title" for n in range(1, 41))
+    items.append(card(8023, 23, long_title, "robot", "echo sample-long"))
     (OUT / "fixture_dry.json").write_text(
         json.dumps({"items": items, "gates": []}, ensure_ascii=False, indent=1)
     )
