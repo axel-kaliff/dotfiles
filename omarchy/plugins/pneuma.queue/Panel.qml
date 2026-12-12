@@ -158,12 +158,13 @@ Panel {
     if (i >= 0) lastIndex = i
     atCard = i >= 0 && i < cards.length
     selectedId = i >= 0 ? keyOf(entries[i]) : ""
-    // The card that took the place of the one shown, not by a key of the user's,
-    // is a changed card: a, Enter, d d and a click send nothing to it until the
-    // user selects it (j/k, a click) or reopens the panel. After the user's own
-    // send settled the card shown (burnId), only as waitsAfterOwnSend says.
+    // The card that took the place of the one shown, or came into an empty list,
+    // not by a key of the user's, is a changed card: a, Enter, d d and a click
+    // send nothing to it until the user selects it (j/k, a click) or reopens the
+    // panel. After the user's own send settled the card shown (burnId), only as
+    // waitsAfterOwnSend says.
     var own = was !== "" && was === burnId
-    if (was !== "" && selectedId !== "" && selectedId !== was && (!own || waitsAfterOwnSend(entries[i]))) changed = true
+    if (selectedId !== "" && selectedId !== was && (!own || waitsAfterOwnSend(entries[i]))) changed = true
   }
 
   // The card that comes next after the user's own accept, reject or answer waits
