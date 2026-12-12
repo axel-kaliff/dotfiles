@@ -5,7 +5,8 @@
 # tone, in the alarm tone directly under the plate on a robot card; a robot
 # card without a passed dry run (a reason, or no time in strict ISO 8601 form at
 # most 5 minutes ahead, is none) says NO DRY RUN on its plate; nothing else
-# without `dry`; markup in a card's origin shows as written. Fake servers only.
+# without `dry`; markup in a card's origin shows as written; a long title leaves
+# the plate in view. Fake servers only.
 source "$(dirname "$0")/lib.sh"
 guard
 RT=$S/dev/rt-dry-$$; mkdir -p $RT
@@ -93,6 +94,10 @@ pick u8022
 i=$(info '<font')
 check "u8022: its origin as written, on one line, as PlainText (0)" "$(field "$i" text) | $(field "$i" lines) $(field "$i" format)" \
   "$(jq -r '.items[] | select(.id == "u8022") | .for' $S/fake/fixture_dry.json) | 1 0"
+
+log "## 9. a 40-line title leaves the robot plate in view"
+pick u8023
+check "u8023: the plate lies wholly in the detail's visible area, unscrolled" "$($H/ipc.sh plate | jq -r .inView)" true
 
 check "harness log has no QML warnings" "$(qlog | grep -c .)" 0
 load fixture.json; $H/ipc.sh refresh
