@@ -61,14 +61,22 @@ unreachable() {
 # that reply. ETAG and KEY are set in the remote script, never taken from r2d2's
 # environment, and pass the checks below before they go in.
 cmd_poll() {
-  local etag=${1:-} out rc=0 code line tag="" body
+  local etag=${1:-} out rc=0 code line tag="" body locked=true
   [[ -z $etag || $etag =~ ^[0-9a-f\"-]+$ ]] || { echo "bad etag" >&2; exit 12; }
+  umask 077
+  mkdir -p "$CACHE_DIR"
+  # The notice lock is held from before the request to the exit, so two Queues
+  # (one per monitor) write the cache and the known keys in the order they
+  # fetched them, never an older reply over a newer one. The remote half does
+  # not inherit it.
+  exec 9>"$CACHE_DIR/notified-$host.lock"
+  flock -w 10 9 || locked=false
   out=$(remote "ETAG='$etag'"$'\n'"$(cat <<'REMOTE'
 set -o pipefail
 printf 'Authorization: Bearer %s\n%s' "$(cat "${TOKEN:-$HOME/.local/state/hq-dash/token}")" "${ETAG:+If-None-Match: $ETAG}" |
   curl -sS -m 10 -D - -H @- "${URL:-http://127.0.0.1:8765}/api/widget"
 REMOTE
-)") || rc=$?
+)" 9>&-) || rc=$?
   ((rc == 0)) || unreachable "$rc"
   # The status line, the headers up to the blank line, then the body.
   {
@@ -87,12 +95,10 @@ REMOTE
   out=$(jq -ce --arg host "$host" --arg etag "$tag" 'select([.open, .runs, .sessions, .quota | type] == ["array", "array", "array", "array"])
     | .open[].host = $host | .runs[].host = $host | .sessions[].host = $host | .etag = $etag' <<<"$body") ||
     { echo "bad queue reply" >&2; exit 11; }
-  umask 077
-  mkdir -p "$CACHE_DIR"
   # Each poll its own temp file: two Queues may poll at once.
   printf '%s\n' "$out" >"$CACHE_DIR/poll-$host.json.$$"
   mv "$CACHE_DIR/poll-$host.json.$$" "$CACHE_DIR/poll-$host.json"
-  notify "$out"
+  if $locked; then notify "$out"; else echo "notices skipped: $host's notice lock is busy" >&2; fi
   printf '%s\n' "$out"
 }
 
@@ -116,8 +122,6 @@ notify() {
         | $a[$window] | select(. != null and .used >= 90)
         | {key: "quota/\($a.account)/\($window)", summary: "\($a.account): \($label) use at \(.used | floor) %"}),
       (.open[] | {key: "card/\(.id)", summary: "New \(.kind) card \(.id)"}) ]' <<<"$1")
-  exec 9>"$CACHE_DIR/notified-$host.lock"
-  flock -w 10 9 || { echo "notices skipped: $host's notice lock is busy" >&2; return; }
   first=false
   [[ -e $known ]] || first=true
   while IFS=$'\t' read -r key summary; do
@@ -127,7 +131,6 @@ notify() {
       | [.key, .summary] | @tsv' <<<"$notices")
   jq -c 'map(.key)' <<<"$notices" >"$known.tmp"
   mv "$known.tmp" "$known"
-  exec 9>&-
 }
 
 cmd_answer() {
