@@ -99,6 +99,12 @@ Panel {
   property string shownSha: ""
   property double shownAt: 0
   property bool changed: false
+  // The keys a reply field lost to a selection change (a poll swapped its card
+  // out): the rest of the sentence being typed must not act as panel keys, so
+  // the panel takes none but Esc until Esc, a row click or closing the panel
+  // clears this. A field elsewhere that gives the keys back on such a change
+  // sets it too.
+  property bool lost: false
   // Set by a press of a and cleared by its real release, so a held key accepts once.
   property bool aHeld: false
   // The same for Return on the key catcher; the reply field reads isAutoRepeat.
@@ -143,7 +149,7 @@ Panel {
   function when(t) { return t ? stamp(t) : -Infinity }
 
   function reselect() {
-    var was = selectedId, typing = replyField.focus
+    var was = selectedId
     var i = indexOfId(selectedId)
     // A card that settled, or just became a run, hands the selection to the open
     // card in its place; with none left, nothing is selected and the bonfire shows.
@@ -155,16 +161,14 @@ Panel {
     // The card that took the place of the one shown, after a send or a poll and
     // not by a key of the user's, is a changed card: a, Enter and a click send
     // nothing to it until the user selects it (j/k, a click) or reopens the
-    // panel. Text being written for the old card is told at once.
-    if (was !== "" && selectedId !== "" && selectedId !== was) {
-      changed = true
-      if (typing) say("The card changed. Read it again.")
-    }
+    // panel.
+    if (was !== "" && selectedId !== "" && selectedId !== was) changed = true
   }
 
-  // A user's selection (j/k, a click); the entry already selected is shown anew.
+  // A user's selection (j/k, a click); the entry already selected is shown anew,
+  // and the keys are the panel's again.
   function select(i) {
-    if (i >= 0 && i < entries.length) { lastIndex = i; atCard = i < cards.length; if (keyOf(entries[i]) === selectedId) show(); selectedId = keyOf(entries[i]) }
+    if (i >= 0 && i < entries.length) { lastIndex = i; atCard = i < cards.length; if (keyOf(entries[i]) === selectedId) show(); selectedId = keyOf(entries[i]); lost = false }
   }
 
   function move(step) { select(sel < 0 ? 0 : Math.max(0, Math.min(entries.length - 1, sel + step))) }
@@ -196,11 +200,10 @@ Panel {
   onEntriesChanged: Qt.callLater(resync)
   Component.onCompleted: resync()
   onSelectedIdChanged: {
-    // Whatever moved the selection (a send, a poll, a click), a reply field
-    // left hidden or on another card must not keep the keys. A key held down
-    // in it (the Return that sent, a letter) goes on repeating at the panel,
-    // where a and Return act again only after a release.
-    if (replyField.focus) { keyCatcher.forceActiveFocus(); aHeld = true; enterHeld = true }
+    // Whatever moved the selection while the reply field had the keys (a poll,
+    // a click), the field, hidden or on another card, must not keep them, and
+    // the panel takes none until the lock is lifted (lost).
+    if (replyField.focus) { keyCatcher.forceActiveFocus(); lost = true }
     show()
     markViewed()
     chosen = -1
@@ -210,6 +213,8 @@ Panel {
     list.positionViewAtIndex(Math.max(0, indexOfId(selectedId)), ListView.Contain)
   }
   onOpenedChanged: {
+    // Closing the panel lifts the keys' lock.
+    lost = false
     if (opened) {
       // An open card brings the panel up on the queue tab, else on the tab used last.
       if (cards.length > 0) sessionsTab = false
@@ -428,7 +433,7 @@ Panel {
     PanelKeyCatcher {
       id: keyCatcher
       anchors.fill: parent
-      blocked: replyField.activeFocus
+      blocked: replyField.activeFocus || root.lost
       Keys.onReleased: function (event) {
         // Only d straight after d rejects: any other key, or a held d repeating, disarms.
         if (event.text !== "d" || event.isAutoRepeat) root.armed = false
@@ -452,6 +457,11 @@ Panel {
       onReturnRequested: {
         if (root.sessionsTab) sessionsView.read()
         else if (root.isQuestion && !root.enterHeld) { root.enterHeld = true; root.accept() }
+      }
+      // While the keys are locked, Esc only lifts the lock.
+      Keys.onEscapePressed: function (event) {
+        if (root.lost) root.lost = false
+        else event.accepted = false
       }
       // Space pages the answer reader down; elsewhere it is the catcher's.
       Keys.onSpacePressed: function (event) {
@@ -1275,13 +1285,14 @@ Panel {
                   border.color: replyField.activeFocus ? tones.focus : tones.alpha(tones.border, 0.9)
                 }
                 onTextChanged: root.drafts[root.selectedId] = text
-                // The field is disabled while its answer is sent, so its Return release
-                // never arrives: a held Return is told by isAutoRepeat instead. It sends
-                // only from the field shown on a question, never on a command card.
+                // Return sends only from the field shown on a question, never on a
+                // command card. It gives the keys back to the panel first, where its
+                // release ends enterHeld, so the card that comes next is no swap
+                // under the field; a held Return is told by isAutoRepeat.
                 Keys.onPressed: function (event) {
                   if (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter) return
                   event.accepted = true
-                  if (!event.isAutoRepeat && root.isQuestion && visible) root.accept()
+                  if (!event.isAutoRepeat && root.isQuestion && visible) { root.enterHeld = true; keyCatcher.forceActiveFocus(); root.accept() }
                 }
                 Keys.onEscapePressed: keyCatcher.forceActiveFocus()
               }
@@ -1292,6 +1303,7 @@ Panel {
                 width: parent.width
                 wrapMode: Text.Wrap
                 text: root.error !== "" ? root.error
+                  : root.lost ? "The card changed. Read it again."
                   : root.queue && root.queue.stale ? "Can't reach the queue on " + root.queue.host + " (" + root.queue.reason + "); sending is off until it reconnects"
                   : root.note
                 textFormat: Text.PlainText
