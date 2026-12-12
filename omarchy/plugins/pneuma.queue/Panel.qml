@@ -104,6 +104,10 @@ Panel {
   // clears this. A field elsewhere that gives the keys back on such a change
   // sets it too.
   property bool lost: false
+  // Set when the reply field's own Return gives the keys back: until about 1 s
+  // after its send settles, a printable key at the panel is the rest of the
+  // sentence, and locks the keys (lost) instead of acting.
+  property bool typedOff: false
   // Set by a press of a and cleared by its real release, so a held key accepts once.
   property bool aHeld: false
   // The same for Return on the key catcher; the reply field reads isAutoRepeat.
@@ -174,7 +178,7 @@ Panel {
   // A user's selection (j/k, a click); the entry already selected is shown anew,
   // and the keys are the panel's again.
   function select(i) {
-    if (i >= 0 && i < entries.length) { lastIndex = i; atCard = i < cards.length; if (keyOf(entries[i]) === selectedId) show(); selectedId = keyOf(entries[i]); lost = false }
+    if (i >= 0 && i < entries.length) { lastIndex = i; atCard = i < cards.length; if (keyOf(entries[i]) === selectedId) show(); selectedId = keyOf(entries[i]); lost = false; typedOff = false }
   }
 
   function move(step) { select(sel < 0 ? 0 : Math.max(0, Math.min(entries.length - 1, sel + step))) }
@@ -223,6 +227,7 @@ Panel {
   onOpenedChanged: {
     // Closing the panel lifts the keys' lock.
     lost = false
+    typedOff = false
     if (opened) {
       // An open card brings the panel up on the queue tab, else on the tab used last.
       if (cards.length > 0) sessionsTab = false
@@ -268,6 +273,9 @@ Panel {
 
   Timer { id: noteTimer; interval: 6000; onTriggered: root.note = "" }
   Timer { id: armTimer; interval: 2000; onTriggered: root.armed = false }
+  // Ends typedOff 1 s after the reply field's Return, or after the send it
+  // started settles (onPosted restarts it).
+  Timer { id: typedTimer; interval: 1000; onTriggered: if (!root.queues.some(function (q) { return q.sending !== "" })) root.typedOff = false }
   // Each second while a queue is unreachable, for the countdown to its next try.
   Timer { interval: root.staleQueues.length > 0 ? 1000 : 30000; running: root.opened; repeat: true; onTriggered: root.now = Date.now() }
   // A selected running command counts its seconds.
@@ -412,6 +420,7 @@ Panel {
       required property var modelData
       target: modelData
       function onPosted(ok, id, route, message) {
+        if (root.typedOff) typedTimer.restart()
         if (!ok) {
           root.error = (message.indexOf(modelData.host) < 0 ? modelData.host + " " : "") + id + ": " + message
           shake.restart()
@@ -471,6 +480,7 @@ Panel {
       }
       // h/l (Left/Right) switch tabs; j/k move in the tab shown.
       onMoveRequested: function (dx, dy) {
+        if (root.typedOff) { root.lost = true; return }
         if (dx !== 0) root.sessionsTab = dx > 0
         else if (root.sessionsTab) sessionsView.move(dy)
         else root.move(dy)
@@ -492,6 +502,7 @@ Panel {
       onTabRequested: if (!root.sessionsTab && root.isQuestion && root.live) replyField.forceActiveFocus()
       onTextKey: function (text, modifiers) {
         if (modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
+        if (root.typedOff) { root.lost = true; return }
         // The queue's keys act on the queue tab only, the reader's on the sessions tab; w and t on both.
         if (root.sessionsTab && text !== "w" && text !== "t") { sessionsView.key(text); return }
         if (text === "a") { if (!root.aHeld) { root.aHeld = true; root.accept() } }
@@ -1313,7 +1324,12 @@ Panel {
                 Keys.onPressed: function (event) {
                   if (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter) return
                   event.accepted = true
-                  if (!event.isAutoRepeat && root.isQuestion && visible) { root.enterHeld = true; keyCatcher.forceActiveFocus(); root.accept() }
+                  if (event.isAutoRepeat || !root.isQuestion || !visible) return
+                  root.enterHeld = true
+                  root.typedOff = true
+                  typedTimer.restart()
+                  keyCatcher.forceActiveFocus()
+                  root.accept()
                 }
                 Keys.onEscapePressed: keyCatcher.forceActiveFocus()
               }

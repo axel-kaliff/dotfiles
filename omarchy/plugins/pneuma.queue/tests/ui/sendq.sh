@@ -151,7 +151,7 @@ keys() { [[ $($H/ipc.sh focusItem) == TextField* ]] && echo field || echo panel;
 # panel's key catcher inside the 400 ms guard, so it posts nothing.
 panelkeys() { local was L; was=$(st selectedId) L=$(nlog); $H/key.sh -k k -k a; sleep 0.5; echo "$(keys) $([[ $(st selectedId) != "$was" ]] && echo moved || echo stuck) $(( $(nlog) - L )) $(nnew)"; }
 log "  -- /, text and Enter on u1026; the robot card u1031 comes next"
-fresh; $H/ipc.sh hookKeys; mark; pick u1026; k /; $H/key.sh 'ok' -k Return; idle; sleep 0.6
+fresh; $H/ipc.sh hookKeys; mark; pick u1026; k /; $H/key.sh 'ok' -k Return; idle; sleep 1.2
 check "u1026 answered, u1031 selected, the panel has the keys" "$(nnew) $(st selectedId) $(keys)" "1 u1031 panel"
 mark; $H/key.sh -k Return; k a; sleep 0.6
 check "  Enter and a 600 ms later post nothing: a robot card waits to be selected again" "$(nnew) $(st note)" "0 The card changed. Read it again."
@@ -159,8 +159,8 @@ check "  k and a act on the panel" "$(panelkeys)" "panel moved 1 0"
 k j; sleep 0.5; k a; idle
 check "  j back to u1031, then a runs it" "$(nnew) $(first | cut -d' ' -f1-2)" "1 /api/queue/run 202"
 log "  -- /, text and Enter on u1011; the ordinary command card u1012 comes next"
-fresh; mark; pick u1011; k /; $H/key.sh 'two' -k Return; idle; sleep 0.6; k a; idle
-check "u1011 answered, then a 600 ms later runs u1012" "$(since | python3 -c 'import json,sys; print(" ".join(json.loads(l)["path"].split("/")[-1] + ":" + json.loads(json.loads(l)["body"])["id"] for l in sys.stdin))')" "answer:u1011 run:u1012"
+fresh; mark; pick u1011; k /; $H/key.sh 'two' -k Return; idle; sleep 1.2; k a; idle
+check "u1011 answered, then a more than 1 s after the send settles runs u1012" "$(since | python3 -c 'import json,sys; print(" ".join(json.loads(l)["path"].split("/")[-1] + ":" + json.loads(json.loads(l)["body"])["id"] for l in sys.stdin))')" "answer:u1011 run:u1012"
 log "  -- / and text on u1007; a poll settles it and the command card u1008 takes its place"
 fresh; mark; pick u1007; k /; $H/key.sh 'x'
 curl -s -m 5 "http://127.0.0.1:18765/ctl/settle?id=u1007" >/dev/null; $H/ipc.sh refresh
@@ -231,6 +231,14 @@ k a; sleep 0.4
 check "  a still refuses the changed card, and says why" "$(nnew) $(st note)" "0 The card changed. Read it again."
 k k; k j; sleep 0.5; k a; idle
 check "  selected again with k then j, a runs u1008" "$(nnew) $(first | cut -d' ' -f1-2)" "1 /api/queue/run 202"
+
+log "## 12. the rest of a sentence typed after the field's own Enter acts on nothing"
+# sent: the posts since the mark, as route:id.
+sent() { since | python3 -c 'import json,sys; print(" ".join(json.loads(l)["path"].split("/")[-1] + ":" + json.loads(json.loads(l)["body"])["id"] for l in sys.stdin))'; }
+fresh; mark; pick u1026; k /; $H/key.sh -d 120 'yes' -k Return ' and ok go ahead'; idle; sleep 0.6
+check "'yes', Enter, ' and ok go ahead' on u1026, robot u1031 next: only the answer; the keys locked" "$(sent) $(st selectedId) $(shown 'The card changed. Read it again.')" "answer:u1026 u1031 shown"
+fresh; mark; pick u1011; k /; $H/key.sh -d 120 'yes' -k Return ' and ok go ahead'; idle; sleep 0.6
+check "the same on u1011, ordinary u1012 next: only the answer; the keys locked" "$(sent) $(st selectedId) $(shown 'The card changed. Read it again.')" "answer:u1011 u1012 shown"
 
 check "harness log has no QML warnings" "$(qlog | grep -c .)" 0
 log "## end of question send: $(sed -n "$(grep -n "^## Question send" $R | tail -1 | cut -d: -f1),\$p" $R | grep -c '^  PASS ') PASS, $(sed -n "$(grep -n "^## Question send" $R | tail -1 | cut -d: -f1),\$p" $R | grep -c '^  FAIL ') FAIL"
