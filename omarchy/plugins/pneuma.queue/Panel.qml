@@ -90,6 +90,9 @@ Panel {
   property double now: Date.now()
   // The card a send just settled, so its row burns away rather than fades.
   property string burnId: ""
+  // The same card for the next reselect only, which tells the user's own send
+  // from a poll by it.
+  property string ownSettled: ""
 
   // The card as it was last shown: a accepts only that version, and only from
   // 400 ms after it appeared, so a stray or repeated key cannot accept the card
@@ -164,9 +167,10 @@ Panel {
     // The card that took the place of the one shown, or came into an empty list,
     // not by a key of the user's, is a changed card: a, Enter, d d and a click
     // send nothing to it until the user selects it (j/k, a click) or reopens the
-    // panel. After the user's own send settled the card shown (burnId), only as
-    // waitsAfterOwnSend says.
-    var own = was !== "" && was === burnId
+    // panel. After the user's own send settled the card shown (ownSettled), only
+    // as waitsAfterOwnSend says.
+    var own = was !== "" && was === ownSettled
+    ownSettled = ""
     if (selectedId !== "" && selectedId !== was && (!own || waitsAfterOwnSend(entries[i]))) changed = true
   }
 
@@ -431,6 +435,7 @@ Panel {
         var key = root.keyOf({ host: host, id: id })
         root.error = ""
         root.burnId = key
+        root.ownSettled = key
         herald.show(route === "answer" ? "Answer sent to " + host : route === "run" ? "Running " + id + " on " + host + "  ·  " + modelData.runRisk : "Rejected on " + host)
         if (route === "answer") delete root.drafts[key]
         if (route === "run") root.say("Started " + id + " on " + host + "; its output shows under RUNS when it ends")
