@@ -183,6 +183,11 @@ Panel {
   onEntriesChanged: Qt.callLater(resync)
   Component.onCompleted: resync()
   onSelectedIdChanged: {
+    // Whatever moved the selection (a send, a poll, a click), a reply field
+    // left hidden or on another card must not keep the keys. A key held down
+    // in it (the Return that sent, a letter) goes on repeating at the panel,
+    // where a and Return act again only after a release.
+    if (replyField.focus) { keyCatcher.forceActiveFocus(); aHeld = true; enterHeld = true }
     show()
     markViewed()
     chosen = -1
@@ -1247,11 +1252,12 @@ Panel {
                 }
                 onTextChanged: root.drafts[root.selectedId] = text
                 // The field is disabled while its answer is sent, so its Return release
-                // never arrives: a held Return is told by isAutoRepeat instead.
+                // never arrives: a held Return is told by isAutoRepeat instead. It sends
+                // only from the field shown on a question, never on a command card.
                 Keys.onPressed: function (event) {
                   if (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter) return
                   event.accepted = true
-                  if (!event.isAutoRepeat) root.accept()
+                  if (!event.isAutoRepeat && root.isQuestion && visible) root.accept()
                 }
                 Keys.onEscapePressed: keyCatcher.forceActiveFocus()
               }
