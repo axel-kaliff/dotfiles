@@ -47,12 +47,30 @@ q r2d2 poll >/dev/null 8>&- &
 p1=$!
 q r2d2 poll >/dev/null 8>&- &
 p2=$!
-sleep 1 # both hold their reply and wait for the lock
+sleep 1 # both wait for the lock, before their request
 exec 8>&-
 wait $p1
 r1=$?
 wait $p2
 check "a newly blocked session, polled twice at once: both exit 0, one notice" "$r1 $? $(since "$n")" "0 0 $(line "demo-lane is blocked")"
+# Two monitors: one poll is slow to the lock (its flock waits 3 s first) while
+# a poll started after it announces a session blocked since.
+mkdir -p "$T/late/.local/bin"
+cp "$T/home/.local/bin/notify-send" "$T/late/.local/bin/"
+printf '#!/bin/sh\nsleep 3\nexec /usr/bin/flock "$@"\n' >"$T/late/.local/bin/flock"
+chmod +x "$T/late/.local/bin/flock"
+vary r2d2 sessions.json '.sessions[1].state = "working"'
+q r2d2 poll >/dev/null
+n=$(count)
+env HOME="$T/late" XDG_RUNTIME_DIR="$T/run" PATH="$T/late/.local/bin:$PATH" \
+  QUEUE_TEST_URL_r2d2="${URL[r2d2]}" QUEUE_TEST_TOKEN_FILE_r2d2="${TOKEN[r2d2]}" timeout 40 "$PLUGIN/queue.sh" r2d2 poll >/dev/null &
+late=$!
+sleep 1
+seed r2d2 sessions.json
+q r2d2 poll >/dev/null
+wait $late
+q r2d2 poll >/dev/null
+check "the slow poll ends last, then a poll with nothing changed: one notice in all" "$(since "$n")" "$(line "demo-lane is blocked")"
 
 echo "## 4. a condition that ends and comes back"
 seed r2d2 sessions.json
