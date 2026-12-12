@@ -152,7 +152,7 @@ keys() { [[ $($H/ipc.sh focusItem) == TextField* ]] && echo field || echo panel;
 panelkeys() { local was L; was=$(st selectedId) L=$(nlog); $H/key.sh -k k -k a; sleep 0.5; echo "$(keys) $([[ $(st selectedId) != "$was" ]] && echo moved || echo stuck) $(( $(nlog) - L )) $(nnew)"; }
 log "  -- /, text and Enter on u1026; the robot card u1031 comes next"
 fresh; $H/ipc.sh hookKeys; mark; pick u1026; k /; $H/key.sh 'ok' -k Return; idle; sleep 1.2
-check "u1026 answered, u1031 selected, the panel has the keys" "$(nnew) $(st selectedId) $(keys)" "1 u1031 panel"
+check "u1026 answered, u1031 selected, the panel has the keys, unlocked" "$(nnew) $(st selectedId) $(keys) $(shown 'The card changed. Read it again.')" "1 u1031 panel absent"
 mark; $H/key.sh -k Return; k a; sleep 0.6
 check "  Enter and a 600 ms later post nothing: a robot card waits to be selected again" "$(nnew) $(st note)" "0 The card changed. Read it again."
 check "  k and a act on the panel" "$(panelkeys)" "panel moved 1 0"
@@ -247,6 +247,11 @@ fresh; mark; pick u1026; k /; $H/key.sh -d 120 'yes' -k Return ' and ok go ahead
 check "'yes', Enter, ' and ok go ahead' on u1026, robot u1031 next: only the answer; the keys locked" "$(sent) $(st selectedId) $(shown 'The card changed. Read it again.')" "answer:u1026 u1031 shown"
 fresh; mark; pick u1011; k /; $H/key.sh -d 120 'yes' -k Return ' and ok go ahead'; idle; sleep 0.6
 check "the same on u1011, ordinary u1012 next: only the answer; the keys locked" "$(sent) $(st selectedId) $(shown 'The card changed. Read it again.')" "answer:u1011 u1012 shown"
+log "  -- / and text on u1011, then a click on Send answer; the ordinary card u1012 comes next"
+fresh; mark; pick u1011; k /; $H/key.sh 'two'; click "Send answer"; idle; sleep 1.2
+check "u1011 answered by the button: u1012 selected, the keys the panel's, unlocked" "$(sent | cut -d' ' -f1) $(st selectedId) $(keys) $(shown 'The card changed. Read it again.')" "answer:u1011 u1012 panel absent"
+k a; idle
+check "  then a runs u1012" "$(sent)" "answer:u1011 run:u1012"
 
 check "harness log has no QML warnings" "$(qlog | grep -c .)" 0
 log "## end of question send: $(sed -n "$(grep -n "^## Question send" $R | tail -1 | cut -d: -f1),\$p" $R | grep -c '^  PASS ') PASS, $(sed -n "$(grep -n "^## Question send" $R | tail -1 | cut -d: -f1),\$p" $R | grep -c '^  FAIL ') FAIL"
