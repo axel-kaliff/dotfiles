@@ -153,9 +153,14 @@ panelkeys() { local was L; was=$(st selectedId) L=$(nlog); $H/key.sh -k k -k a; 
 log "  -- /, text and Enter on u1026; the robot card u1031 comes next"
 fresh; $H/ipc.sh hookKeys; mark; pick u1026; k /; $H/key.sh 'ok' -k Return; idle; sleep 0.6
 check "u1026 answered, u1031 selected, the panel has the keys" "$(nnew) $(st selectedId) $(keys)" "1 u1031 panel"
-mark; $H/key.sh -k Return; sleep 0.6
-check "  Enter 600 ms later: no post" "$(nnew)" 0
+mark; $H/key.sh -k Return; k a; sleep 0.6
+check "  Enter and a 600 ms later post nothing: a robot card waits to be selected again" "$(nnew) $(st note)" "0 The card changed. Read it again."
 check "  k and a act on the panel" "$(panelkeys)" "panel moved 1 0"
+k j; sleep 0.5; k a; idle
+check "  j back to u1031, then a runs it" "$(nnew) $(first | cut -d' ' -f1-2)" "1 /api/queue/run 202"
+log "  -- /, text and Enter on u1011; the ordinary command card u1012 comes next"
+fresh; mark; pick u1011; k /; $H/key.sh 'two' -k Return; idle; sleep 0.6; k a; idle
+check "u1011 answered, then a 600 ms later runs u1012" "$(since | python3 -c 'import json,sys; print(" ".join(json.loads(l)["path"].split("/")[-1] + ":" + json.loads(json.loads(l)["body"])["id"] for l in sys.stdin))')" "answer:u1011 run:u1012"
 log "  -- / and text on u1007; a poll settles it and the command card u1008 takes its place"
 fresh; mark; pick u1007; k /; $H/key.sh 'x'
 curl -s -m 5 "http://127.0.0.1:18765/ctl/settle?id=u1007" >/dev/null; $H/ipc.sh refresh
