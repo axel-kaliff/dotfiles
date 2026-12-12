@@ -29,7 +29,12 @@ check "  its stderr holds neither canary" "$(leaks "$T/err")" 0
 check "  no file under the cache dir holds the answer's" "$(grep -rl "$ANSWERED" "$T/run" | wc -l)" 0
 
 echo "## The plugin's files (tracked, and new ones not ignored)"
-tree() { git -C "$PLUGIN" ls-files -z --cached --others --exclude-standard | (cd "$PLUGIN" && xargs -0 grep -HnoIE "$@"); }
+# tree <pattern>: its matches in those files; when git cannot list them, a line
+# saying so, which fails both checks below.
+tree() {
+  git -C "$PLUGIN" ls-files -z --cached --others --exclude-standard | (cd "$PLUGIN" && xargs -0 grep -HnoIE "$@")
+  ((PIPESTATUS[0] == 0)) || echo "git could not list the plugin's files"
+}
 check "no UUID but 00000000-0000-4000-8000-<12 hex>" \
   "$(tree '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}' | grep -viE ':00000000-0000-4000-8000-[0-9a-f]{12}$')" ""
 check "no path under a home directory (Homebrew's /home/linuxbrew aside)" \
