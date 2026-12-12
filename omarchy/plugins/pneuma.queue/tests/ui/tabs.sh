@@ -29,7 +29,7 @@ keys() { [[ $($H/ipc.sh focusItem) == TextField* ]] && echo field || echo panel;
 log ""
 log "## Tabs ($(date +%T)); plugin $PLUGIN; look $($H/ipc.sh theme)"
 echo '{"delay": 600}' > $S/fake/runplan.json; echo '{"delay": 600}' > $P/runplan.json
-both fixture_sessions.json fixture_sessions_pneuma.json
+pfirst; both fixture_sessions.json fixture_sessions_pneuma.json
 reopen
 
 log "## 1. l and h, Right and Left"
