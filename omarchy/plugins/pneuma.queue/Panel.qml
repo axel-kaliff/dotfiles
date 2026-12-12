@@ -611,6 +611,7 @@ Panel {
           Text {
             anchors.centerIn: parent
             text: herald.text
+            textFormat: Text.PlainText
             color: herald.tint
             font.family: tones.serif
             font.pixelSize: Style.font.title
@@ -932,6 +933,7 @@ Panel {
                   Text {
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.entry ? root.entry.id : ""
+                    textFormat: Text.PlainText
                     color: tones.ash
                     font.family: tones.mono
                     font.pixelSize: Style.font.caption
@@ -951,6 +953,7 @@ Panel {
                   Text {
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.entry ? [root.age(root.entry.created), root.entry.origin].filter(Boolean).join("  ·  ") : ""
+                    textFormat: Text.PlainText
                     color: tones.ash
                     font.family: tones.mono
                     font.pixelSize: Style.font.caption
@@ -1183,6 +1186,7 @@ Panel {
                   visible: root.run !== null
                   width: parent.width
                   text: root.run ? root.runStatus(root.run) : ""
+                  textFormat: Text.PlainText
                   wrapMode: Text.Wrap
                   color: !root.run ? tones.ash : root.run.status === "approved" ? (tones.eva ? tones.live : tones.soapstone)
                     : root.run.status === "done" ? tones.ok : tones.bloodLight

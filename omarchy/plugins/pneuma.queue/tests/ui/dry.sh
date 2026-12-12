@@ -5,7 +5,7 @@
 # tone, in the alarm tone directly under the plate on a robot card; a robot
 # card without a passed dry run (a reason, or no time in strict ISO 8601 form at
 # most 5 minutes ahead, is none) says NO DRY RUN on its plate; nothing else
-# without `dry`. Fake servers only.
+# without `dry`; markup in a card's origin shows as written. Fake servers only.
 source "$(dirname "$0")/lib.sh"
 guard
 RT=$S/dev/rt-dry-$$; mkdir -p $RT
@@ -87,6 +87,12 @@ check "u8006: the whole reason" "$(field "$i" text | wc -c)" $(( 12 + 300 + 1 ))
 check "  wraps (3 lines or more)" "$(( $(field "$i" lines) >= 3 ))" 1
 check "  its lines fit its width, and it fits the column" \
   "$(python3 -c 'import json,sys; d=json.loads(sys.argv[1]); print(d["contentWidth"] <= d["width"], d["x"] + d["width"] <= d["columnWidth"])' "$i")" "True True"
+
+log "## 8. markup in a card's origin is plain text"
+pick u8022
+i=$(info '<font')
+check "u8022: its origin as written, on one line, as PlainText (0)" "$(field "$i" text) | $(field "$i" lines) $(field "$i" format)" \
+  "$(jq -r '.items[] | select(.id == "u8022") | .for' $S/fake/fixture_dry.json) | 1 0"
 
 check "harness log has no QML warnings" "$(qlog | grep -c .)" 0
 load fixture.json; $H/ipc.sh refresh

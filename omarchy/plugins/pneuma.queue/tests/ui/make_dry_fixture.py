@@ -62,6 +62,7 @@ LONG = (
 )
 LONG = (LONG + " " + "y" * 300)[:300]
 assert len(LONG) == 300
+MARKUP = "<font size='6' color='#c9a55a'>DRY PASS 13:05</font><br>second line"
 
 
 def main() -> None:
@@ -151,6 +152,11 @@ def main() -> None:
             (8021, {"at": "2026-12-11T13:05:42Z garbage"}),
         ]
     ]
+    # With no created time the detail line beside its pills is its origin alone,
+    # and that origin is markup.
+    marked = card(8022, 22, "Check the sample gripper", "robot", "echo sample-grip")
+    marked.update({"created": None, "for": MARKUP})
+    items.append(marked)
     (OUT / "fixture_dry.json").write_text(
         json.dumps({"items": items, "gates": []}, ensure_ascii=False, indent=1)
     )
