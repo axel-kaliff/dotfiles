@@ -628,6 +628,17 @@ Panel {
             font.pixelSize: Style.font.caption
             font.letterSpacing: 2
           }
+          // While the keys are locked: in the header, on either tab and over any list.
+          Text {
+            visible: root.lost
+            anchors.verticalCenter: parent.verticalCenter
+            leftPadding: Style.space(12)
+            text: "The card changed. Read it again."
+            color: tones.bloodLight
+            font.family: tones.serif
+            font.pixelSize: Style.font.caption
+            font.letterSpacing: 2
+          }
         }
 
         // A short gold caption after a send, the web page's herald: it takes
@@ -1346,7 +1357,6 @@ Panel {
                 width: parent.width
                 wrapMode: Text.Wrap
                 text: root.error !== "" ? root.error
-                  : root.lost ? "The card changed. Read it again."
                   : root.queue && root.queue.stale ? "Can't reach the queue on " + root.queue.host + " (" + root.queue.reason + "); sending is off until it reconnects"
                   : root.note
                 textFormat: Text.PlainText

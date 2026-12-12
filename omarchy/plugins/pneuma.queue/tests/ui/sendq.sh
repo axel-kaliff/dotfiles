@@ -233,6 +233,12 @@ k k; k j; sleep 0.5; k a; idle
 check "  selected again with k then j, a runs u1008" "$(nnew) $(first | cut -d' ' -f1-2)" "1 /api/queue/run 202"
 swap u1026 u1031 'ok, '; click SESSIONS; click QUEUE; sleep 0.6; click "Accept (moves the robot)"; idle
 check "robot u1031 swapped in under the field; clicks on SESSIONS, QUEUE, then Accept 600 ms on: nothing posted" "$(nnew) $(st selectedId) $(st tab)" "0 u1031 queue"
+swap u1007 u1008 'ok, '; click SESSIONS; sleep 0.3
+check "locked, then a click on SESSIONS: the notice still shows there" "$(st tab) $(shown 'The card changed. Read it again.')" "sessions shown"
+click QUEUE; mode ok; pmode ok; load fixture_empty.json; pload fixture_empty.json; $H/ipc.sh refresh; sleep 2
+check "  locked, the list emptied: the notice still shows" "$(st cards) $(shown 'The card changed. Read it again.')" "0 shown"
+$H/key.sh -k Escape; sleep 0.3
+check "  Esc lifts the lock: the notice goes" "$(shown 'The card changed. Read it again.')" absent
 
 log "## 12. the rest of a sentence typed after the field's own Enter acts on nothing"
 # sent: the posts since the mark, as route:id.
