@@ -2,7 +2,8 @@
 # Question cards: a, Enter and Send answer all send the marked option, else
 # (no answer written) the recommended one, else the written answer alone; the
 # button names the option it will send; no Accept button on a question; a keeps
-# its guards; command, gate and robot cards keep Accept. Fake server only.
+# its guards; command, gate and robot cards keep Accept; the reply field gives
+# the keys back whenever the selected card changes. Fake server only.
 source "$(dirname "$0")/lib.sh"
 guard
 pmode ok; pload fixture_empty.json   # pneuma's queue stays empty here
@@ -141,6 +142,32 @@ curl -s "http://127.0.0.1:18765/ctl/mutate?id=u1005" >/dev/null; $H/ipc.sh refre
 check "the panel saw u1005 change" "$(st changed)" True
 ret; sleep 0.4; click "Send answer (1)"; sleep 0.4
 check "changed card: Enter and Send answer post nothing, and say why" "$(nnew) $(st note)" "0 The card changed. Read it again."
+
+log "## 9. the reply field gives the keys back whenever the selected card changes"
+keys() { [[ $($H/ipc.sh focusItem) == TextField* ]] && echo field || echo panel; }
+# panelkeys: k and a at once; k should select the card above, and a reach the
+# panel's key catcher inside the 400 ms guard, so it posts nothing.
+panelkeys() { local was L; was=$(st selectedId) L=$(nlog); $H/key.sh -k k -k a; sleep 0.5; echo "$(keys) $([[ $(st selectedId) != "$was" ]] && echo moved || echo stuck) $(( $(nlog) - L )) $(nnew)"; }
+log "  -- /, text and Enter on u1026; the robot card u1031 comes next"
+fresh; $H/ipc.sh hookKeys; mark; pick u1026; k /; $H/key.sh 'ok' -k Return; idle; sleep 0.6
+check "u1026 answered, u1031 selected, the panel has the keys" "$(nnew) $(st selectedId) $(keys)" "1 u1031 panel"
+mark; $H/key.sh -k Return; sleep 0.6
+check "  Enter 600 ms later: no post" "$(nnew)" 0
+check "  k and a act on the panel" "$(panelkeys)" "panel moved 1 0"
+log "  -- / and text on u1007; a poll settles it and the command card u1008 takes its place"
+fresh; mark; pick u1007; k /; $H/key.sh 'x'
+curl -s -m 5 "http://127.0.0.1:18765/ctl/settle?id=u1007" >/dev/null; $H/ipc.sh refresh
+for _ in $(seq 20); do [[ $(st selectedId) == u1008 ]] && break; sleep 0.25; done; sleep 0.6
+check "u1008 selected, the panel has the keys" "$(st selectedId) $(keys)" "u1008 panel"
+$H/key.sh -k Return; sleep 0.6
+check "  Enter: no post" "$(nnew)" 0
+check "  k and a act on the panel" "$(panelkeys)" "panel moved 1 0"
+log "  -- / and text on u1007; a click on the row of the command card u1006 (selected first, so its row is in view)"
+fresh; mark; pick u1006; pick u1007; k /; $H/key.sh 'x'; click "Refresh the demo API key"; sleep 0.6
+check "u1006 selected, the panel has the keys" "$(st selectedId) $(keys)" "u1006 panel"
+$H/key.sh -k Return; sleep 0.6
+check "  Enter: no post" "$(nnew)" 0
+check "  k and a act on the panel" "$(panelkeys)" "panel moved 1 0"
 
 check "harness log has no QML warnings" "$(qlog | grep -c .)" 0
 log "## end of question send: $(sed -n "$(grep -n "^## Question send" $R | tail -1 | cut -d: -f1),\$p" $R | grep -c '^  PASS ') PASS, $(sed -n "$(grep -n "^## Question send" $R | tail -1 | cut -d: -f1),\$p" $R | grep -c '^  FAIL ') FAIL"
