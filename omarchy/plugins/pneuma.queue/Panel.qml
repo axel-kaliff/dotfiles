@@ -140,6 +140,7 @@ Panel {
   function when(t) { return t ? stamp(t) : -Infinity }
 
   function reselect() {
+    var was = selectedId, typing = replyField.focus
     var i = indexOfId(selectedId)
     // A card that settled, or just became a run, hands the selection to the open
     // card in its place; with none left, nothing is selected and the bonfire shows.
@@ -148,6 +149,12 @@ Panel {
     if (i >= 0) lastIndex = i
     atCard = i >= 0 && i < cards.length
     selectedId = i >= 0 ? keyOf(entries[i]) : ""
+    // The card that took the place of the one the reply field was written for
+    // is a changed card: read again before anything is sent to it.
+    if (typing && selectedId !== "" && selectedId !== was) {
+      changed = true
+      say("The card changed. Read it again.")
+    }
   }
 
   function select(i) {

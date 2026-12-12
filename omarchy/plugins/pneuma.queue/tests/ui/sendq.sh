@@ -3,7 +3,8 @@
 # (no answer written) the recommended one, else the written answer alone; the
 # button names the option it will send; no Accept button on a question; a keeps
 # its guards; command, gate and robot cards keep Accept; the reply field gives
-# the keys back whenever the selected card changes. Fake server only.
+# the keys back whenever the selected card changes, and its text goes to no
+# other card. Fake server only.
 source "$(dirname "$0")/lib.sh"
 guard
 pmode ok; pload fixture_empty.json   # pneuma's queue stays empty here
@@ -168,6 +169,17 @@ check "u1006 selected, the panel has the keys" "$(st selectedId) $(keys)" "u1006
 $H/key.sh -k Return; sleep 0.6
 check "  Enter: no post" "$(nnew)" 0
 check "  k and a act on the panel" "$(panelkeys)" "panel moved 1 0"
+
+log "## 10. text typed for one question is never sent to another"
+fresh; mark; pick u1001; k /; $H/key.sh 'yes go'
+curl -s -m 5 "http://127.0.0.1:18765/ctl/settle?id=u1001" >/dev/null; $H/ipc.sh refresh
+for _ in $(seq 20); do [[ $(st selectedId) == u1002 ]] && break; sleep 0.25; done
+check "a poll settles u1001 under the field: u1002 selected, the panel has the keys, the notice" \
+  "$(st selectedId) $(keys) $(st note)" "u1002 panel The card changed. Read it again."
+$H/key.sh ' soon'; sleep 0.6; $H/key.sh -k Return; $H/key.sh -k Return; k a; k a; sleep 0.6
+check "  more text, then Enter, Enter, a, a: nothing posted; u1002's draft empty" "$(nnew) [$(st draft)]" "0 []"
+load fixture.json; $H/ipc.sh refresh; sleep 2; pick u1001
+check "  u1001 back on the list: the text typed for it is its draft" "[$(st draft)]" "[yes go]"
 
 check "harness log has no QML warnings" "$(qlog | grep -c .)" 0
 log "## end of question send: $(sed -n "$(grep -n "^## Question send" $R | tail -1 | cut -d: -f1),\$p" $R | grep -c '^  PASS ') PASS, $(sed -n "$(grep -n "^## Question send" $R | tail -1 | cut -d: -f1),\$p" $R | grep -c '^  FAIL ') FAIL"
