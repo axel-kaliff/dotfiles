@@ -158,12 +158,18 @@ Panel {
     if (i >= 0) lastIndex = i
     atCard = i >= 0 && i < cards.length
     selectedId = i >= 0 ? keyOf(entries[i]) : ""
-    // The card that took the place of the one shown, after a send or a poll and
-    // not by a key of the user's, is a changed card: a, Enter and a click send
-    // nothing to it until the user selects it (j/k, a click) or reopens the
-    // panel.
-    if (was !== "" && selectedId !== "" && selectedId !== was) changed = true
+    // The card that took the place of the one shown, not by a key of the user's,
+    // is a changed card: a, Enter, d d and a click send nothing to it until the
+    // user selects it (j/k, a click) or reopens the panel. After the user's own
+    // send settled the card shown (burnId), only as waitsAfterOwnSend says.
+    var own = was !== "" && was === burnId
+    if (was !== "" && selectedId !== "" && selectedId !== was && (!own || waitsAfterOwnSend(entries[i]))) changed = true
   }
+
+  // The card that comes next after the user's own accept, reject or answer waits
+  // to be selected again only when it moves the robot; any other waits out the
+  // 400 ms guard alone. A default for the user to confirm.
+  function waitsAfterOwnSend(next) { return next.risk === "robot" }
 
   // A user's selection (j/k, a click); the entry already selected is shown anew,
   // and the keys are the panel's again.

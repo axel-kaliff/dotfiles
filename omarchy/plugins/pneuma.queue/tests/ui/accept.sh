@@ -1,8 +1,9 @@
 #!/bin/bash
 # One-key accept (a / Accept button) replaces the typed-run confirmation; a
-# card that a send or a poll put in the place of the one shown is accepted, or
-# rejected by d d, only once selected again (j/k, a click) or the panel
-# reopened, and d d too waits 400 ms after a card shows. Fake server only.
+# card that a poll put in the place of the one shown, or a robot card that came
+# next after the user's own send, is accepted, or rejected by d d, only once
+# selected again (j/k, a click) or the panel reopened, and d d too waits 400 ms
+# after a card shows. Fake server only.
 source "$(dirname "$0")/lib.sh"
 guard
 pmode ok; pload fixture_empty.json   # pneuma's queue stays empty here
@@ -121,9 +122,10 @@ done
 entries $L
 check "a tap within 400 ms of the auto-advance posts nothing" "$(nnew) ${second%% *}" "1 guard"
 mark; next=$(st selectedId); k a; idle
-check "after 400 ms a on the card the auto-advance brought ($next) posts nothing, and says why" "$(nnew) $(st note)" "0 The card changed. Read it again."
-sel "$next"; sleep 0.5; k a; idle
-check "  its row clicked, a accepts it" "$(nnew) $(since | head -1 | python3 -c 'import json,sys; print(json.loads(json.loads(sys.stdin.readline())["body"])["id"])')" "1 $next"
+check "after 400 ms a accepts the next card ($next)" "$(nnew) $(since | head -1 | python3 -c 'import json,sys; print(json.loads(json.loads(sys.stdin.readline())["body"])["id"])')" "1 $next"
+log "  -- three ordinary cards in a row, one a each"
+fresh; mark; pick u1003; k a; idle; sleep 0.2; k a; idle; sleep 0.2; k a; idle
+check "a, a, a from u1003: it runs, then u1004 and u1005 are answered" "$(since | python3 -c 'import json,sys; print(" ".join(json.loads(json.loads(l)["body"])["id"] for l in sys.stdin))')" "u1003 u1004 u1005"
 
 log "## 5. server holds each post 5 s"
 mark; mode slow-post; pick u1012; k a
