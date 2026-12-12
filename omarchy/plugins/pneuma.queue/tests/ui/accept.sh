@@ -216,6 +216,12 @@ k a; ret; click "$RB"; idle
 check "u1009 selected; 400 ms on, a, Enter and the Accept click post nothing, and say why" "$(st selectedId) $(nnew) $(st note)" "u1009 0 The card changed. Read it again."
 $H/ipc.sh close; sleep 0.4; openp; sleep 0.5; k a; idle
 check "  the panel reopened, a runs u1009" "$(nnew) $(first)" "1 $(want_run u1009)"
+log "  -- a tab switch keeps a swapped-in card changed"
+fresh; mark; pick u1008
+curl -s -m 5 "http://127.0.0.1:18765/ctl/settle?id=u1008" >/dev/null; $H/ipc.sh refresh
+for _ in $(seq 20); do [[ $(st selectedId) == u1009 ]] && break; sleep 0.25; done; sleep 0.6
+k l; k h; sleep 0.6; k a; ret; idle
+check "robot u1009 swapped in by a poll; l, h, then a and Enter 600 ms on post nothing, and say why" "$(st selectedId) $(nnew) $(st note)" "u1009 0 The card changed. Read it again."
 log "  -- d d on a card that a poll put in place of the one shown"
 fresh; mark; pick u1008
 curl -s -m 5 "http://127.0.0.1:18765/ctl/settle?id=u1008" >/dev/null; $H/ipc.sh refresh
