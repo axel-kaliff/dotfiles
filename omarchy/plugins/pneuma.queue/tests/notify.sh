@@ -2,8 +2,9 @@
 # queue.sh poll's desktop notices, sent to lib.sh's notify-send stub: one per
 # session at a permission prompt, per blocked session, per host whose sessions
 # wait at the limit, per quota window at 90 % or more and per open card, each
-# once while it lasts, but none for a card open at a poll with no file of the
-# last reply's keys (the first after a boot); none on a 304; one for two polls
+# once while it lasts (a failed or empty session listing ends none), but none
+# for a card open at a poll with no file of the last reply's keys (the first
+# after a boot); none on a 304; one for two polls
 # at once; a second when a condition ends and comes back; the host alone in the
 # body; and under a test override never the notify-send on PATH.
 source "$(dirname "$0")/lib.sh"
@@ -82,6 +83,17 @@ check "the prompt answered: no notice" "$(count)" "$n"
 seed r2d2 sessions.json
 q r2d2 poll >/dev/null
 check "a prompt again: one notice" "$(since "$n")" "$(line "sample-super waits: permission prompt")"
+n=$(count)
+vary r2d2 sessions.json '.sessions = []'
+q r2d2 poll >/dev/null
+seed r2d2 sessions.json
+q r2d2 poll >/dev/null
+check "an empty listing (a dashboard just restarted), then the same sessions: no notice" "$(count)" "$n"
+vary r2d2 sessions.json '.sessionsError = "claude agents failed" | .sessions |= .[4:]'
+q r2d2 poll >/dev/null
+seed r2d2 sessions.json
+q r2d2 poll >/dev/null
+check "a failed listing with only some sessions, then all again: no notice" "$(count)" "$n"
 
 echo "## 5. a quota window from 89.9 to 90 and on"
 n=$(count)
