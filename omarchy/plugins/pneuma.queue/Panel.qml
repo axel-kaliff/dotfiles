@@ -351,6 +351,9 @@ Panel {
   function reject() {
     if (!card || !live) return
     if (isQuestion) { say("Questions are answered, not rejected"); return }
+    // accept()'s guards: the card shown 400 ms, and not changed since.
+    if (Date.now() - shownAt < 400) return
+    if (changed) { say("The card changed. Read it again."); return }
     if (!armed) { armed = true; armTimer.restart(); return }
     armed = false
     queue.doing = "reject"
