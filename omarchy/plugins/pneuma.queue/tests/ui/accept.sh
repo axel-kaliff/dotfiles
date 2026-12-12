@@ -222,6 +222,13 @@ curl -s -m 5 "http://127.0.0.1:18765/ctl/settle?id=u1008" >/dev/null; $H/ipc.sh 
 for _ in $(seq 20); do [[ $(st selectedId) == u1009 ]] && break; sleep 0.25; done; sleep 0.6
 k l; k h; sleep 0.6; k a; ret; idle
 check "robot u1009 swapped in by a poll; l, h, then a and Enter 600 ms on post nothing, and say why" "$(st selectedId) $(nnew) $(st note)" "u1009 0 The card changed. Read it again."
+log "  -- a card the user's own accept settled comes back, and a poll swaps it out"
+fresh; pick u1003; k a; idle
+fresh; pick u1003
+curl -s -m 5 "http://127.0.0.1:18765/ctl/settle?id=u1003" >/dev/null; $H/ipc.sh refresh
+for _ in $(seq 20); do [[ $(st selectedId) == u1004 ]] && break; sleep 0.25; done; sleep 0.6
+mark; k a; idle
+check "u1004 swapped in by a poll, after u1003's own accept was used up: a posts nothing, and says why" "$(st selectedId) $(nnew) $(st note)" "u1004 0 The card changed. Read it again."
 log "  -- d d on a card that a poll put in place of the one shown"
 fresh; mark; pick u1008
 curl -s -m 5 "http://127.0.0.1:18765/ctl/settle?id=u1008" >/dev/null; $H/ipc.sh refresh
