@@ -219,7 +219,7 @@ check "  the panel reopened, a runs u1009" "$(nnew) $(first)" "1 $(want_run u100
 log "  -- d d on a card that a poll put in place of the one shown"
 fresh; mark; pick u1008
 curl -s -m 5 "http://127.0.0.1:18765/ctl/settle?id=u1008" >/dev/null; $H/ipc.sh refresh
-for _ in $(seq 20); do [[ $(st selectedId) == u1009 ]] && break; sleep 0.25; done
+for _ in $(seq 20); do [[ $(st selectedId) == u1009 ]] && break; sleep 0.25; done; sleep 0.6
 $H/key.sh -k d -s 150 -k d; sleep 0.5
 check "u1009 selected; d d 150 ms apart post nothing, and say why" "$(st selectedId) $(nnew) $(st note)" "u1009 0 The card changed. Read it again."
 $H/key.sh -k k -k j -k d -s 150 -k d; sleep 0.5

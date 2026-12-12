@@ -130,11 +130,12 @@ notify() {
     '.[] | select(.key | IN($known[0][]) | not) | select($first and (.key | startswith("card/")) | not)
       | [.key, .summary] | @tsv' <<<"$notices")
   # A session listing that failed or came back empty (a dashboard just
-  # restarted) keeps the keys known before, so its waiting sessions are not
-  # announced again when it lists them.
+  # restarted) keeps the sessions' keys known before, so its waiting sessions
+  # are not announced again when it lists them.
   keep=$(jq '(.sessionsError // "") != "" or .sessions == []' <<<"$1")
   jq -c --slurpfile known <(cat "$known" 2>/dev/null || echo '[]') --argjson keep "$keep" \
-    'map(.key) + (if $keep then $known[0] else [] end) | unique' <<<"$notices" >"$known.tmp"
+    'map(.key) + (if $keep then $known[0] | map(select(test("^(prompt|blocked)/") or . == "limited")) else [] end) | unique' \
+    <<<"$notices" >"$known.tmp"
   mv "$known.tmp" "$known"
 }
 

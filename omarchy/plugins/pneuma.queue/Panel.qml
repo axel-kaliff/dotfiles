@@ -56,10 +56,9 @@ Panel {
   // A command card's dry-run receipt from queue.sh, {at, none}; null when the card has none.
   readonly property var dry: card !== null && card.dry ? card.dry : null
   // Only a recorded pass counts: until hq sends one, a robot card's plate says NO DRY RUN.
-  // A pass has no reason for none, and a time in strict ISO 8601 form at most 5
+  // A pass has none null, and a real time in strict ISO 8601 form at most 5
   // minutes ahead of this clock.
-  readonly property bool dryPassed: dry !== null && !dry.none && typeof dry.at === "string"
-    && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$/.test(dry.at) && stamp(dry.at) <= Date.now() + 300000
+  readonly property bool dryPassed: dry !== null && dry.none === null && isoTime(dry.at) <= Date.now() + 300000
   // The selected entry's own queue, r2d2's while nothing is selected: it
   // sends, goes stale and opens its web page apart from the other.
   readonly property var queue: queues.filter(function (q) { return q.host === (root.entry ? root.entry.host : "r2d2") })[0] || null
@@ -287,12 +286,25 @@ Panel {
   // A server timestamp (2026-12-10T21:00:05.123456+01:00) in ms.
   function stamp(t) { return Date.parse(String(t).replace(/\.\d+/, "")) }
 
+  // A time in strict ISO 8601 form (2026-12-11T13:05:42Z,
+  // 2026-12-10T21:00:05.123456+01:00) in ms; NaN for anything else, an
+  // impossible date or hour included, whose fields do not read back the same.
+  function isoTime(t) {
+    var m = typeof t === "string" && /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(\.\d+)?(Z|([+-])(\d\d):(\d\d))$/.exec(t)
+    var ms = m ? stamp(t) : NaN
+    if (isNaN(ms)) return NaN
+    var offset = m[3] === "Z" ? 0 : (m[4] === "-" ? -1 : 1) * (Number(m[5]) * 60 + Number(m[6])) * 60000
+    return new Date(ms + offset).toISOString().slice(0, 19) === m[1] ? ms : NaN
+  }
+
   function clock(t) { return Qt.formatTime(new Date(stamp(t)), "HH:mm") }
 
-  // A time in ms as HH:mm, with its date (12-10 14:05) when it is not from today.
+  // A time in ms as HH:mm, with its date (12-10 14:05) when it is not from today,
+  // and its year (2025-12-10 14:05) when not from this year.
   function dayClock(ms) {
     var day = new Date(ms).toDateString() === new Date(now).toDateString()
-    return (day ? "" : Qt.formatDate(new Date(ms), "MM-dd") + " ") + Qt.formatTime(new Date(ms), "HH:mm")
+    var year = new Date(ms).getFullYear() === new Date(now).getFullYear()
+    return (day ? "" : Qt.formatDate(new Date(ms), year ? "MM-dd" : "yyyy-MM-dd") + " ") + Qt.formatTime(new Date(ms), "HH:mm")
   }
 
   function rcText(rc) { return rc === null ? "did not start" : "rc " + rc }
