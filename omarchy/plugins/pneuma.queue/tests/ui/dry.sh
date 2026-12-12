@@ -16,8 +16,15 @@ field() { python3 -c 'import json,sys; s=sys.argv[1]; print("none" if s == "none
 pills() { $H/ipc.sh detailPills; }
 pick() { sel "$1"; sleep 0.5; }
 dry() { python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print([c for c in d["items"] if c["id"]==sys.argv[2]][0]["dry"][sys.argv[3]])' $S/fake/fixture_dry.json "$1" "$2"; }
-# pass <id>: the pill its dry run's time should give, with the date when not from today.
-pass() { local at; at=$(dry "$1" at); [[ $(date -d "$at" +%F) == $(date +%F) ]] && date -d "$at" +'DRY PASS %H:%M' || date -d "$at" +'DRY PASS %m-%d %H:%M'; }
+# pass <id>: the pill its dry run's time should give, with the date when not
+# from today, and the year when not from this year.
+pass() {
+  local at f='DRY PASS %Y-%m-%d %H:%M'
+  at=$(dry "$1" at)
+  [[ $(date -d "$at" +%Y) == $(date +%Y) ]] && f='DRY PASS %m-%d %H:%M'
+  [[ $(date -d "$at" +%F) == $(date +%F) ]] && f='DRY PASS %H:%M'
+  date -d "$at" +"$f"
+}
 # plated: "1" when the robot plate says NO DRY RUN, "0" when it does not, "none" without a plate.
 plated() { local p; p=$($H/ipc.sh plate); [[ $p == none ]] && echo none || jq -r '[.texts[] | select(. == "NO DRY RUN")] | length' <<<"$p"; }
 
@@ -41,6 +48,8 @@ check "  in the ok tone" "$($H/ipc.sh pillTint "$(pass u8001)")" "$($H/ipc.sh to
 check "  no NO DRY RUN line, no plate" "$(info 'NO DRY RUN') $(plated)" "none none"
 pick u8007
 check "u8007 (robot, passed 2 days ago): pill $(pass u8007), the plate without NO DRY RUN" "$(pills | jq -c 'map(select(startswith("DRY")))') $($H/ipc.sh count 'ACCEPTING THIS MOVES THE ROBOT') $(plated)" "[\"$(pass u8007)\"] 1 0"
+pick u8026
+check "u8026 (passed 400 days ago): pill $(pass u8026), with its year" "$(pills | jq -c 'map(select(startswith("DRY")))')" "[\"$(pass u8026)\"]"
 
 log "## 3. no dry run: the line"
 pick u8002
@@ -63,7 +72,7 @@ log "## 4. a robot card without a passed dry run: NO DRY RUN on the plate"
 pick u8017
 check "u8017 (a time beside a reason): plate says NO DRY RUN; no pill; the line NO DRY RUN: <reason>" \
   "$(plated) $(pills | jq -c 'map(select(startswith("DRY")))') $(field "$(info 'NO DRY RUN:')" text)" "1 [] NO DRY RUN: $(dry u8017 none)"
-for id in u8009 u8010 u8011 u8012 u8013 u8014 u8015 u8016 u8018 u8019 u8020 u8021; do
+for id in u8009 u8010 u8011 u8012 u8013 u8014 u8015 u8016 u8018 u8019 u8020 u8021 u8027 u8028 u8029 u8030; do
   pick $id
   check "$id ($(jq -c --arg id $id '.items[] | select(.id == $id) | .dry // "no dry"' $S/fake/fixture_dry.json)): plate says NO DRY RUN; no pill, no line" \
     "$(plated) $(pills | jq -c 'map(select(startswith("DRY")))') $(info 'NO DRY RUN:')" '1 [] none'

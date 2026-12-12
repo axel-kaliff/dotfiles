@@ -3,8 +3,9 @@
 hq's `dry` field on command cards: {path, sha256, at, tail} when a dry run
 passed, {none: reason} when the stager declared there is none. The robot cards
 also cover no field, neither key, a value that is not an object, an `at` that
-is not a time, and receipts that are no pass: a time beside a reason, a time
-in the future, and times not in strict ISO 8601 form.
+is not a time, and receipts that are no pass: a time beside a reason (an
+empty or false one too), a time in the future, times not in strict ISO 8601
+form, and impossible dates and hours.
 """
 
 import datetime
@@ -150,6 +151,10 @@ def main() -> None:
             (8019, {"at": "2026"}),
             (8020, {"at": ["2026-12-11T13:05:42Z"]}),
             (8021, {"at": "2026-12-11T13:05:42Z garbage"}),
+            (8027, {"at": "2026-02-30T10:00:00Z"}),
+            (8028, {"at": "2026-12-11T24:00:00Z"}),
+            (8029, {"at": passed(8029, 0)["at"], "none": ""}),
+            (8030, {"at": passed(8030, 0)["at"], "none": False}),
         ]
     ]
     # With no created time the detail line beside its pills is its origin alone,
@@ -169,6 +174,9 @@ def main() -> None:
     swept = card(8025, 25, "Sweep the sample bench", "robot", "echo sample-sweep")
     swept.update(why=reasons)
     items.append(swept)
+    archive = card(8026, 26, "Rebuild the sample archive", "other", "echo sample-arc")
+    archive.update(dry=passed(8026, 400))
+    items.append(archive)
     (OUT / "fixture_dry.json").write_text(
         json.dumps({"items": items, "gates": []}, ensure_ascii=False, indent=1)
     )

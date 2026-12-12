@@ -177,6 +177,16 @@ check "u1006 selected, the panel has the keys" "$(st selectedId) $(keys)" "u1006
 $H/key.sh -k Return; sleep 0.6
 check "  Enter: no post" "$(nnew)" 0
 check "  k and a act on the panel" "$(panelkeys)" "panel moved 1 0"
+log "  -- / and text on u1001; a poll turns it into a command card in place (no sha256), the field still holding the keys"
+python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); c=[c for c in d["items"] if c["id"] == "u1001"][0]
+c.update(kind="command", options=None, cwd="/srv/example/project", command="echo sample-turned", risk="other", sha256=None)
+json.dump(d, open(sys.argv[2], "w"))' $S/fake/fixture.json $S/fake/fixture_turned.json
+fresh; mark; pick u1001; k /; $H/key.sh 'x'
+load fixture_turned.json; $H/ipc.sh refresh
+for _ in $(seq 20); do [[ $(shown Accept) == shown ]] && break; sleep 0.25; done
+$H/key.sh -k Return; sleep 0.6
+check "  Enter in the hidden field sends nothing: no post, no error" "$(nnew) [$(st error)]" "0 []"
+$H/key.sh -M ctrl a -m ctrl -k BackSpace -k Escape   # no draft left on u1001
 
 log "## 10. text typed for one question is never sent to another"
 fresh; mark; pick u1001; k /; $H/key.sh 'yes go'

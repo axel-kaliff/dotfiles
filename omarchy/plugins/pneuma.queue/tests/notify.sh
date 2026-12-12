@@ -94,6 +94,11 @@ q r2d2 poll >/dev/null
 seed r2d2 sessions.json
 q r2d2 poll >/dev/null
 check "a failed listing with only some sessions, then all again: no notice" "$(count)" "$n"
+vary r2d2 sessions.json '.sessions = [] | .quota[0].fiveHour.used = 50'
+q r2d2 poll >/dev/null
+seed r2d2 sessions.json
+q r2d2 poll >/dev/null
+check "  a quota window that fell under 90 % meanwhile and came back: its notice again, no session's" "$(since "$n")" "$(line "default: 5-hour use at 91 %")"
 
 echo "## 5. a quota window from 89.9 to 90 and on"
 n=$(count)

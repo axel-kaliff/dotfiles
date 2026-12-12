@@ -65,11 +65,14 @@ started() {
 # HQ_CLAUDE_BIN=false keeps its session list from running claude. Its HOME is
 # $T/<name>/home, so its plan-usage reader finds no login and asks no usage
 # endpoint, and it reads none of the user's session state; the one link there
-# is the code that the installed hq's wrapper runs from under HOME.
+# is the code that the installed hq's wrapper runs from under HOME, found from
+# the wrapper's own line.
 real() {
-  local dir=$T/$1
-  mkdir -p "$dir/home/.local/share"
-  ln -sfn "$HOME/.local/share/r1-harness" "$dir/home/.local/share/r1-harness"
+  local dir=$T/$1 code
+  code=$(sed -n 's|.*"\$HOME/\([^"]*\)/bin/hq".*|\1|p' "$HOME/.local/bin/hq")
+  [[ -n $code ]] || { echo "ABORT: $HOME/.local/bin/hq names no code under \$HOME"; exit 1; }
+  mkdir -p "$dir/home/$(dirname "$code")"
+  ln -sfn "$HOME/$code" "$dir/home/$code"
   HOME=$dir/home XDG_STATE_HOME=$dir/state HQ_STATE_DIR=$dir/state/hq HQ_CLAUDE_BIN=false \
     "$HOME/.local/bin/hq" dash serve --port 0 >"$dir/server.log" 2>&1 </dev/null &
   started "$1" "$dir"
