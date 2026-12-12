@@ -218,6 +218,8 @@ Panel {
     error = ""
     replyField.text = drafts[selectedId] || ""
     list.positionViewAtIndex(Math.max(0, indexOfId(selectedId)), ListView.Contain)
+    // Each card shows from its top, the robot plate in view.
+    flick.contentY = 0
   }
   onOpenedChanged: {
     // Closing the panel lifts the keys' lock.
