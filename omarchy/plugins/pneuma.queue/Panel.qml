@@ -149,16 +149,19 @@ Panel {
     if (i >= 0) lastIndex = i
     atCard = i >= 0 && i < cards.length
     selectedId = i >= 0 ? keyOf(entries[i]) : ""
-    // The card that took the place of the one the reply field was written for
-    // is a changed card: read again before anything is sent to it.
-    if (typing && selectedId !== "" && selectedId !== was) {
+    // The card that took the place of the one shown, after a send or a poll and
+    // not by a key of the user's, is a changed card: a, Enter and a click send
+    // nothing to it until the user selects it (j/k, a click) or reopens the
+    // panel. Text being written for the old card is told at once.
+    if (was !== "" && selectedId !== "" && selectedId !== was) {
       changed = true
-      say("The card changed. Read it again.")
+      if (typing) say("The card changed. Read it again.")
     }
   }
 
+  // A user's selection (j/k, a click); the entry already selected is shown anew.
   function select(i) {
-    if (i >= 0 && i < entries.length) { lastIndex = i; atCard = i < cards.length; selectedId = keyOf(entries[i]) }
+    if (i >= 0 && i < entries.length) { lastIndex = i; atCard = i < cards.length; if (keyOf(entries[i]) === selectedId) show(); selectedId = keyOf(entries[i]) }
   }
 
   function move(step) { select(sel < 0 ? 0 : Math.max(0, Math.min(entries.length - 1, sel + step))) }
