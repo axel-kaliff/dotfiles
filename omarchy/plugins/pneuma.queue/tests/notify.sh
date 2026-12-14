@@ -155,5 +155,10 @@ o=$(q r2d2 poll)
 check "its answer came after the delivery: answered, one notice" "$(jq -r '.sessions[0].sent.state' <<<"$o") $(since "$n")" "answered $(line "sample-super answered")"
 q r2d2 poll >/dev/null
 check "  polled again: no second" "$(since "$n" | grep -c .)" 1
+vary r2d2 sessions.json '.sessions = []'
+q r2d2 poll >/dev/null
+seed r2d2 sessions.json
+q r2d2 poll >/dev/null
+check "  an empty listing (a dashboard just restarted), then the same sessions: no second" "$(since "$n" | grep -c .)" 1
 check "  no notice holds the message's text" "$(grep -c canary-message "$N")" 0
 finish "notices (queue.sh)"
