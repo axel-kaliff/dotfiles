@@ -5,8 +5,9 @@
 # message and gives the keys back, Shift+Return adds a line, Esc gives the keys
 # back with the draft kept, 6000 bytes at most, and a draft stays with its
 # session. Focus: a click on QUEUE, or Esc then h, leaves no text field with
-# the keys and a then acts on the card; h and Left in the field switch nothing;
-# a click on another row, or the session turning limited, gives the keys back;
+# the keys and a then acts on the card once selected; h and Left in the field
+# switch nothing; a click on another row, or the session turning limited, gives
+# the keys back;
 # closing and reopening the panel gives the keys to the panel. A card's keys
 # never send a message. The cost line: warm, cold in the alarm tone, unknown.
 # A message's states: SENDING while posted, QUEUED with i i and x, i once
@@ -110,6 +111,7 @@ log "## 6. focus"
 pick sample-local; k m
 click QUEUE
 check "a click on QUEUE: the queue tab, the keys with the panel" "$(st tab) $(keys)" "queue catcher"
+sel "$(st selectedId)"  # a card that came while the sessions tab showed waits for a click
 sleep 0.6; mark; s=$(sends)
 k a; sleep 1.5
 check "  a then acts on the card: one card post, no message" "$(since | grep -c '"path": "/api/queue/') $(sends) $(sends $P)" "1 $s 0"
@@ -144,7 +146,7 @@ k a; k d; k d; k 1; k r; sleep 0.5
 $H/key.sh -k Return; sleep 1; esc
 check "a, d d, 1, r and Return on the sessions tab with a draft: no message, no card post" "$(sends $P) $(sends) $(cards)" "$s $r $c"
 check "  the draft is still there" "$(fld 'print(d["text"])')" "still a draft"
-k h; sleep 0.6; mark
+k h; sel "$(st selectedId)"; sleep 0.6; mark
 k a; sleep 1.5
 check "a on the queue tab: one card post, no message" "$(since | grep -c '"path": "/api/queue/') $(sends $P) $(since | grep -c '"path": "/api/send')" "1 $s 0"
 
