@@ -6,8 +6,8 @@
 # back with the draft kept, 6000 bytes at most, and a draft stays with its
 # session. Focus: a click on QUEUE, or Esc then h, leaves no text field with
 # the keys and a then acts on the card once selected; h and Left in the field
-# switch nothing; a click on another row, or the session turning limited, gives
-# the keys back;
+# switch nothing; a click on another row gives the keys back, and the session
+# turning limited gives them back locked;
 # closing and reopening the panel gives the keys to the panel. A card's keys
 # never send a message. The cost line: warm, cold in the alarm tone, unknown.
 # A message's states: SENDING while posted, QUEUED with i i and x, i once
@@ -17,7 +17,10 @@
 # Return sends again under the same id, one message at the dashboard. A
 # session waiting at the usage limit: WAITS and its reset on the row (its
 # weekday too when not today), LIMIT without one, what the wait means in the
-# detail, and no field. Fake servers only.
+# detail, and no field. The rest of a sentence typed after a poll drops the
+# session under the field, after the field turns off, or after the field's own
+# Return acts on nothing until Esc, and the text goes to no other session.
+# Fake servers only.
 source "$(dirname "$0")/lib.sh"
 guard
 
@@ -32,6 +35,7 @@ selname() { ses 'print([r["texts"][0] for r in d["rows"] if r["selected"]][0])';
 pick() { $H/key.sh $(printf -- '-k k %.0s' $(seq 9)); for _ in $(seq 9); do [[ $(selname) == "$1" ]] && return 0; k j; done; }
 row() { ses 'r=[r for r in d["rows"] if r["texts"][:1] == ["'"$1"'"]]; print("|".join(r[0]["texts"]) if r else "none")'; }
 shown() { [[ $($H/ipc.sh where "$1") != none ]] && echo shown || echo absent; }
+lock() { shown 'The session changed.'; }
 colour() { $H/ipc.sh textInfo "$1" | python3 -c 'import json,sys; print(json.load(sys.stdin)["color"])'; }
 # cards / sends [<fake dir>]: that fake's posts to the card routes, and to the message routes (r2d2's by default).
 cards() { cat "${1:-$S/fake}/posts.log" 2>/dev/null | grep -c '"path": "/api/queue/'; }
@@ -136,7 +140,8 @@ d = json.load(open(sys.argv[1]))
 json.dump(d, open(sys.argv[2], "w"))' $S/fake/fixture_send_nocards.json $S/fake/fixture_send_limited.json
 load fixture_send_limited.json; $H/ipc.sh refresh
 for _ in $(seq 20); do [[ $(fld 'print(d["shown"])') == False ]] && break; sleep 0.25; done
-check "sample-cold turns limited while the field has the keys: the field goes, the keys go to the panel" "$(fld 'print(d["shown"])') $(keys)" "False catcher"
+check "sample-cold turns limited while the field has the keys: the field goes, the keys go to the panel, locked" "$(fld 'print(d["shown"])') $(keys) $(lock)" "False catcher shown"
+esc
 
 log "## 7. a card's keys never send a message"
 both fixture_send.json fixture_send_pneuma.json
@@ -277,6 +282,89 @@ s["waitUntil"] = (datetime.datetime.now().astimezone() + datetime.timedelta(days
 json.dump(d, open(sys.argv[2], "w"))' $S/fake/fixture_send.json $S/fake/fixture_send_later.json
 load fixture_send_later.json; $H/ipc.sh refresh; sleep 2
 check "a reset two days on: its weekday and clock" "$(row sample-wait | cut -d'|' -f3)" "WAITS $(waits fixture_send_later.json | cut -d'|' -f1)"
+
+log "## 15. the rest of a sentence typed after a session swap acts on nothing"
+python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); d["sessions"]=[s for s in d["sessions"] if s["name"] != "sample-cold"]; json.dump(d, open(sys.argv[2], "w"))' $S/fake/fixture_send.json $S/fake/fixture_send_nocold.json
+reading() { $H/ipc.sh reader | python3 -c 'import json,sys; print(json.load(sys.stdin).get("open"))'; }
+# unqueue: every message waiting on either fake cancelled there, so the next one is taken.
+unqueue() {
+  local d id
+  for d in "$S/fake:18765" "$P:18766"; do
+    for id in $(cat "${d%:*}"/sends/*.json 2>/dev/null | jq -r 'select(.state == "queued" or .state == "delivering") | .id'); do
+      curl -fsS -m 5 -o /dev/null "http://127.0.0.1:${d##*:}/ctl/send?id=$id&state=cancelled"
+    done
+  done
+}
+# swap <words>: m and some words on sample-cold, then a poll drops it and sample-local takes its place.
+# fresh: m, and the field emptied of an earlier section's draft.
+fresh() { k m; $H/key.sh -M ctrl -k a -m ctrl; $H/key.sh -k BackSpace; }
+swap() {
+  both fixture_send.json fixture_send_pneuma.json; pick sample-cold; fresh; $H/key.sh "$1"
+  load fixture_send_nocold.json; $H/ipc.sh refresh
+  for _ in $(seq 20); do [[ $(selname) == sample-local ]] && break; sleep 0.25; done
+}
+# typed <words...>: the rest of the sentence at a person's pace, 120 ms a key.
+typed() { $H/key.sh -d 120 "$@"; sleep 0.6; }
+# after: what the panel did meanwhile.
+after() { echo "posts $(cards) $(cards $P) $(sends) $(sends $P), $(selname), $(st tab), open $(st opened), web $(webs), look $([[ $(eva) == "$LOOK" ]] && echo same || echo changed), $(keys), field [$(fld 'print(d["text"])')]"; }
+LOOK=$(eva) W0=$(webs)
+swap 'ok, '
+B="$(cards) $(cards $P) $(sends) $(sends $P)"
+check "a poll drops sample-cold under the field: sample-local selected, the panel has the keys, the notice" "$(selname) $(keys) $(lock)" "sample-local catcher shown"
+typed 'just a moment and a bit'
+check "  'just a moment and a bit': j, m, t and a do nothing" "$(after)" "posts $B, sample-local, sessions, open True, web $W0, look same, catcher, field []"
+swap 'ok, '; B="$(cards) $(cards $P) $(sends) $(sends $P)"; typed 'now, mix it well' -k Return
+check "'now, mix it well' and Return: w, m, x, i, l and Return do nothing; no reader" "$(after) $(reading)" "posts $B, sample-local, sessions, open True, web $W0, look same, catcher, field [] False"
+check "  the notice shows while the keys are locked" "$(lock)" shown
+esc
+check "  Esc lifts the lock only: the panel stays open, the notice goes" "$(st opened) $(lock)" "True absent"
+k k
+check "  then k acts: the session above is selected" "$(selname)" sample-new
+
+log "## 16. text typed for one session is never sent to another"
+unqueue; swap 'yes go'; B="$(cards) $(cards $P) $(sends) $(sends $P)" ps=$(sends $P)
+$H/key.sh ' soon'; sleep 0.6; $H/key.sh -k Return; $H/key.sh -k Return; sleep 1
+check "' soon', Return, Return after the swap: nothing posted on either host; sample-local's field empty" "$(cards) $(cards $P) $(sends) $(sends $P) [$(fld 'print(d["text"])')]" "$B []"
+esc; load fixture_send.json; $H/ipc.sh refresh; sleep 2; pick sample-cold
+check "  sample-cold back on the list: the text typed for it is its draft" "[$(fld 'print(d["text"])')]" "[yes go]"
+k m; $H/key.sh -k Return; sleep 1.5
+check "  m, Return: it goes to sample-cold, and pneuma gets nothing" "$(lastsend) $(sends $P)" "$KCOLD|yes go $ps"
+
+log "## 17. the rest of a sentence typed after the field's own Return acts on nothing"
+unqueue; both fixture_send.json fixture_send_pneuma.json; pick sample-warm; fresh; s=$(sends) B="$(cards) $(cards $P)"
+$H/key.sh -d 120 'yes' -k Return ' and ok go ahead'; sleep 1.5
+check "'yes', Return, ' and ok go ahead' on sample-warm: one message, 'yes'; the field empty; the keys locked" \
+  "$(($(sends) - s)) $(lastsend) [$(fld 'print(d["text"])')] $(keys) $(lock)" "1 $KWARM|yes [] catcher shown"
+check "  no card post, nothing on pneuma, sample-warm still selected, the sessions tab, the look kept" "$(cards) $(cards $P) $(selname) $(st tab) $(st opened) $([[ $(eva) == "$LOOK" ]] && echo same || echo changed)" "$B sample-warm sessions True same"
+esc
+check "  Esc lifts the lock" "$(lock) $(st opened)" "absent True"
+unqueue; both fixture_send.json fixture_send_pneuma.json; pick sample-warm; fresh; s=$(sends) B="$(cards) $(cards $P)"
+$H/key.sh 'yes' -k Return; sleep 0.4; typed 'ok go ahead'
+check "'yes', Return, and 'ok go ahead' once the message is posted: one message; k, h and a do nothing" \
+  "$(($(sends) - s)) $(cards) $(cards $P) $(selname) $(st tab) $(keys) $(lock)" "1 $B sample-warm sessions catcher shown"
+esc
+unqueue; both fixture_send.json fixture_send_pneuma.json; pick sample-cold; $H/key.sh -k Return; sleep 1.5; fresh; s=$(sends)
+$H/key.sh 'yes' -k Return; sleep 0.4; typed ' and ok'
+check "'yes', Return, ' and ok' in the reader's field: one message; the reader still at its top; the keys locked" \
+  "$(($(sends) - s)) $(lastsend) $($H/ipc.sh reader | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["open"], d["top"])') $(keys) $(lock)" "1 $KCOLD|yes True 0 catcher shown"
+esc; esc
+
+log "## 18. the rest of a sentence typed after the field turns off acts on nothing"
+both fixture_send_nocards.json fixture_send_pneuma.json; pick sample-cold; k m; $H/key.sh 'ok, '
+load fixture_send_limited.json; $H/ipc.sh refresh
+for _ in $(seq 20); do [[ $(fld 'print(d["shown"])') == False ]] && break; sleep 0.25; done
+B="$(cards) $(cards $P) $(sends) $(sends $P)"; typed 'just a moment'
+check "sample-cold turns limited under the field, then 'just a moment': nothing acts; the notice" \
+  "$(cards) $(cards $P) $(sends) $(sends $P) $(selname) $(st tab) $([[ $(eva) == "$LOOK" ]] && echo same || echo changed) $(keys) $(lock)" "$B sample-cold sessions same catcher shown"
+esc
+both fixture_send_nocards.json fixture_send_pneuma.json; pick sample-cold; k m; $H/key.sh 'ok, '
+mode get-fail; $H/ipc.sh refresh; for _ in $(seq 20); do [[ $(fld 'print(d["on"])') == False ]] && break; sleep 0.25; done
+B="$(cards) $(cards $P) $(sends) $(sends $P)"; typed 'just a moment'
+check "r2d2 unreachable under the field (shown, off), then 'just a moment': nothing acts; the notice" \
+  "$(cards) $(cards $P) $(sends) $(sends $P) $(selname) $(st tab) $([[ $(eva) == "$LOOK" ]] && echo same || echo changed) $(keys) $(lock)" "$B sample-cold sessions same catcher shown"
+mode ok; $H/ipc.sh refresh; sleep 2
+check "  r2d2 back: the field on again, the keys still with the panel, locked" "$(fld 'print(d["on"])') $(keys) $(lock)" "True catcher shown"
+esc
 
 k h  # the queue tab again, as the next suite expects
 check "harness log has no QML warnings" "$(qlog | grep -c .)" 0

@@ -107,9 +107,12 @@ Panel {
   // clears this. A field elsewhere that gives the keys back on such a change
   // sets it too.
   property bool lost: false
-  // Set when the reply field gives the keys back to send (handBack): until about
-  // 1 s after that send settles, a printable key at the panel is the rest of the
-  // sentence, and locks the keys (lost) instead of acting.
+  // The lock's notice, for the tab whose field lost the keys.
+  property string lostNote: ""
+  onLostChanged: if (lost) lostNote = sessionsTab ? "The session changed." : "The card changed. Read it again."
+  // Set when a text field gives the keys back for its send (handBack): until
+  // about 1 s after that send settles, a printable key at the panel is the rest
+  // of the sentence, and locks the keys (lost) instead of acting.
   property bool typedOff: false
   // Set by a press of a and cleared by its real release, so a held key accepts once.
   property bool aHeld: false
@@ -281,7 +284,8 @@ Panel {
   Timer { id: noteTimer; interval: 6000; onTriggered: root.note = "" }
   Timer { id: armTimer; interval: 2000; onTriggered: root.armed = false }
   // The reply field gives the keys back before its answer goes, by Return or
-  // by Send answer, so the card that comes next is no swap under it.
+  // by Send answer, so the card that comes next is no swap under it; the
+  // message field gives them back once its message is posted.
   function handBack() { typedOff = true; typedTimer.restart(); keyCatcher.forceActiveFocus() }
   // Ends typedOff 1 s after the reply field's Return, or after the send it
   // started settles (onPosted restarts it).
@@ -501,7 +505,7 @@ Panel {
         else root.move(dy)
       }
       onReturnRequested: {
-        if (root.sessionsTab) sessionsView.read()
+        if (root.sessionsTab) { if (root.typedOff) root.lost = true; else sessionsView.read() }
         else if (root.isQuestion && !root.enterHeld) { root.enterHeld = true; root.accept() }
       }
       // While the keys are locked, Esc only lifts the lock.
@@ -509,14 +513,15 @@ Panel {
         if (root.lost) root.lost = false
         else event.accepted = false
       }
-      // Space pages the answer reader down; elsewhere it is the catcher's.
+      // Space pages the answer reader down, unless the keys are locked or just
+      // given back from a send; elsewhere it is the catcher's.
       Keys.onSpacePressed: function (event) {
-        if (root.sessionsTab && sessionsView.reading !== null) sessionsView.turn(1)
+        if (root.sessionsTab && sessionsView.reading !== null && !root.lost && !root.typedOff) sessionsView.turn(1)
         else event.accepted = false
       }
       onTabRequested: if (!root.sessionsTab && root.isQuestion && root.live) replyField.forceActiveFocus()
       // x (and Delete) cancels the selected session's queued message, on the sessions tab only.
-      onDeleteRequested: if (root.sessionsTab) sessionsView.cancel()
+      onDeleteRequested: { if (root.typedOff) root.lost = true; else if (root.sessionsTab) sessionsView.cancel() }
       onTextKey: function (text, modifiers) {
         if (modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
         if (root.typedOff) { root.lost = true; return }
@@ -644,7 +649,7 @@ Panel {
             visible: root.lost
             anchors.verticalCenter: parent.verticalCenter
             leftPadding: Style.space(12)
-            text: "The card changed. Read it again."
+            text: root.lostNote
             color: tones.bloodLight
             font.family: tones.serif
             font.pixelSize: Style.font.caption

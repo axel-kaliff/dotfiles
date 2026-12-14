@@ -170,7 +170,8 @@ Item {
     queueOf(s).sendCancel(s.sent.id)
   }
   // A message post's outcome (Panel.qml): why it failed; a sent draft goes and
-  // the keys go back to the panel; a cancelled message's text goes back to its field.
+  // the field gives the keys back (handBack); a cancelled message's text goes
+  // back to its field.
   function posted(host, id, ok, message) {
     var p = asked[id]
     if (p === undefined) return
@@ -181,7 +182,7 @@ Item {
       texts[id] = p.text
       if (!drafts[p.key] || drafts[p.key].id !== id) return
       delete drafts[p.key]
-      if (p.key === selectedKey) { field.text = ""; panel.focusKeys() }
+      if (p.key === selectedKey) { field.text = ""; if (field.activeFocus) panel.handBack() }
     } else if (p.route === "cancel") {
       var d = drafts[p.key]
       var text = d ? p.text + "\n" + d.text : p.text
@@ -268,7 +269,14 @@ Item {
   readonly property int sel: rows.map(function (s) { return root.keyOf(s) }).indexOf(selectedKey)
   readonly property var session: sel >= 0 ? rows[sel] : null
 
+  // A user's selection (j/k, a click): the keys are the panel's, unlocked.
   function select(i) {
+    panel.focusKeys()
+    panel.lost = false
+    panel.typedOff = false
+    place(i)
+  }
+  function place(i) {
     lastIndex = i
     selectedKey = keyOf(rows[i])
     list.positionViewAtIndex(i, ListView.Contain)
@@ -282,7 +290,7 @@ Item {
   // in view.
   function keep() {
     if (sel >= 0) list.positionViewAtIndex(sel, ListView.Contain)
-    else if (rows.length > 0) select(Math.min(lastIndex, rows.length - 1))
+    else if (rows.length > 0) place(Math.min(lastIndex, rows.length - 1))
   }
   onRowsChanged: Qt.callLater(keep)
 
@@ -675,7 +683,10 @@ Item {
               else root.drafts[k] = { text: text, id: d && d.text === text ? d.id : "" }
             }
             // Return sends, Shift+Return starts a line; neither reaches the panel.
+            // While its message is posted the field takes no key but Esc, so the
+            // rest of the sentence acts on nothing.
             Keys.onPressed: function (event) {
+              if (root.sending(root.session)) { event.accepted = true; return }
               if (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter) return
               event.accepted = true
               if (event.modifiers & Qt.ShiftModifier) insert(cursorPosition, "\n")
@@ -683,8 +694,16 @@ Item {
             }
             Keys.onEscapePressed: root.panel.focusKeys()
             // Whatever takes the keys from the field (a tab, a closed panel, the
-            // field hidden or off) gives them to the panel.
-            onActiveFocusChanged: if (!activeFocus) Qt.callLater(function () { if (!field.activeFocus) root.panel.focusKeys() })
+            // field hidden or off) gives them to the panel. Turned off under the
+            // user's typing (its session gone, at the limit or its host out of
+            // reach), the field keeps its focus and would take the keys again
+            // when it turns on, for whichever session is selected then: the
+            // panel takes them locked instead (lost), and the rest of the typing
+            // acts on nothing.
+            onActiveFocusChanged: if (!activeFocus) {
+              if (focus) root.panel.lost = true
+              Qt.callLater(function () { if (!field.activeFocus || root.panel.lost) root.panel.focusKeys() })
+            }
           }
         }
         Row {
