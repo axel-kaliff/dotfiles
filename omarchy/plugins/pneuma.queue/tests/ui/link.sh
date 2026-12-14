@@ -79,7 +79,7 @@ check "CAN'T REACH THE QUEUE, the countdown line under it" "$(text "CAN'T REACH"
 for _ in $(seq 80); do a=$(text 'R2D2 LAST SEEN'); (( $(secs "$a") >= 6 )) && break; sleep 0.25; done
 sleep 2.2
 check "it counts down too" "$(( $(secs "$(text 'R2D2 LAST SEEN')") < $(secs "$a") ))" 1
-check "the key line names the reason, as plain text" "$(text 'r2d2: ') | $(format 'r2d2: ')" "r2d2: $(hst r2d2 reason)  ·  w web page  ·  t theme  ·  Esc close | 0"
+check "the key line names the reason, as plain text" "$(text 'r2d2: ') | $(format 'r2d2: ')" "r2d2: $(hst r2d2 reason)  ·  w web page  ·  t theme  ·  Esc close  ·  ? keys | 0"
 $H/shot.sh L2-link-empty-stale 990x720+935+30 >/dev/null
 mode ok; $H/ipc.sh refresh; waitfor r2d2 stale False
 

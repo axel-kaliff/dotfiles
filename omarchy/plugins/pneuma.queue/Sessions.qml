@@ -55,6 +55,8 @@ Item {
   function stale(s) { return panel.staleQueues.some(function (q) { return q.host === s.host }) }
   // Tokens of the last request in thousands, — before the first captured turn.
   function context(s) { return s.context === null ? "—" : Math.round(s.context / 1000) + "k" }
+  // An answer's size: bytes under 1 KB, else KB to a tenth.
+  function size(bytes) { return bytes < 1024 ? bytes + " B" : (bytes / 1024).toFixed(1) + " KB" }
   // A reset time: its clock today, else its weekday and clock.
   function resets(t) {
     var d = new Date(panel.stamp(t))
@@ -187,6 +189,9 @@ Item {
           readonly property string rowKey: root.keyOf(modelData)
           readonly property var look: root.states[modelData.state]
           readonly property bool selected: rowKey === root.selectedKey
+          // Selected with an answer: the chip that reads it stands in for the
+          // cells, all of which the detail beside the list shows.
+          readonly property bool offers: selected && modelData.answer !== null
           width: list.width - Style.space(10)
 
           // A group's name above its first row, so it scrolls with its rows.
@@ -200,6 +205,16 @@ Item {
             font.family: root.ink.serif
             font.pixelSize: Style.font.caption
             font.letterSpacing: 4
+
+            // Once per group, at the right end of its name's line.
+            Text {
+              x: row.width - width - Style.space(6)
+              anchors.baseline: parent.baseline
+              text: "Return reads a session's full answer"
+              color: root.ink.muted
+              font.family: root.ink.serif
+              font.pixelSize: Style.font.caption
+            }
           }
 
           Rectangle {
@@ -237,19 +252,22 @@ Item {
                 font.family: root.ink.serif
                 font.pixelSize: Style.font.body
               }
-              Cell { width: Style.space(34); text: row.modelData.role || "·" }
+              Cell { visible: !row.offers; width: Style.space(34); text: row.modelData.role || "·" }
               Cell {
+                visible: !row.offers
                 width: Style.space(58)
                 text: row.look.word + (root.stale(row.modelData) ? "?" : "")
                 color: root.ink[row.look.tone]
               }
               Cell {
+                visible: !row.offers
                 width: Style.space(28)
                 horizontalAlignment: Text.AlignRight
                 text: root.panel.age(row.look.group === 0 ? row.modelData.since : row.modelData.started)
               }
-              Cell { width: Style.space(32); horizontalAlignment: Text.AlignRight; text: root.context(row.modelData) }
+              Cell { visible: !row.offers; width: Style.space(32); horizontalAlignment: Text.AlignRight; text: root.context(row.modelData) }
               Cell {
+                visible: !row.offers
                 width: Style.space(40)
                 horizontalAlignment: Text.AlignRight
                 text: row.modelData.host
@@ -257,8 +275,35 @@ Item {
               }
             }
 
+            // Return, or a click here, reads the answer.
+            Rectangle {
+              visible: row.offers
+              anchors.right: parent.right
+              anchors.rightMargin: Style.space(6)
+              anchors.verticalCenter: parent.verticalCenter
+              width: chip.implicitWidth + Style.space(12)
+              height: chip.implicitHeight + Style.space(4)
+              radius: root.ink.radius
+              color: root.ink.alpha(root.ink.focus, 0.12)
+              border.width: 1
+              border.color: root.ink.alpha(root.ink.focus, 0.6)
+
+              Text {
+                id: chip
+                anchors.centerIn: parent
+                text: row.modelData.answer ? "Return  read answer · " + root.size(row.modelData.answer.bytes) : ""
+                color: root.ink.focus
+                font.family: root.ink.mono
+                font.pixelSize: Style.font.caption
+              }
+              TapHandler { onTapped: root.read() }
+            }
+
             HoverHandler { id: rowHover }
-            TapHandler { onTapped: root.select(row.index) }
+            TapHandler {
+              onTapped: root.select(row.index)
+              onDoubleTapped: root.read()
+            }
           }
         }
       }
@@ -399,13 +444,24 @@ Item {
       }
 
       Text {
+        visible: root.session !== null && root.session.answer !== null
+        anchors.left: keyLine.left
+        anchors.bottom: keyLine.top
+        anchors.bottomMargin: Style.space(6)
+        text: "Return reads the full answer"
+        color: root.ink.text
+        font.family: root.ink.serif
+        font.pixelSize: Style.font.body
+      }
+      Text {
+        id: keyLine
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         anchors.leftMargin: Style.space(18)
         anchors.bottomMargin: Style.space(10)
         wrapMode: Text.Wrap
-        text: (root.session && root.session.answer ? "Return read  ·  " : "") + "j/k move  ·  h/l tabs  ·  w web  ·  t theme  ·  Esc close"
+        text: "j/k move  ·  h/l tabs  ·  w web  ·  t theme  ·  Esc close  ·  ? keys"
         color: root.ink.ash
         font.family: root.ink.mono
         font.pixelSize: Style.font.caption
@@ -524,7 +580,7 @@ Item {
       Text {
         id: readFoot
         anchors.bottom: parent.bottom
-        text: "j/k line  ·  Space/b page  ·  g/G top/end  ·  y copy all  ·  Esc back"
+        text: "j/k line  ·  Space/b page  ·  g/G top/end  ·  y copy all  ·  Esc back  ·  ? keys"
         color: root.ink.ash
         font.family: root.ink.mono
         font.pixelSize: Style.font.caption
@@ -573,7 +629,7 @@ Item {
       }
       Text {
         anchors.horizontalCenter: parent.horizontalCenter
-        text: "h/l tabs  ·  w web page  ·  t theme  ·  Esc close"
+        text: "h/l tabs  ·  w web page  ·  t theme  ·  Esc close  ·  ? keys"
         color: root.ink.ash
         font.family: root.ink.mono
         font.pixelSize: Style.font.caption

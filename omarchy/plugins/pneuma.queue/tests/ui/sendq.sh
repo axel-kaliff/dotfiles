@@ -72,7 +72,7 @@ check "a question with no options: a posts nothing" "$(nnew)" 0
 log "## 6. Accept is gone from questions only"
 pick u1020
 check "question: no Accept, Send answer (1)" "$(shown Accept) $(shown 'Send answer (1)')" "absent shown"
-check "question key hint" "$(shown 'a or Enter send  ·  1-9 or r mark  ·  / write  ·  w web  ·  Esc close')" shown
+check "question key hint" "$(shown 'a or Enter send  ·  1-9 or r mark  ·  / write  ·  w web  ·  Esc close  ·  ? keys')" shown
 pick u1003
 check "command: Accept, no Send answer" "$(shown Accept) $(shown 'Send answer')" "shown absent"
 pick g2

@@ -56,9 +56,9 @@ check "and comes back on r2d2/u3001" "[$(st draft)]" "[red]"
 k /; $H/key.sh -k BackSpace -k BackSpace -k BackSpace; esc
 check "no posts from typing" "$(nnew) $(pnew)" "0 0"
 pick pneuma/u3003
-check "accept hint names pneuma" "$(shown 'a accept (runs it now on pneuma)  ·  d d reject  ·  w web  ·  Esc close')" shown
+check "accept hint names pneuma" "$(shown 'a accept (runs it now on pneuma)  ·  d d reject  ·  w web  ·  Esc close  ·  ? keys')" shown
 pick r2d2/u3003
-check "accept hint names r2d2" "$(shown 'a accept (runs it now on r2d2)  ·  d d reject  ·  w web  ·  Esc close')" shown
+check "accept hint names r2d2" "$(shown 'a accept (runs it now on r2d2)  ·  d d reject  ·  w web  ·  Esc close  ·  ? keys')" shown
 
 log "## 3. each send goes to its card's own host"
 mark; pmark; pick pneuma/u3003; k a; sleep 0.4
@@ -133,7 +133,7 @@ pmark; sleep 0.5; k a; idle
 check "accepting it answers pneuma; with none open on either host, the bonfire" "$(pnew) [$(key)] $(bf visible lit)" "1 [] True True"
 both fixture_empty.json fixture_empty.json
 refake stop pneuma; $H/ipc.sh refresh; waitfor pneuma stale True; sleep 0.3
-check "both empty, pneuma down: cold bonfire, CAN'T REACH, pneuma's reason" "$(bf visible lit) $(shown "CAN'T REACH THE QUEUE") $(shown "pneuma: $(hst pneuma reason)  ·  w web page  ·  t theme  ·  Esc close")" "True False shown shown"
+check "both empty, pneuma down: cold bonfire, CAN'T REACH, pneuma's reason" "$(bf visible lit) $(shown "CAN'T REACH THE QUEUE") $(shown "pneuma: $(hst pneuma reason)  ·  w web page  ·  t theme  ·  Esc close  ·  ? keys")" "True False shown shown"
 refake fixture_pneuma.json pneuma
 
 log "## 6. runs from both hosts"
