@@ -391,8 +391,9 @@ ShellRoot {
         shown: view.visible, rows: rows, quota: lines })
     }
     // The sessions tab's message field: shown, on, holding the keys, its text,
-    // the line shown while it is empty and whether that line is plain text; and
-    // the byte count shown beside it ({text, color}), or null.
+    // the line shown while it is empty and whether that line is plain text, its
+    // scroll and its centre on screen; and the byte count shown beside it
+    // ({text, color}), or null.
     function field(): string {
       var view = shell.sessionsView(), f = null, hint = null, count = null
       if (!view) return "{}"
@@ -406,8 +407,10 @@ ShellRoot {
       }
       walk(view)
       if (!f) return JSON.stringify({ shown: false })
+      var flick = f.parent.parent, pt = flick.mapToItem(null, flick.width / 2, flick.height / 2)
       return JSON.stringify({ shown: f.visible, on: f.enabled, focus: f.activeFocus, text: f.text,
-        placeholder: hint ? hint.text : f.placeholderText, plain: hint !== null && hint.textFormat === Text.PlainText, count: count })
+        placeholder: hint ? hint.text : f.placeholderText, plain: hint !== null && hint.textFormat === Text.PlainText, count: count,
+        top: Math.round(flick.contentY), at: Math.round(pt.x) + " " + Math.round(pt.y) })
     }
     // The answer reader: open or not, its texts other than the answer's (header,
     // FETCHING or the failure, footer), the answer as shown, its selection, its

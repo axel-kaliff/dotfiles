@@ -28,7 +28,9 @@
 # dashboard's 8192 bytes counts as too long. A session's name in the empty
 # field's line is plain text. A failed post's note lasts while the message
 # stays as it was; a text known only by its 200-character title is not given
-# back to the field. Fake servers only.
+# back to the field. The selected row's chip leaves its message's glyph on the
+# row and its state in the detail; no click or wheel turn reaches the field
+# under the key legend. Fake servers only.
 source "$(dirname "$0")/lib.sh"
 guard
 
@@ -473,6 +475,22 @@ check "m on a failed message this panel never had the text of: the field stays e
 esc; unknown queued; k x; sleep 2
 check "x on a queued one: cancelled; the field stays empty; the line says why" \
   "$(fld 'print(repr(d["text"]))') $(text 'only the first')" "'' only the first 200 characters are known; write it again"
+unqueue
+
+log "## 22. the chip, the key legend and the message field"
+queue 'for the legend'
+check "sample-local selected, its message queued: its chip in place of the cells, the → glyph beside it, QUEUED in the detail" \
+  "$(row sample-local) $(glyph sample-local) $(text QUEUED | cut -c1-6)" "sample-local|Return  read answer · 19 B '→' False QUEUED"
+fresh; paste "$(printf 'line %s\n' 1 2 3 4 5 6 7 8)"; $H/key.sh -M ctrl -k Home -m ctrl; sleep 0.3; esc
+check "an eight-line draft, the field at its top, the keys with the panel" "$(fld 'print(d["top"])') $(keys)" "0 catcher"
+k '?'; xy=$(fld 'print(d["at"])')
+vclick $xy middle; sleep 0.5; vclick $xy click; sleep 0.5
+check "under the legend, a middle click and a click on the field: it gets no keys" "$(keys) $(shown KEYS)" "catcher shown"
+vclick $xy wheel 600; sleep 0.5
+check "  a wheel turn over it: the field stays at its top" "$(fld 'print(d["top"])')" 0
+esc; vclick $xy wheel 600; sleep 0.5
+check "  the legend put away, the same wheel turn scrolls it" "$(fld 'print(d["top"] > 0)')" True
+fresh; esc
 unqueue
 
 k h  # the queue tab again, as the next suite expects
