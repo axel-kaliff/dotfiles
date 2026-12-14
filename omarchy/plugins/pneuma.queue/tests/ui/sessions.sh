@@ -79,7 +79,7 @@ check "pneuma spare, never read: — for both" "$(ses 'print("|".join(d["quota"]
 
 log "## 5. a host that cannot be reached"
 refake stop pneuma; $H/ipc.sh refresh; waitfor pneuma stale True; sleep 0.5
-check "pneuma's rows dim to 0.6, r2d2's stay at 1" "$(ses 'print(sorted(set((r["texts"][-1], r["opacity"]) for r in d["rows"])))')" "[('pneuma', 0.6), ('r2d2', 1)]"
+check "pneuma's rows dim to 0.6, r2d2's stay at 1" "$(ses 'print(sorted(set((r["key"].split("/")[0], r["opacity"]) for r in d["rows"])))')" "[('pneuma', 0.6), ('r2d2', 1)]"
 check "  and their states end in ?" "$(ses 'print(sorted(r["texts"][2] for r in d["rows"] if r["texts"][-1] == "pneuma"))')" "['STALLED?', 'stopped?']"
 refake fixture_sessions_pneuma.json pneuma; pmode ok; $H/ipc.sh refresh; waitfor pneuma stale False; sleep 0.3
 check "back: no ?" "$(ses 'print(sorted(r["texts"][2] for r in d["rows"] if r["texts"][-1] == "pneuma"))')" "['STALLED', 'stopped']"

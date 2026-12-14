@@ -34,7 +34,7 @@ check "31 cards" "$(st count)" 31
 log "## 1. a on a question"
 mark; pick u1004
 check "no Accept button on a question; Send answer names the recommended option" "$(shown Accept) $(shown 'Send answer (2)')" "absent shown"
-check "footer" "$(shown 'a or Enter send  ·  1-9 or r mark  ·  / write  ·  w web  ·  Esc close')" shown
+check "footer" "$(shown 'a or Enter send  ·  1-9 or r mark  ·  / write  ·  w web  ·  Esc close  ·  ? keys')" shown
 k a; idle
 check "one post" "$(nnew)" 1
 check "it is {id, option: the recommended one, text: \"\"}" "$(first)" "$(want_answer u1004 '96 px (recommended)')"
@@ -52,7 +52,7 @@ check "exactly one post" "$(nnew)" 1
 
 log "## 2. a on a command card and on a gate card"
 mark; pick u1003
-check "command footer" "$(shown 'a accept (runs it now on r2d2)  ·  d d reject  ·  w web  ·  Esc close')" shown
+check "command footer" "$(shown 'a accept (runs it now on r2d2)  ·  d d reject  ·  w web  ·  Esc close  ·  ? keys')" shown
 check "detail shows the command before accepting" "$(shown "$(field u1003 command)")" shown
 check "detail shows the cwd before accepting" "$(shown "$(field u1003 cwd)")" shown
 k a; idle
@@ -78,7 +78,7 @@ RB="Accept (moves the robot)"
 mark; pick u1009
 check "button reads ACCEPT (MOVES THE ROBOT)" "$(shown "$RB")" shown
 check "banner says the robot will move" "$(shown 'ACCEPTING THIS MOVES THE ROBOT')" shown
-check "footer" "$(shown 'a accept (moves the robot, runs on r2d2)  ·  d d reject  ·  w web  ·  Esc close')" shown
+check "footer" "$(shown 'a accept (moves the robot, runs on r2d2)  ·  d d reject  ·  w web  ·  Esc close  ·  ? keys')" shown
 check "detail shows the command before accepting" "$(shown "$(field u1009 command)")" shown
 check "detail shows the cwd before accepting" "$(shown "$(field u1009 cwd)")" shown
 $H/shot.sh G1-robot-accept 990x720+935+30 >/dev/null
