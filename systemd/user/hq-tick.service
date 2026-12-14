@@ -1,0 +1,7 @@
+[Unit]
+Description=Poll hq sessions for alerts
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/hq tick
+TimeoutStartSec=50

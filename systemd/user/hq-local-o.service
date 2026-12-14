@@ -1,0 +1,9 @@
+[Unit]
+Description=Offer the local super-O as a start card when none is alive
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/share/hq-local/offer.sh
+
+[Install]
+WantedBy=graphical-session.target
