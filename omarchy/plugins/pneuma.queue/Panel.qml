@@ -120,6 +120,8 @@ Panel {
   // The key legend (KeyLegend.qml) over the body, toggled by ?: while it shows,
   // the panel takes no key but ? and Esc, which put it away.
   property bool legend: false
+  // The same as tHeld for ?, so a held ? toggles the legend once.
+  property bool legendHeld: false
 
   // Failed runs the user has selected, which lose their dot.
   property var viewed: ({})
@@ -242,7 +244,7 @@ Panel {
       show()
       announce(unheralded.filter(function (r) { return Date.now() - root.stamp(r.result.at) < 60000 }))
       unheralded = []
-    } else { armed = false; aHeld = false; tHeld = false; enterHeld = false; legend = false; sessionsView.closeReader() }
+    } else { armed = false; aHeld = false; tHeld = false; enterHeld = false; legend = false; legendHeld = false; sessionsView.closeReader() }
   }
   // A switch gives the keys back to the panel, so a hidden reply field cannot
   // keep them; back on the queue tab the card waits 400 ms again, and a changed
@@ -484,6 +486,8 @@ Panel {
         if (event.text !== "d" || event.isAutoRepeat) root.armed = false
         if (event.text === "a" && !event.isAutoRepeat) root.aHeld = false
         if (event.text === "t" && !event.isAutoRepeat) root.tHeld = false
+        // Any real release ends a held ?: its Shift can come up first, and then the key's release reads as / or +.
+        if (!event.isAutoRepeat) root.legendHeld = false
         if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !event.isAutoRepeat) root.enterHeld = false
       }
       // Esc first puts the key legend away, then closes the answer reader; with
@@ -521,7 +525,7 @@ Panel {
       onTextKey: function (text, modifiers) {
         if (modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
         if (root.typedOff) { root.lost = true; return }
-        if (text === "?") { root.legend = !root.legend; return }
+        if (text === "?") { if (!root.legendHeld) { root.legendHeld = true; root.legend = !root.legend }; return }
         if (root.legend) return
         // The queue's keys act on the queue tab only, the reader's on the sessions tab; w and t on both.
         if (root.sessionsTab && text !== "w" && text !== "t") { sessionsView.key(text); return }

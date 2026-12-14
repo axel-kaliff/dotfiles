@@ -28,7 +28,9 @@ Item {
   ]
 
   Rectangle { anchors.fill: parent; color: root.ink.bg }
-  MouseArea { anchors.fill: parent }
+  // Every button and the wheel stop here: a middle click would focus (and paste
+  // into) the reply field under it, a wheel turn scroll the hidden detail.
+  MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: function (wheel) { wheel.accepted = true } }
 
   Column {
     anchors.centerIn: parent
