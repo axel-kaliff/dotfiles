@@ -21,18 +21,20 @@
 # session under the field, after the field turns off, or after the field's own
 # Return acts on nothing until Esc, and the text goes to no other session. A
 # session a poll puts under the selection takes no Return, m, i i or x until
-# j/k, a click or reopening, nor a message typed into its field after a click,
-# and the reader open on the one that left closes; a click away and back
-# disarms a first i. While a message is posted the field takes x and Return as
-# nothing; held, Return sends one message and i cuts nothing. A body over the
-# dashboard's 8192 bytes counts as too long. A session's name in the empty
-# field's line is plain text. A failed post's note lasts while the message
-# stays as it was; a text known only by its 200-character title is not given
-# back to the field. The selected row's chip leaves its message's glyph on the
-# row and its state in the detail. The key legend names m, i i and x, and
-# neither it nor a held ? lets m, i, x or Return act; ? is a character in the
-# field, and opens nothing straight after its send or while the keys are
-# locked; no click or wheel turn reaches the field under the legend. Fake
+# j/k, a click on another row or reopening, nor a message typed into its field
+# after a click, and the reader open on the one that left closes; a click away
+# and back disarms a first i. While a message is posted the field takes x and
+# Return as nothing; held, Return sends one message and i cuts nothing. A body
+# over the dashboard's 8192 bytes counts as too long. A session's name in the
+# empty field's line is plain text. A failed post's note lasts while the
+# message stays as it was; a text known only by its 200-character title is not
+# given back to the field. The selected row's chip leaves its message's glyph
+# on the row and its state in the detail. The key legend names m, i i and x,
+# and neither it nor a held ? lets m, i, x or Return act; ? is a character in
+# the field, and opens nothing straight after its send or while the keys are
+# locked; no click or wheel turn reaches the field under the legend. A click on
+# the chip, or a double click on the row, of a session a poll put under the
+# selection opens no reader, and a message to it still sends nothing. Fake
 # servers only.
 source "$(dirname "$0")/lib.sh"
 guard
@@ -483,6 +485,8 @@ unqueue
 log "## 22. the chip, the key legend and the message field"
 # shut <wtype args>: the legend put away by a ? held while those keys go.
 shut() { [[ $(shown KEYS) == shown ]] || k '?'; $H/key.sh -P question "$@" -p question; sleep 0.5; }
+# dbl <label>: a double click on the item showing that text.
+dbl() { local xy; xy=$($H/ipc.sh where "$1"); vclick $xy click; sleep 0.1; vclick $xy click; sleep 0.5; }
 queue 'for the legend'
 check "sample-local selected, its message queued: its chip in place of the cells, the → glyph beside it, QUEUED in the detail" \
   "$(row sample-local) $(glyph sample-local) $(text QUEUED | cut -c1-6)" "sample-local|Return  read answer · 19 B '→' False QUEUED"
@@ -518,7 +522,18 @@ check "  a wheel turn over it: the field stays at its top" "$(fld 'print(d["top"
 esc; vclick $xy wheel 600; sleep 0.5
 check "  the legend put away, the same wheel turn scrolls it" "$(fld 'print(d["top"] > 0)')" True
 fresh; esc
-unqueue
+under; click "$(text 'Return  read answer')"; sleep 0.8
+check "a click on the chip of sample-local, put under the selection by a poll: no reader, the notice" "$(reading) $(swapnote)" "False shown"
+[[ $(reading) == True ]] && esc
+k m; sleep 0.3
+check "  m then: the keys stay with the panel" "$(keys)" catcher
+[[ $(keys) == field ]] && esc
+under; dbl sample-local
+check "  after another such poll, a double click on its row: no reader, the notice" "$(reading) $(swapnote)" "False shown"
+[[ $(reading) == True ]] && esc
+s=$(sends $P); click "Message sample-local"; $H/key.sh 'typed after a double click'; $H/key.sh -k Return; sleep 1.5
+check "  a click into its field, text and Return: the field has the keys, nothing posted on pneuma" "$(keys) $(($(sends $P) - s))" "field 0"
+esc; k j; k k; fresh; esc; unqueue
 
 k h  # the queue tab again, as the next suite expects
 check "harness log has no QML warnings" "$(qlog | grep -c .)" 0

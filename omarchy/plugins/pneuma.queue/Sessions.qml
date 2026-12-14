@@ -109,7 +109,8 @@ Item {
   property string cutArmed: ""
   Timer { id: cutTimer; interval: 2000; onTriggered: root.cutArmed = "" }
   // A session a poll put under the selection, not the user: x, i i, m and
-  // Return send nothing to it until j/k, a click or reopening the panel.
+  // Return send nothing to it until j/k, a click on another row or reopening
+  // the panel.
   property bool changed: false
   function sayChanged() { panel.say("The session changed. Read it again.") }
 
@@ -527,8 +528,11 @@ Item {
             }
 
             HoverHandler { id: rowHover }
+            // A tap on the chip reaches this handler too. On the row already
+            // selected a click keeps a changed session changed: it may be aimed
+            // at the one that left. The second tap of a double click reads.
             TapHandler {
-              onTapped: root.select(row.index)
+              onSingleTapped: { var keep = row.selected && root.changed; root.select(row.index); root.changed = keep }
               onDoubleTapped: root.read()
             }
           }
