@@ -60,19 +60,34 @@ started() {
   URL[$1]=$url
 }
 
+# hq_code: the paths under HOME the installed hq runs from, one a line, read
+# from its wrapper and never by running it: the code dir of a wrapper that runs
+# "$HOME/<code>/bin/hq", or the $HOME/<file>.py a wrapper runs and the
+# Path.home() / "<code>" that file puts on sys.path. Fails when neither is found.
+hq_code() {
+  local w=$HOME/.local/bin/hq py code
+  code=$(sed -n 's|.*"\$HOME/\([^"]*\)/bin/hq".*|\1|p' "$w")
+  [[ -n $code ]] && { echo "$code"; return; }
+  py=$(sed -n 's|.*\$HOME/\([^"[:space:]]*\.py\).*|\1|p' "$w")
+  [[ -n $py && -f $HOME/$py ]] || return 1
+  code=$(sed -n 's|.*sys\.path\.insert(0, str(Path\.home() / "\([^"]*\)")).*|\1|p' "$HOME/$py")
+  [[ -n $code ]] || return 1
+  printf '%s\n%s\n' "$py" "$code"
+}
+
 # real <name>: the installed hq dashboard on the temp state dir $T/<name>: its
 # token, queue store and audit under XDG_STATE_HOME, its ledger in HQ_STATE_DIR;
 # HQ_CLAUDE_BIN=false keeps its session list from running claude. Its HOME is
 # $T/<name>/home, so its plan-usage reader finds no login and asks no usage
-# endpoint, and it reads none of the user's session state; the one link there
-# is the code that the installed hq's wrapper runs from under HOME, found from
-# the wrapper's own line.
+# endpoint, and it reads none of the user's session state; the only links there
+# are what the installed hq runs from under HOME (hq_code).
 real() {
-  local dir=$T/$1 code
-  code=$(sed -n 's|.*"\$HOME/\([^"]*\)/bin/hq".*|\1|p' "$HOME/.local/bin/hq")
-  [[ -n $code ]] || { echo "ABORT: $HOME/.local/bin/hq names no code under \$HOME"; exit 1; }
-  mkdir -p "$dir/home/$(dirname "$code")"
-  ln -sfn "$HOME/$code" "$dir/home/$code"
+  local dir=$T/$1 links p
+  links=$(hq_code) || { echo "ABORT: $HOME/.local/bin/hq runs neither \"\$HOME/<code>/bin/hq\" nor a \$HOME/<file>.py that puts Path.home() / \"<code>\" on sys.path"; exit 1; }
+  while IFS= read -r p; do
+    mkdir -p "$dir/home/$(dirname "$p")"
+    ln -sfn "$HOME/$p" "$dir/home/$p"
+  done <<<"$links"
   HOME=$dir/home XDG_STATE_HOME=$dir/state HQ_STATE_DIR=$dir/state/hq HQ_CLAUDE_BIN=false \
     "$HOME/.local/bin/hq" dash serve --port 0 >"$dir/server.log" 2>&1 </dev/null &
   started "$1" "$dir"
