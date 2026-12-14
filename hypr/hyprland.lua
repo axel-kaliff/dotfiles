@@ -65,29 +65,33 @@ o.window("org.gnome.Loupe", { opacity = "1 1" })
 -- Omarchy's floating-window tag would force 875x600 around fixed-size content.
 o.window({ class = "org.mozilla.thunderbird_esr", initial_title = "^$" }, { float = true, center = true })
 
--- Apps with a workspace of their own. Not `silent`: opening one, or a
--- Thunderbird compose window, takes you there rather than opening it out of
--- sight. Every Obsidian window shares one class, so the obsidian-work vault is
--- told apart by the title, which names it from the moment it opens.
-local homes = {
-  { match = { class = "com.slack.Slack" }, workspace = "9" },
-  { match = { class = "org.mozilla.thunderbird_esr" }, workspace = "8" },
-  { match = { class = "md.obsidian.Obsidian", initial_title = ".*obsidian-work - Obsidian.*" }, workspace = "7" },
-}
-for _, home in ipairs(homes) do
-  hl.window_rule({ match = home.match, workspace = home.workspace })
-end
+-- Apps with a slot of their own. A rule tags each one, and as it opens the hook
+-- below moves it to that slot of the focused monitor. A raw workspace id would
+-- open on the focused monitor as a guest whenever that id is not there yet.
+-- Not silent: opening one, or a Thunderbird compose window, takes you there
+-- rather than opening it out of sight. Every Obsidian window shares one class,
+-- so the obsidian-work vault is told apart by the title, which names it from
+-- the moment it opens.
+hl.window_rule({ match = { class = "com.slack.Slack" }, tag = "+home9" })
+hl.window_rule({ match = { class = "org.mozilla.thunderbird_esr" }, tag = "+home8" })
+hl.window_rule({ match = { class = "md.obsidian.Obsidian", initial_title = ".*obsidian-work - Obsidian.*" }, tag = "+home7" })
 
 -- All three also open at login, where following them would leave the view on
--- whichever started last. For the first minute after Hyprland starts, a
--- `silent` twin of each rule wins instead (the later rule wins), then a timer
--- turns the twins off. An app that starts slower than that just takes you to it.
+-- whichever started last, so for the first minute after Hyprland starts they
+-- move silently. An app that starts slower than that just takes you to it.
+local follow = true
 hl.on("hyprland.start", function()
-  local quiet = {}
-  for _, home in ipairs(homes) do
-    table.insert(quiet, hl.window_rule({ match = home.match, workspace = home.workspace .. " silent" }))
+  follow = false
+  hl.timer(function() follow = true end, { timeout = 60000, type = "oneshot" })
+end)
+
+-- A rule's tag reads with a trailing "*".
+hl.on("window.open", function(window)
+  for _, tag in ipairs(window.tags) do
+    local slot = tag:match("^home(%d)%*$")
+    if slot then
+      local id = o.workspaces.workspace_id(hl.get_active_monitor(), tonumber(slot))
+      hl.dispatch(hl.dsp.window.move({ workspace = tostring(id), follow = follow, window = window }))
+    end
   end
-  hl.timer(function()
-    for _, rule in ipairs(quiet) do rule:set_enabled(false) end
-  end, { timeout = 60000, type = "oneshot" })
 end)
