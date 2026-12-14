@@ -3,14 +3,17 @@
 # bonfire); the bonfire names n; the rows by newest activity with title, time
 # of the last ask, waiting or N answers and an unread dot, which the reader
 # clears; the legend's lines; n from every tab, a letter in either field,
-# nothing under the legend or while the keys are locked; the reader (rail,
-# [ and ] within bounds, never one ask's answers under another's question);
+# nothing under the legend or while the keys are locked, held typing no n;
+# the reader (rail, [ and ] within bounds, never one ask's answers under
+# another's question, an answer that comes while it is open);
 # one ask post at a time, a held Return sending once, the rest of the
 # sentence after the send acting on nothing, the limits shown and enforced
 # here, the server's refusals; r r (400 ms, a real second press straight on,
 # the ask armed even when a poll moves it); an ask that leaves the list
-# changing the selection; the field never keeping the keys; a post that times
-# out or never arrives sending no second ask unasked. Fake servers only.
+# changing the selection; the field never keeping the keys, a row clicked
+# included; w opening pneuma's page; a post that times out or never arrives
+# sending no second ask unasked, nor taken for an older ask of its first
+# line; a re-ask in the second of an answer still waiting. Fake servers only.
 source "$(dirname "$0")/lib.sh"
 guard
 
@@ -44,7 +47,8 @@ hm() { python3 -c '
 import datetime, sys
 t = datetime.datetime.fromisoformat(sys.argv[1].replace("Z", "+00:00")).astimezone()
 print(("" if t.date() == datetime.datetime.now().astimezone().date() else t.strftime("%m-%d ")) + t.strftime("%H:%M"))' "$1"; }
-unlock() { [[ $(shown "$LOCK") == shown ]] && esc; }
+unlock() { [[ $(st lost) == True ]] && esc; }
+webs() { cat "$W/logs/xdg-open.log" 2>/dev/null | grep -c .; }
 toqueue() { [[ $(st opened) == True ]] || openp; [[ $(keys) == field ]] && esc; unlock; [[ $(shown KEYS) == shown ]] && esc; for _ in 1 2; do [[ $(tab) == queue ]] || k h; done; sleep 0.3; }
 toasks() { [[ $(st opened) == True ]] || openp; [[ $(keys) == field ]] && esc; unlock; [[ $(shown KEYS) == shown ]] && esc; for _ in 1 2; do [[ $(tab) == asks ]] || k l; done; [[ $(reading) == - ]] || esc; sleep 0.3; }
 both() { mode ok; pmode ok; load "$1"; pload "$2"; $H/ipc.sh refresh; sleep 2; [[ $(st opened) == True ]] || openp; }
@@ -84,6 +88,10 @@ check "the first row selected, the keys with the panel, the field empty" "$(av '
 check "limits-shown: under the field, both limits before any text" "$(text 'text 0 of')" "text 0 of 8000 bytes  ·  request 11 of 8192 bytes"
 $H/shot.sh A1-asks 990x720+935+30 >/dev/null
 check "the key line names n, Return and r r" "$(shown 'n write  ·  Return read  ·  r r ask again  ·  j/k move  ·  h/l tabs  ·  w web  ·  t theme  ·  Esc close  ·  ? keys')" shown
+w0=$(webs); k w; sleep 0.5
+check "w-pneuma: w on the asks tab, no card open: pneuma's page, and the panel closes" \
+  "$(($(webs) - w0)) $(tail -1 "$W/logs/xdg-open.log" | grep -o '127\.0\.0\.1:[0-9]*/queue') $(st opened)" "1 127.0.0.1:8766/queue False"
+openp
 
 log "## 3. the legend"
 $H/key.sh '?'
@@ -108,6 +116,9 @@ check "n-asks: n on the asks tab: the field has the keys" "$(tab) $(keys)" "asks
 k n
 check "n-field: n typed in the ask field is a letter of the ask" "[$(field)] $(tab) $(keys)" "[n] asks field"
 clearfield; esc
+$H/key.sh -P n -s 1500 -p n; sleep 0.3
+check "n-held: n held 1.5 s: the field has the keys, and no n" "[$(field)] $(keys)" "[] field"
+clearfield; esc
 $H/ipc.sh askSelect q3 >/dev/null; $H/key.sh -k Return; waitfor q3 reading
 k n
 check "n-reader: n over the reader: the reader closes, the field has the keys" "$(reading) $(keys)" "- field"
@@ -124,6 +135,7 @@ $H/ipc.sh askSelect q2 >/dev/null; $H/key.sh -k Return; waitfor 1 av 'print(d["v
 a0=$(hm "$(q q2 '.asked[0]')") a1=$(hm "$(q q2 '.asked[1]')")
 check "reader-q2: Return on q2: its whole text, then the newest answer under its rail" "$(rtexts 5)" \
   "$(arr q2 "asked $a0" "$(q q2 .text)" "answer 2/2 · $(hm "$(q q2 '.answers[1].at')") · re-asked $a1" "$(q q2 '.answers[1].text')")"
+check "  its id as plain text (0)" "$($H/ipc.sh textInfo q2 | jq -r .format)" 0
 $H/shot.sh A2-reader 990x720+935+30 >/dev/null
 k '['
 check "reader-older: [ shows answer 1/2, the answer before the re-ask" "$(rtexts 5)" \
@@ -152,6 +164,13 @@ check "  the image in it never fetched" "$(grep -c canary $P/gets.log)" 0
 esc; $H/ipc.sh askSelect q1 >/dev/null; $H/key.sh -k Return; waitfor 0 av 'print(d["version"])'; esc
 check "unread-cleared: every answer read: no row dot, no label dot, the file holds the four" \
   "$(av 'print(sum(r["dot"] for r in d["rows"]))') $($H/ipc.sh count ●) $(jq -c 'keys' "$RF")" '0 0 ["q1","q2","q4","q5"]'
+$H/ipc.sh askSelect q3 >/dev/null; $H/key.sh -k Return; waitfor -1 av 'print(-1 if d["texts"][4:5] == ["no answer yet"] else 0)'
+curl -s -m 5 -G --data-urlencode id=q3 --data-urlencode 'text=The disk is fine.' "http://127.0.0.1:18766/ctl/reply" >/dev/null; $H/ipc.sh refresh
+waitfor 0 av 'print(d["version"])'
+check "reader-answered: q3's answer comes while it is open: the reader fetches it and shows it" \
+  "$(rtexts 5 | jq -r '.[3][:10] + " / " + .[4]')" "answer 1/1 / The disk is fine."
+esc
+check "  read once shown: no dot on q3, the file holds it" "$(av 'print([r["dot"] for r in d["rows"] if r["id"] == "q3"][0])') $(jq -r 'has("q3")' "$RF")" "False true"
 # One ask's record late (3 s): asked for q1, back, then q4.
 pmode slow-ask
 $H/ipc.sh askSelect q1 >/dev/null; $H/key.sh -k Return; sleep 0.3; esc
@@ -177,11 +196,12 @@ k n; $H/key.sh 'Held return'; pmark; $H/key.sh -P Return -s 1500 -p Return; sett
 check "send-held: Return held 1.5 s in the field: one POST, no reader" "$(asks_posted) $(reading)" "1 -"
 k n; pmark; $H/key.sh -d 120 'Check the disk' -k Return 'rr]n[g'; pidle
 check "typed-off: the sentence's rest after Return acts on nothing: one POST, no reader, the keys locked" \
-  "$(asks_posted) $(bodies) $(reading) $(shown "$LOCK") $(keys)" '1 {"text":"Check the disk"} - shown panel'
+  "$(asks_posted) $(bodies) $(reading) $(st lost) $(keys)" '1 {"text":"Check the disk"} - True panel'
+check "lock-ask: the header names the ask, not a card" "$(shown "$CHANGED") $(shown "$LOCK")" "shown absent"
 k n
-check "n-locked: n while the keys are locked: swallowed" "$(keys) $(shown "$LOCK") $(tab)" "panel shown asks"
+check "n-locked: n while the keys are locked: swallowed" "$(keys) $(st lost) $(tab)" "panel True asks"
 esc
-check "  Esc lifts the lock" "$(shown "$LOCK")" absent
+check "  Esc lifts the lock" "$(st lost) $(shown "$CHANGED")" "False absent"
 sleep 1; pmode slow-post
 k n; $H/key.sh 'First of two'; pmark; $H/key.sh -k Return; sleep 1.2
 click 'First of two'; $H/key.sh -k Return
@@ -230,6 +250,10 @@ sleep 2.2; pmark; k r; k j; k k; k r; sleep 0.5
 check "rr-selection: r, j, k, r: nothing posted" "$(psince | grep -c .) $(av 'print(d["sel"])')" "0 q1"
 sleep 2.2; pmark; k r; sleep 2.3; k r; sleep 0.5
 check "rr-2s: r, 2.3 s, r: nothing posted, r armed anew" "$(psince | grep -c .) $(av 'print(d["armed"] or "-")')" "0 q1"
+sleep 2.2; pmark; k r; click QUEUE; click ASKS; sleep 0.5; k r; sleep 0.5
+check "rr-tab-click: r, a click on QUEUE, one on ASKS, r: nothing posted, r armed anew" "$(psince | grep -c .) $(tab) $(av 'print(d["armed"] or "-")')" "0 asks q1"
+sleep 2.2; pmark; k r; $H/key.sh '?'; esc; sleep 0.5; k r; sleep 0.5
+check "rr-legend: r, ? (the legend), Esc, r: nothing posted, r armed anew" "$(psince | grep -c .) $(shown KEYS) $(av 'print(d["armed"] or "-")')" "0 absent q1"
 sleep 2.2
 $H/ipc.sh askSelect q4 >/dev/null; sleep 0.5; order=$(ids); pmark; k r
 curl -s -m 5 -G --data-urlencode id=q2 --data-urlencode 'text=A late answer.' "http://127.0.0.1:18766/ctl/reply" >/dev/null; $H/ipc.sh refresh
@@ -261,15 +285,25 @@ k n; $H/ipc.sh close; sleep 0.4; openp
 check "keep-close: closed while typing, reopened: the keys with the panel" "$(keys) $(tab)" "panel asks"
 k n; $H/key.sh ', then'; pmode get-fail; $H/ipc.sh refresh; waitfor True hst pneuma stale
 check "keep-stale: pneuma unreachable under the typing: the field off, the keys with the panel, locked" \
-  "$(av 'print(d["field"]["enabled"])') $(keys) $(shown "$LOCK")" "False panel shown"
+  "$(av 'print(d["field"]["enabled"])') $(keys) $(st lost)" "False panel True"
 check "  the status line says why" "$(like "Can't reach the queue on pneuma \(.+\); asking is off until it reconnects" "$(text "Can't reach the queue on pneuma")")" yes
 pmark; $H/key.sh ' it went rr'; sleep 0.5
 check "  the rest of the sentence acts on nothing" "$(psince | grep -c .) $(reading) [$(field)]" "0 - [half typed, then]"
 pmode ok; $H/ipc.sh refresh; waitfor False hst pneuma stale; esc
-check "  pneuma back, Esc: the field on, the keys still the panel's" "$(av 'print(d["field"]["enabled"])') $(keys) $(shown "$LOCK")" "True panel absent"
+check "  pneuma back, Esc: the field on, the keys still the panel's" "$(av 'print(d["field"]["enabled"])') $(keys) $(st lost)" "True panel False"
 k n; $H/key.sh '?'
 check "keep-legend: ? in the field is a letter, no legend" "[$(field)] $(shown KEYS)" "[half typed, then?] absent"
 clearfield; esc
+$H/ipc.sh askSelect q1 >/dev/null
+k n; $H/key.sh 'a draft'; pmark; click 'Check the laptop disk'
+check "keep-click: typing, a click on q3's row: q3 selected, the keys with the panel" "$(av 'print(d["sel"])') $(keys)" "q3 panel"
+$H/key.sh -k Return; waitfor q3 reading
+check "  Return reads q3, posts nothing, the draft kept" "$(reading) $(asks_posted) [$(field)]" "q3 0 [a draft]"
+toasks; k n; clearfield; $H/key.sh 'a draft'; pmark; dbl 'Sync the laptop notes'
+check "keep-double-click: typing, a double click on q4's row: q4 read, the keys with the panel" "$(reading) $(keys)" "q4 panel"
+k j; k k; $H/key.sh -k Return; sleep 0.5
+check "  j, k and Return act on the reader, post nothing, the draft kept" "$(reading) $(asks_posted) [$(field)]" "q4 0 [a draft]"
+toasks; k n; clearfield; esc
 
 log "## 9. a post that times out, a post that never arrives"
 k n; $H/key.sh 'Lost reply'; pmode lost-ask; pmark; $H/key.sh -k Return; sleep 1; pmode get-fail
@@ -290,6 +324,32 @@ for _ in $(seq 80); do [[ $(st note) == "pneuma did not get"* ]] && break; sleep
 check "  two good polls without it: says so" "$(st note) [$(field)]" "pneuma did not get the ask; Return sends it [Never arrived]"
 [[ $(keys) == field ]] || k n; $H/key.sh -k Return; settle
 check "  Return then sends it, once" "$(asks_posted) $(bodies)" '1 {"text":"Never arrived"}'
+esc
+# q3, of the same first line as the ask in doubt and listed when it was sent, re-asked meanwhile elsewhere.
+waitfor "" st note; toasks
+k n; $H/key.sh "$(q q3 .text)"; refake stop pneuma; pmark; $H/key.sh -k Return; settle
+jq --arg at "$(date -u +%FT%T.%6NZ)" '(.asks[] | select(.id == "q3") | .asked) += [$at]' "$F" >"$P/fixture_asks_q3_again.json"
+refake fixture_asks_q3_again.json pneuma; $H/ipc.sh refresh; waitfor False hst pneuma stale
+$H/ipc.sh askSelect q1 >/dev/null; sleep 0.5; k r; k r; sleep 0.3
+check "rr-unsure: r r while the last ask is in doubt: nothing posted, says why" \
+  "$(asks_posted) $(text 'The last ask')" "0 The last ask may have reached pneuma; r r again once its list shows whether it did"
+for _ in $(seq 80); do [[ $(st note) == "pneuma "* ]] && break; sleep 0.25; done
+check "same-title: q3, so titled, re-asked since the post began: not taken for the ask" "$(st note) [$(field)]" "pneuma did not get the ask; Return sends it [$(q q3 .text)]"
+k n; clearfield; esc
+
+log "## 10. a re-ask in the same second as the answer before it"
+s=$(q q1 '.answers[0].at' | sed -E 's/(\.[0-9]+)?Z$//')
+t2=$(jq -rn --arg s "$s" '$s + "Z" | fromdateiso8601 + 60 | todateiso8601')
+jq --arg s "$s" '(.asks[] | select(.id == "q1")) |= (.answers[0].at = $s + ".300000Z" | .asked += [$s + ".700000Z"])' "$F" >"$P/fixture_asks_second.json"
+jq --arg t2 "$t2" '(.asks[] | select(.id == "q1") | .answers) += [{at: $t2, text: "Blue again."}]' "$P/fixture_asks_second.json" >"$P/fixture_asks_second_answered.json"
+pload fixture_asks_second.json; $H/ipc.sh refresh; sleep 1; toasks
+check "same-second: q1 asked again 0.4 s after its answer, in the same second: waiting" \
+  "$(av 'print([r["texts"][1] for r in d["rows"] if r["id"] == "q1"][0])')" "$(hm "$s.700000Z")  ·  1 answer  ·  waiting"
+$H/ipc.sh askSelect q1 >/dev/null; $H/key.sh -k Return; waitfor 0 av 'print(d["version"])'
+check "  its reader: waiting since that re-ask" "$(rtexts 3 | jq -r '.[2]')" "waiting since $(hm "$s.700000Z")"
+esc; pload fixture_asks_second_answered.json; $H/ipc.sh refresh; sleep 1
+$H/ipc.sh askSelect q1 >/dev/null; $H/key.sh -k Return; waitfor 1 av 'print(d["version"])'
+check "  answered again: answer 2/2 names that re-ask" "$(rtexts 4 | jq -r '.[3]')" "answer 2/2 · $(hm "$t2") · re-asked $(hm "$s.700000Z")"
 esc
 
 check "harness log has no QML warnings" "$(qlog | grep -c .)" 0

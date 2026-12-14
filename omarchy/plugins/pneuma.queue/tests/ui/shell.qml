@@ -627,7 +627,7 @@ ShellRoot {
         cards: p.cards.length, host: p.entry ? p.entry.host || "" : "", title: p.entry ? p.entry.title : "",
         keys: p.entries.map(function (e) { return p.keyOf ? p.keyOf(e) : e.id }).join(","),
         count: q.count, stale: q.stale, loaded: q.loaded, sending: q.sending, reason: q.reason,
-        emptyState: p.emptyState, live: p.live, focus: focus(), tab: ["queue", "sessions", "asks"][p.tab]
+        emptyState: p.emptyState, live: p.live, focus: focus(), tab: ["queue", "sessions", "asks"][p.tab], lost: p.lost
       })
     }
   }

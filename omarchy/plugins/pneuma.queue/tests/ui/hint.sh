@@ -30,8 +30,6 @@ keys() { [[ $($H/ipc.sh focusItem) == TextField* ]] && echo field || echo panel;
 queue() { [[ $(st opened) == True ]] || openp; [[ $(keys) == field ]] && esc; [[ $(shown KEYS) == shown ]] && esc; [[ $(st tab) == queue ]] || k h; sleep 0.3; }
 waitread() { for _ in $(seq 40); do [[ $(rd 'print(d["text"] != "")') == True ]] && return 0; sleep 0.25; done; return 1; }
 fetches() { tail -n +$(($1 + 1)) $S/fake/gets.log | grep -c /api/answer; }
-# dbl <label>: a double click on the item showing that text.
-dbl() { local xy; xy=$($H/ipc.sh where "$1"); vclick $xy click; sleep 0.1; vclick $xy click; sleep 0.5; }
 # chip <name>: the text of that session's chip, from its answer's bytes.
 chip() { python3 -c '
 import json, sys
