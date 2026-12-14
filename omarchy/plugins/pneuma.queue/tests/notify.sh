@@ -3,8 +3,8 @@
 # session at a permission prompt, per blocked session, per host whose sessions
 # wait at the limit, per quota window at 90 % or more and per open card, each
 # once while it lasts (a failed or empty session listing ends none), but none
-# for a card open at a poll with no file of the last reply's keys (the first
-# after a boot); none on a 304; one for two polls
+# for a card open, or a session answered, at a poll with no file of the last
+# reply's keys (the first after a boot); none on a 304; one for two polls
 # at once; a second when a condition ends and comes back; the host alone in the
 # body; under a test override never the notify-send on PATH; and one when a
 # session answers a message sent to it, without the message's text.
@@ -160,5 +160,8 @@ q r2d2 poll >/dev/null
 seed r2d2 sessions.json
 q r2d2 poll >/dev/null
 check "  an empty listing (a dashboard just restarted), then the same sessions: no second" "$(since "$n" | grep -c .)" 1
+rm -- "$C/notified-r2d2.json"
+q r2d2 poll >/dev/null
+check "  the notice file lost (the first poll after a boot), the session still answered: no second" "$(since "$n" | grep -c answered)" 1
 check "  no notice holds the message's text" "$(grep -c canary-message "$N")" 0
 finish "notices (queue.sh)"

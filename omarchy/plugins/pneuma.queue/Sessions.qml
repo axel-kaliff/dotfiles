@@ -90,9 +90,19 @@ Item {
   property var asked: ({})
   // Each sent message's text by id, to give back on x or after a failure; memory only.
   property var texts: ({})
-  // Why a session's last message post failed, by host/key, until its next post.
+  // Why a session's last message post failed, by host/key, {text, sent}: shown
+  // while a poll shows its message as `sent` (its id and state) was when the
+  // note was made, or as given.
   property var notes: ({})
-  function note(k, text) { var next = Object.assign({}, notes); next[k] = text; notes = next }
+  function sentOf(s) { return s && s.sent ? s.sent.id + " " + s.sent.state : "" }
+  function note(k, text, sent) {
+    var next = Object.assign({}, notes)
+    next[k] = { text: text, sent: sent !== undefined ? sent : sentOf(rows.filter(function (r) { return root.keyOf(r) === k })[0]) }
+    notes = next
+  }
+  function noteOf(s) { var n = notes[keyOf(s)]; return n && n.sent === sentOf(s) ? n.text : "" }
+  // Said when a message's whole text is not known here, only its title.
+  readonly property string titleOnly: "only the first 200 characters are known; write it again"
   // The message a first i armed, for 2 s: a second i cuts the session's turn.
   property string cutArmed: ""
   Timer { id: cutTimer; interval: 2000; onTriggered: root.cutArmed = "" }
@@ -101,6 +111,11 @@ Item {
   property bool changed: false
   function sayChanged() { panel.say("The session changed. Read it again.") }
 
+  // The dashboard refuses a text over 6000 bytes in UTF-8, and a body over 8192
+  // bytes: the text JSON-escaped, as queue.sh's jq writes it, and 100 bytes of
+  // id, key and braces.
+  function bodyBytes(t) { return bytes(JSON.stringify(t)) - 2 + 100 }
+  function tooLong(t) { return bytes(t) > 6000 || bodyBytes(t) > 8192 }
   // The text's size in UTF-8, as the dashboard counts it.
   function bytes(t) {
     var n = 0
@@ -132,19 +147,25 @@ Item {
   }
 
   // m: the field takes the keys, where it shows, its cursor at the end; a
-  // message that failed gives its text back to an empty field.
+  // message that failed gives its text back to an empty field, when its whole
+  // text is known.
   function focusField() {
     if (changed) { sayChanged(); return }
     if (!canSend(session) || !fieldView.visible) return
     var m = session.sent
-    if (m && m.state === "failed" && field.text === "") field.text = texts[m.id] || m.title
+    if (m && m.state === "failed" && field.text === "") {
+      if (m.id in texts) field.text = texts[m.id]
+      else note(keyOf(session), titleOnly)
+    }
     field.cursorPosition = field.length
     field.forceActiveFocus()
   }
-  // The field's Return: one message, unless empty, over 6000 bytes or one is in flight to that host.
+  // The field's Return: one message, unless the session changed, it is empty
+  // or too long, or one is in flight to that host.
   function send() {
+    if (changed) { sayChanged(); return }
     var s = session, text = field.text
-    if (!canSend(s) || queueOf(s).messaging !== "" || text.trim() === "" || bytes(text) > 6000) return
+    if (!canSend(s) || queueOf(s).messaging !== "" || text.trim() === "" || tooLong(text)) return
     var k = keyOf(s), d = drafts[k]
     var id = d && d.id !== "" ? d.id : uuid()
     drafts[k] = { text: text, id: id }
@@ -173,13 +194,13 @@ Item {
     var s = queued()
     if (!s) return
     note(keyOf(s), "")
-    asked[s.sent.id] = { key: keyOf(s), route: "cancel", text: texts[s.sent.id] || s.sent.title }
+    asked[s.sent.id] = { key: keyOf(s), route: "cancel", text: texts[s.sent.id] }
     queueOf(s).sendCancel(s.sent.id)
   }
   // A message post's outcome (Panel.qml): why it failed; a sent draft goes and
   // the field gives the keys back (handBack); a cancelled message's text goes
-  // back to its field.
-  function posted(host, id, ok, message) {
+  // back to its field, when its whole text is known.
+  function posted(id, ok, message) {
     var p = asked[id]
     if (p === undefined) return
     delete asked[id]
@@ -191,6 +212,7 @@ Item {
       delete drafts[p.key]
       if (p.key === selectedKey) { field.text = ""; if (field.activeFocus) panel.handBack() }
     } else if (p.route === "cancel") {
+      if (p.text === undefined) { note(p.key, titleOnly, id + " cancelled"); return }
       var d = drafts[p.key]
       var text = d ? p.text + "\n" + d.text : p.text
       if (p.key === selectedKey) field.text = text
@@ -212,7 +234,7 @@ Item {
   // failed, what a second i cuts, or its state.
   function stateLine(s) {
     if (sending(s)) return "SENDING"
-    if (notes[keyOf(s)]) return notes[keyOf(s)]
+    if (noteOf(s)) return noteOf(s)
     var m = s.sent
     if (!m) return ""
     if (cutArmed === m.id) return "i again: cuts its turn" + (/^a background command runs/.test(m.detail) ? "; 1 background command keeps running unheard" : "")
@@ -224,7 +246,7 @@ Item {
     return ""
   }
   function lineTone(s) {
-    if (notes[keyOf(s)] || (s.sent && s.sent.state === "failed" && !sending(s))) return root.ink.bloodLight
+    if (noteOf(s) || (s.sent && s.sent.state === "failed" && !sending(s))) return root.ink.bloodLight
     return s.sent && cutArmed === s.sent.id ? root.ink.soapstone : root.ink.muted
   }
   // The question as sent: YOU, its time and its first 200 characters.
@@ -267,11 +289,9 @@ Item {
   // ------------------------------------------------------------ selection
 
   property string selectedKey: ""
-  // Another session takes the keys from the field, which shows its own draft,
-  // and disarms a first i.
+  // The field shows the selected session's own draft; a first i is disarmed.
   onSelectedKeyChanged: {
     cutArmed = ""
-    if (field.activeFocus) panel.focusKeys()
     field.text = drafts[selectedKey] ? drafts[selectedKey].text : ""
   }
   property int lastIndex: 0
@@ -691,12 +711,9 @@ Item {
             enabled: root.canSend(root.session)
             textFormat: TextEdit.PlainText
             wrapMode: TextEdit.Wrap
-            placeholderText: !root.session ? "" : root.stale(root.session) ? "Can't reach " + root.session.host + "; sending is off until it reconnects"
-              : "Message " + root.label(root.session)
             font.family: root.ink.serif
             font.pixelSize: Style.font.title
             color: root.ink.text
-            placeholderTextColor: root.ink.ash
             selectionColor: root.ink.alpha(root.ink.gold, 0.35)
             selectedTextColor: root.ink.text
             background: Rectangle {
@@ -704,6 +721,21 @@ Item {
               color: root.ink.alpha("#000000", 0.4)
               border.width: 1
               border.color: field.activeFocus ? root.ink.focus : root.ink.alpha(root.ink.border, 0.9)
+            }
+            // The empty field's line, in plain text: a placeholderText would
+            // render the session's name as styled text.
+            Text {
+              objectName: "fieldHint"
+              visible: field.length === 0 && field.preeditText === ""
+              x: field.leftPadding
+              y: field.topPadding
+              width: field.width - field.leftPadding - field.rightPadding
+              text: !root.session ? "" : root.stale(root.session) ? "Can't reach " + root.session.host + "; sending is off until it reconnects"
+                : "Message " + root.label(root.session)
+              textFormat: Text.PlainText
+              elide: Text.ElideRight
+              font: field.font
+              color: root.ink.ash
             }
             // A changed text is a new message: its draft drops the id.
             onTextChanged: {
@@ -751,8 +783,8 @@ Item {
           Text {
             id: count
             visible: field.text !== ""
-            text: root.bytes(field.text) + " / 6000 bytes"
-            color: root.bytes(field.text) > 6000 ? root.ink.bloodLight : root.ink.ash
+            text: root.bytes(field.text) + " / 6000 bytes" + (root.bodyBytes(field.text) > 8192 ? ", " + root.bodyBytes(field.text) + " / 8192 as sent" : "")
+            color: root.tooLong(field.text) ? root.ink.bloodLight : root.ink.ash
             font.family: root.ink.mono
             font.pixelSize: Style.font.caption
           }

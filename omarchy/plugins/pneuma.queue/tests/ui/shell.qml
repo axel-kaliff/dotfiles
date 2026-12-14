@@ -390,21 +390,24 @@ ShellRoot {
       return JSON.stringify({ names: view.rows.map(function (s) { return view.label(s) }), sel: view.selectedKey, needYou: view.needYou,
         shown: view.visible, rows: rows, quota: lines })
     }
-    // The sessions tab's message field: shown, on, holding the keys, its text and
-    // placeholder; and the byte count shown beside it ({text, color}), or null.
+    // The sessions tab's message field: shown, on, holding the keys, its text,
+    // the line shown while it is empty and whether that line is plain text; and
+    // the byte count shown beside it ({text, color}), or null.
     function field(): string {
-      var view = shell.sessionsView(), f = null, count = null
+      var view = shell.sessionsView(), f = null, hint = null, count = null
       if (!view) return "{}"
       function walk(item) {
         if (!item) return
         if (!f && item.placeholderText !== undefined && item.cursorPosition !== undefined) f = item
-        if (item.visible && typeof item.text === "string" && / \/ 6000 bytes$/.test(item.text)) count = { text: item.text, color: String(item.color) }
+        if (item.objectName === "fieldHint") hint = item
+        if (item.visible && typeof item.text === "string" && / \/ 6000 bytes/.test(item.text)) count = { text: item.text, color: String(item.color) }
         var kids = item.children || []
         for (var i = 0; i < kids.length; i++) walk(kids[i])
       }
       walk(view)
       if (!f) return JSON.stringify({ shown: false })
-      return JSON.stringify({ shown: f.visible, on: f.enabled, focus: f.activeFocus, text: f.text, placeholder: f.placeholderText, count: count })
+      return JSON.stringify({ shown: f.visible, on: f.enabled, focus: f.activeFocus, text: f.text,
+        placeholder: hint ? hint.text : f.placeholderText, plain: hint !== null && hint.textFormat === Text.PlainText, count: count })
     }
     // The answer reader: open or not, its texts other than the answer's (header,
     // FETCHING or the failure, footer), the answer as shown, its selection, its

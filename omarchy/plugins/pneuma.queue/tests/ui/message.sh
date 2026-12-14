@@ -21,8 +21,14 @@
 # session under the field, after the field turns off, or after the field's own
 # Return acts on nothing until Esc, and the text goes to no other session. A
 # session a poll puts under the selection takes no Return, m, i i or x until
-# j/k, a click or reopening, and the reader open on the one that left closes;
-# a click away and back disarms a first i. Fake servers only.
+# j/k, a click or reopening, nor a message typed into its field after a click,
+# and the reader open on the one that left closes; a click away and back
+# disarms a first i. While a message is posted the field takes x and Return as
+# nothing; held, Return sends one message and i cuts nothing. A body over the
+# dashboard's 8192 bytes counts as too long. A session's name in the empty
+# field's line is plain text. A failed post's note lasts while the message
+# stays as it was; a text known only by its 200-character title is not given
+# back to the field. Fake servers only.
 source "$(dirname "$0")/lib.sh"
 guard
 
@@ -100,6 +106,14 @@ paste "x$(printf '✓%.0s' $(seq 2000))"
 check "2000 three-byte characters and one more: 6001 / 6000 bytes, in the alarm tone" "$(fld 'print(d["count"]["text"], d["count"]["color"])')" "6001 / 6000 bytes $($H/ipc.sh tone bloodLight)"
 $H/key.sh -k Return; sleep 1
 check "  Return does nothing" "$(sends) $(keys)" "$s field"
+$H/key.sh -M ctrl -k a -m ctrl; $H/key.sh -k BackSpace
+paste "$(python3 -c 'print("\n" * 3000 + "x" * 2999, end="")')"
+check "3000 line breaks and 2999 x: 5999 / 6000 bytes, but 9099 / 8192 as the body is sent (each line break \\n), in the alarm tone" \
+  "$(fld 'print(d["count"]["text"], d["count"]["color"])')" "5999 / 6000 bytes, 9099 / 8192 as sent $($H/ipc.sh tone bloodLight)"
+$H/key.sh -k Return; sleep 1
+check "  Return does nothing" "$(sends) $(keys)" "$s field"
+$H/key.sh -M ctrl -k a -m ctrl; $H/key.sh -k BackSpace
+paste "x$(printf '✓%.0s' $(seq 2000))"
 $H/key.sh -M ctrl -k Home -m ctrl; $H/key.sh -k Delete; sleep 0.3
 check "one byte less: 6000 / 6000 bytes, not in the alarm tone" "$(fld 'print(d["count"]["text"], d["count"]["color"] != "'"$($H/ipc.sh tone bloodLight)"'")')" "6000 / 6000 bytes True"
 $H/key.sh -k Return; sleep 1.5
@@ -242,8 +256,8 @@ check "refused (one is waiting): the dashboard's reason, the draft kept, the fie
 check "  in the alarm tone" "$(colour another)" "$($H/ipc.sh tone bloodLight)"
 esc; pick sample-cold; k m; $H/key.sh -M ctrl -k a -m ctrl; $H/key.sh -k BackSpace; $H/key.sh "A message whose reply is lost"; s=$(sends)
 mode lose-reply; $H/key.sh -k Return; sleep 2
-check "reply lost: may not have been sent, Return sends again; the draft kept" \
-  "$(text 'may not') | $(fld 'print(d["text"])') $(keys)" "may not have been sent · Return sends again | A message whose reply is lost field"
+check "reply lost, but the poll shows it queued: no 'may not have been sent', the line is the state; the draft kept" \
+  "$(text 'may not') | $(text QUEUED) | $(fld 'print(d["text"])') $(keys)" "none | QUEUED · i i interrupt · x cancel | A message whose reply is lost field"
 mode ok; $H/key.sh -k Return; sleep 2
 check "  Return: the same id again, and one message for it at the dashboard" \
   "$(grep '"path": "/api/send"' $S/fake/posts.log | tail -2 | python3 -c 'import json,sys; ids={json.loads(json.loads(l)["body"])["id"] for l in sys.stdin}; print(len(ids))') $(grep -l "$KCOLD" $S/fake/sends/*.json | wc -l)" "1 1"
@@ -334,17 +348,31 @@ check "  m, Return: it goes to sample-cold, and pneuma gets nothing" "$(lastsend
 
 log "## 17. the rest of a sentence typed after the field's own Return acts on nothing"
 unqueue; both fixture_send.json fixture_send_pneuma.json; pick sample-warm; fresh; s=$(sends) B="$(cards) $(cards $P)"
-$H/key.sh -d 120 'yes' -k Return ' and ok go ahead'; sleep 1.5
-check "'yes', Return, ' and ok go ahead' on sample-warm: one message, 'yes'; the field empty; the keys locked" \
-  "$(($(sends) - s)) $(lastsend) [$(fld 'print(d["text"])')] $(keys) $(lock)" "1 $KWARM|yes [] catcher shown"
+mode slow-post; $H/key.sh -d 120 'yes' -k Return ' x and ok' -k Return ' go ahead'; sleep 6; mode ok
+check "'yes', Return, then ' x and ok', Return, ' go ahead' while it is posted (5 s): one message, 'yes', no cancel; the field empty, the keys back" \
+  "$(($(sends) - s)) $(lastsend) [$(fld 'print(d["text"])')] $(keys)" "1 $KWARM|yes [] catcher"
 check "  no card post, nothing on pneuma, sample-warm still selected, the sessions tab, the look kept" "$(cards) $(cards $P) $(selname) $(st tab) $(st opened) $([[ $(eva) == "$LOOK" ]] && echo same || echo changed)" "$B sample-warm sessions True same"
-esc
-check "  Esc lifts the lock" "$(lock) $(st opened)" "absent True"
 unqueue; both fixture_send.json fixture_send_pneuma.json; pick sample-warm; fresh; s=$(sends) B="$(cards) $(cards $P)"
 $H/key.sh 'yes' -k Return; sleep 0.4; typed 'ok go ahead'
 check "'yes', Return, and 'ok go ahead' once the message is posted: one message; k, h and a do nothing" \
   "$(($(sends) - s)) $(cards) $(cards $P) $(selname) $(st tab) $(keys) $(lock)" "1 $B sample-warm sessions catcher shown"
 esc
+check "  Esc lifts the lock" "$(lock) $(st opened)" "absent True"
+unqueue; both fixture_send.json fixture_send_pneuma.json; pick sample-warm; fresh; s=$(sends)
+$H/key.sh 'yes' -k Return; sleep 0.4; typed 'x'
+check "'yes', Return, then x once the message is posted: no cancel; the keys locked" "$(($(sends) - s)) $(keys) $(lock)" "1 catcher shown"
+esc
+unqueue; both fixture_send.json fixture_send_pneuma.json; pick sample-warm; fresh; s=$(sends)
+$H/key.sh 'yes' -k Return; sleep 0.4; $H/key.sh -k Return; sleep 0.6
+check "'yes', Return, then Return once the message is posted: no reader; the keys locked" "$(($(sends) - s)) $(reading) $(keys) $(lock)" "1 False catcher shown"
+esc
+unqueue; both fixture_send.json fixture_send_pneuma.json; pick sample-warm; fresh; $H/key.sh 'held'; s=$(sends)
+$H/key.sh -P Return -s 1500 -p Return; sleep 1.5
+check "Return held 1.5 s in the field: one message; the repeats lock the keys, no reader" "$(($(sends) - s)) $(lastsend) $(reading) $(keys) $(lock)" "1 $KWARM|held False catcher shown"
+esc
+$H/ipc.sh refresh; sleep 2; s=$(sends)
+$H/key.sh -P i -s 1500 -p i; sleep 0.5
+check "i held 1.5 s on that queued message: no interrupt posted; the last press armed it" "$(($(sends) - s)) $(text 'i again')" "0 i again: cuts its turn"
 unqueue; both fixture_send.json fixture_send_pneuma.json; pick sample-cold; $H/key.sh -k Return; sleep 1.5; fresh; s=$(sends)
 $H/key.sh 'yes' -k Return; sleep 0.4; typed ' and ok'
 check "'yes', Return, ' and ok' in the reader's field: one message; the reader still at its top; the keys locked" \
@@ -390,6 +418,9 @@ under; s=$(sends $P); k i; k i; sleep 1.5
 check "  i i: nothing posted on pneuma; the notice" "$(($(sends $P) - s)) $(swapnote)" "0 shown"
 under; s=$(sends $P); k x; sleep 1.5
 check "  x: nothing posted on pneuma; the notice" "$(($(sends $P) - s)) $(swapnote)" "0 shown"
+click "Message sample-local"; $H/key.sh 'typed after a click'; $H/key.sh -k Return; sleep 1.5
+check "  a click into its field, text and Return: the field has the keys, nothing posted on pneuma; the notice" "$(keys) $(($(sends $P) - s)) $(swapnote)" "field 0 shown"
+esc
 k j; k k; sleep 0.3; s=$(sends $P); k x; sleep 1.5
 check "j, then k: sample-local selected by the user, and x cancels its message" "$(selname) $(($(sends $P) - s))" "sample-local 1"
 under; $H/ipc.sh close; sleep 0.6; openp; [[ $(st tab) == sessions ]] || k l
@@ -406,6 +437,40 @@ for _ in $(seq 20); do [[ $(reading) == False ]] && break; sleep 0.25; done; sle
 check "  a poll drops sample-cold: the reader closes, sample-cold's name nowhere, sample-local's detail with the notice" \
   "$(reading) $(shown sample-cold) $(selname) $(swapnote)" "False absent sample-local shown"
 [[ $(reading) == True ]] && esc
+unqueue
+
+log "## 20. a session's name in the empty field's line is plain text"
+NAME='<b>bold</b><img src=http://127.0.0.1:18765/x>'
+python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); [s for s in d["sessions"] if s["name"] == "sample-warm"][0]["name"] = sys.argv[3]; json.dump(d, open(sys.argv[2], "w"))' $S/fake/fixture_send.json $S/fake/fixture_send_html.json "$NAME"
+both fixture_send_html.json fixture_send_pneuma.json; pick "$NAME"; sleep 1
+check "the line reads 'Message' and the name as written, in plain text" "$(fld 'print(d["placeholder"], d["plain"])')" "Message $NAME True"
+check "  nothing asked the fake for the image" "$(grep -c '"path": "/x"' $S/fake/gets.log)" 0
+
+log "## 21. a note lasts while the message stays as it was; a text known only by its title is not given back"
+unqueue; both fixture_send.json fixture_send_pneuma.json; pick sample-warm; fresh; $H/key.sh 'a message for a note'; $H/key.sh -k Return; sleep 1.5; $H/ipc.sh refresh; sleep 2
+M=$(cd $S/fake/sends && ls -t | head -1 | sed 's/\.json$//')
+curl -fsS -m 5 -o /dev/null "http://127.0.0.1:18765/ctl/send?id=$M&state=delivering"
+k x; sleep 2
+check "x on a message the dashboard already delivers: refused (not queued); the poll shows it delivering, so the line is the state" "$(text 'not queued') $(text DELIVERING)" "none DELIVERING"
+ctl $M "state=failed" "detail=did not stop within 30 s; nothing was sent"
+check "  its delivery fails: the NOT DELIVERED line" "$(text 'NOT DELIVERED')" "NOT DELIVERED: did not stop within 30 s; nothing was sent · m to edit and resend"
+# unknown <state>: a message of 300 characters to sample-warm that this panel never sent, in that state at the fake.
+unknown() {
+  python3 -c '
+import datetime, json, sys, uuid
+i = str(uuid.uuid4())
+r = {"id": i, "key": sys.argv[2], "name": "sample-warm", "text": "y" * 300, "now": False, "state": sys.argv[3],
+     "created": datetime.datetime.now().astimezone().isoformat(timespec="microseconds"),
+     "detail": "did not stop within 30 s", "deliveredAt": None, "owners": []}
+open(sys.argv[1] + "/" + i + ".json", "w").write(json.dumps(r))' "$S/fake/sends" "$KWARM" "$1"
+  $H/ipc.sh refresh; sleep 2
+}
+unknown failed; k m; sleep 0.3
+check "m on a failed message this panel never had the text of: the field stays empty; the line says why" \
+  "$(fld 'print(repr(d["text"]))') $(keys) $(text 'only the first')" "'' field only the first 200 characters are known; write it again"
+esc; unknown queued; k x; sleep 2
+check "x on a queued one: cancelled; the field stays empty; the line says why" \
+  "$(fld 'print(repr(d["text"]))') $(text 'only the first')" "'' only the first 200 characters are known; write it again"
 unqueue
 
 k h  # the queue tab again, as the next suite expects

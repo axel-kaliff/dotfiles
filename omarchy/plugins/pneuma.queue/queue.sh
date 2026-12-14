@@ -113,7 +113,8 @@ REMOTE
 # host; the summary holds no ask, answer, title or message.
 # The lock and the file of the last reply's keys keep two Queues, or two polls,
 # from sending one twice. With no such file (the first poll after a boot: it is
-# on tmpfs) the open cards are recorded without a notice. Under a test override
+# on tmpfs) the open cards and the answered sessions are recorded without a
+# notice. Under a test override
 # only a stub in HOME is run.
 notify() {
   local notifier=notify-send known=$CACHE_DIR/notified-$host.json notices key summary first keep
@@ -133,7 +134,7 @@ notify() {
   while IFS=$'\t' read -r key summary; do
     timeout 5 "$notifier" -a "hq queue" -u normal -- "$summary" "$host" || echo "notice not sent: $key" >&2
   done < <(jq -r --slurpfile known <(cat "$known" 2>/dev/null || echo '[]') --argjson first "$first" \
-    '.[] | select(.key | IN($known[0][]) | not) | select($first and (.key | startswith("card/")) | not)
+    '.[] | select(.key | IN($known[0][]) | not) | select($first and (.key | test("^(card|reply)/")) | not)
       | [.key, .summary] | @tsv' <<<"$notices")
   # A session listing that failed or came back empty (a dashboard just
   # restarted) keeps the sessions' keys known before, so its waiting and

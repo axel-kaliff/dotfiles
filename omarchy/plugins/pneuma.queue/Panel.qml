@@ -456,7 +456,7 @@ Panel {
       // A try that starts or is scheduled restarts the countdown from now.
       function onNextTryAtChanged() { root.now = Date.now() }
       function onAnswerFetched(key, ok, reply) { sessionsView.fetched(modelData.host, key, ok, reply) }
-      function onMessagePosted(id, ok, message) { sessionsView.posted(modelData.host, id, ok, message) }
+      function onMessagePosted(id, ok, message) { sessionsView.posted(id, ok, message) }
       function onRunsEnded(ended) {
         if (root.opened) root.announce(ended)
         else root.unheralded = root.unheralded.concat(ended)
