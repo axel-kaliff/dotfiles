@@ -107,14 +107,14 @@ Item {
     else if (rows.length > 0) select(sel < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, sel + step)))
   }
   // A new list keeps the selected ask wherever it moved, and fetches it again
-  // when it is open and the list shows a newer answer than the reader's. One
-  // that left hands the selection to the ask in its place, a changed ask, and
-  // closes its reader.
+  // when it is open, shown, and the list shows a newer answer than the
+  // reader's. One that left hands the selection to the ask in its place, a
+  // changed ask, and closes its reader.
   function keep() {
     if (sel >= 0) {
       lastIndex = sel
       list.positionViewAtIndex(sel, ListView.Contain)
-      if (record !== null) {
+      if (record !== null && visible) {
         var last = record.answers[record.answers.length - 1]
         if (ask.answered !== (last ? last.at : "")) queue.fetchAsk(readingId)
       }
@@ -127,6 +127,7 @@ Item {
     place(Math.min(lastIndex, rows.length - 1))
   }
   onRowsChanged: Qt.callLater(keep)
+  onVisibleChanged: if (visible && record !== null) keep()
 
   // r, on a press that is not a held repeat (Panel.qml's rHeld): the first
   // arms on an ask selected at least 400 ms, the second straight after asks

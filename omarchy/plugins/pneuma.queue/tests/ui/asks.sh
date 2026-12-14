@@ -171,6 +171,16 @@ check "reader-answered: q3's answer comes while it is open: the reader fetches i
   "$(rtexts 5 | jq -r '.[3][:10] + " / " + .[4]')" "answer 1/1 / The disk is fine."
 esc
 check "  read once shown: no dot on q3, the file holds it" "$(av 'print([r["dot"] for r in d["rows"] if r["id"] == "q3"][0])') $(jq -r 'has("q3")' "$RF")" "False true"
+first=$(jq -r .q3 "$RF")
+$H/key.sh -k Return; waitfor 0 av 'print(d["version"])'; k h; k h
+curl -s -m 5 -G --data-urlencode id=q3 --data-urlencode 'text=Still fine.' "http://127.0.0.1:18766/ctl/reply" >/dev/null; $H/ipc.sh refresh
+waitfor True av 'print([r["dot"] for r in d["rows"] if r["id"] == "q3"][0])'; sleep 1.5
+check "reader-hidden: q3's second answer comes, its reader open behind the queue tab: still unread, the label's dot on" \
+  "$($H/ipc.sh count ●) $(jq -r .q3 "$RF")" "1 $first"
+k l; k l; waitfor 1 av 'print(d["version"])'
+check "  back on the asks tab: answer 2/2 shown and read" \
+  "$(rtexts 5 | jq -r '.[3][:10] + " / " + .[4]') $($H/ipc.sh count ●)" "answer 2/2 / Still fine. 0"
+esc
 # One ask's record late (3 s): asked for q1, back, then q4.
 pmode slow-ask
 $H/ipc.sh askSelect q1 >/dev/null; $H/key.sh -k Return; sleep 0.3; esc
