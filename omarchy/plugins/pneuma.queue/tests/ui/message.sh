@@ -29,8 +29,11 @@
 # field's line is plain text. A failed post's note lasts while the message
 # stays as it was; a text known only by its 200-character title is not given
 # back to the field. The selected row's chip leaves its message's glyph on the
-# row and its state in the detail; no click or wheel turn reaches the field
-# under the key legend. Fake servers only.
+# row and its state in the detail. The key legend names m, i i and x, and
+# neither it nor a held ? lets m, i, x or Return act; ? is a character in the
+# field, and opens nothing straight after its send or while the keys are
+# locked; no click or wheel turn reaches the field under the legend. Fake
+# servers only.
 source "$(dirname "$0")/lib.sh"
 guard
 
@@ -478,9 +481,33 @@ check "x on a queued one: cancelled; the field stays empty; the line says why" \
 unqueue
 
 log "## 22. the chip, the key legend and the message field"
+# shut <wtype args>: the legend put away by a ? held while those keys go.
+shut() { [[ $(shown KEYS) == shown ]] || k '?'; $H/key.sh -P question "$@" -p question; sleep 0.5; }
 queue 'for the legend'
 check "sample-local selected, its message queued: its chip in place of the cells, the → glyph beside it, QUEUED in the detail" \
   "$(row sample-local) $(glyph sample-local) $(text QUEUED | cut -c1-6)" "sample-local|Return  read answer · 19 B '→' False QUEUED"
+k '?'
+check "? on the sessions tab: the legend names m, i i and x" \
+  "$(shown 'write a message to the session') $(shown 'send its queued message now, cutting its turn') $(shown 'cancel its queued message')" "shown shown shown"
+s=$(sends $P); k m; k i; k i; k x; $H/key.sh -k Return; sleep 1.5
+check "  m, i i, x and Return meanwhile: the field gets no keys, nothing posted on pneuma, no reader, the legend still shown" \
+  "$(keys) $(($(sends $P) - s)) $(reading) $(shown KEYS)" "catcher 0 False shown"
+[[ $(keys) == field ]] && esc
+[[ $(reading) == True ]] && esc
+shut -k m
+check "  ? held to put it away and m before its release: the legend goes, the field gets no keys" "$(shown KEYS) $(keys)" "absent catcher"
+[[ $(keys) == field ]] && esc
+shut -k x; shut -k Return; shut -k i; sleep 1
+check "  the same with x, with Return and with i: nothing posted on pneuma, no reader, no first i armed" "$(($(sends $P) - s)) $(reading) $(text 'i again')" "0 False none"
+[[ $(reading) == True ]] && esc
+fresh; k '?'; sleep 0.3
+check "? typed in the message field: a character, no legend" "[$(fld 'print(d["text"])')] $(keys) $(shown KEYS)" "[?] field absent"
+$H/key.sh -k BackSpace; s=$(sends $P)
+$H/key.sh 'one more' -k Return -s 600 '?'; sleep 1
+check "'one more', Return, then ? within the second after: the message sent, no legend, the keys locked" "$(($(sends $P) - s)) $(shown KEYS) $(lock)" "1 absent shown"
+k '?'; sleep 0.3
+check "  ? again while locked: no legend, still locked" "$(shown KEYS) $(lock)" "absent shown"
+esc
 fresh; paste "$(printf 'line %s\n' 1 2 3 4 5 6 7 8)"; $H/key.sh -M ctrl -k Home -m ctrl; sleep 0.3; esc
 check "an eight-line draft, the field at its top, the keys with the panel" "$(fld 'print(d["top"])') $(keys)" "0 catcher"
 k '?'; xy=$(fld 'print(d["at"])')

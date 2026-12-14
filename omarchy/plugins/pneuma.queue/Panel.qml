@@ -123,7 +123,8 @@ Panel {
   // The key legend (KeyLegend.qml) over the body, toggled by ?: while it shows,
   // the panel takes no key but ? and Esc, which put it away.
   property bool legend: false
-  // The same as tHeld for ?, so a held ? toggles the legend once.
+  // The same as tHeld for ?, so a held ? toggles the legend once; until a key
+  // comes up, no other character key or Return acts either.
   property bool legendHeld: false
 
   // Failed runs the user has selected, which lose their dot.
@@ -518,7 +519,7 @@ Panel {
       }
       onReturnRequested: {
         if (root.sessionsTab && root.typedOff) { root.lost = true; return }
-        if (root.legend) return
+        if (root.legend || root.legendHeld) return
         if (root.sessionsTab) sessionsView.read()
         else if (root.isQuestion && !root.enterHeld) { root.enterHeld = true; root.accept() }
       }
@@ -535,12 +536,12 @@ Panel {
       }
       onTabRequested: if (!root.legend && !root.sessionsTab && root.isQuestion && root.live) replyField.forceActiveFocus()
       // x (and Delete) cancels the selected session's queued message, on the sessions tab only.
-      onDeleteRequested: { if (root.typedOff) root.lost = true; else if (root.sessionsTab) sessionsView.cancel() }
+      onDeleteRequested: { if (root.typedOff) root.lost = true; else if (root.sessionsTab && !root.legend && !root.legendHeld) sessionsView.cancel() }
       onTextKey: function (text, modifiers) {
         if (modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
         if (root.typedOff) { root.lost = true; return }
         if (text === "?") { if (!root.legendHeld) { root.legendHeld = true; root.legend = !root.legend }; return }
-        if (root.legend) return
+        if (root.legend || root.legendHeld) return
         // The queue's keys act on the queue tab only, the reader's on the sessions tab; w and t on both.
         if (root.sessionsTab && text !== "w" && text !== "t") { sessionsView.key(text); return }
         if (text === "a") { if (!root.aHeld) { root.aHeld = true; root.accept() } }
