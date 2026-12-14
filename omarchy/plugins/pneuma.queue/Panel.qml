@@ -78,9 +78,9 @@ Panel {
   property int tab: 0
   // Sessions that need the user, on both hosts: the tab's count and the bar's tooltip.
   readonly property int needYou: sessionsView.needYou
-  // The queue whose web page w opens: on the sessions tab the selected session's host.
+  // The queue whose web page w opens: on the sessions tab the selected session's host, on the asks tab pneuma.
   readonly property var webQueue: tab === 1 && sessionsView.session
-    ? queues.filter(function (q) { return q.host === sessionsView.session.host })[0] : queue
+    ? queues.filter(function (q) { return q.host === sessionsView.session.host })[0] : tab === 2 ? asksView.queue : queue
 
   property int chosen: -1
   property string chosenText: ""
@@ -120,6 +120,8 @@ Panel {
   property bool tHeld: false
   // The same for r on the asks tab, so a held r never counts as the second r of r r.
   property bool rHeld: false
+  // The same for n, so a held n gives the ask field the keys once and types no n in it.
+  property bool nHeld: false
   // The key legend (KeyLegend.qml) over the body, toggled by ?: while it shows,
   // the panel takes no key but ? and Esc, which put it away.
   property bool legend: false
@@ -249,7 +251,7 @@ Panel {
       asksView.show()
       announce(unheralded.filter(function (r) { return Date.now() - root.stamp(r.result.at) < 60000 }))
       unheralded = []
-    } else { armed = false; aHeld = false; tHeld = false; rHeld = false; enterHeld = false; legend = false; legendHeld = false; sessionsView.closeReader(); asksView.closeReader(); focusKeys() }
+    } else { armed = false; aHeld = false; tHeld = false; rHeld = false; nHeld = false; enterHeld = false; legend = false; legendHeld = false; sessionsView.closeReader(); asksView.closeReader(); focusKeys() }
   }
   // A switch gives the keys back to the panel, so a hidden field cannot keep
   // them; back on the queue tab the card waits 400 ms again, and a changed
@@ -503,6 +505,7 @@ Panel {
         if (event.text === "a" && !event.isAutoRepeat) root.aHeld = false
         if (event.text === "t" && !event.isAutoRepeat) root.tHeld = false
         if (event.text === "r" && !event.isAutoRepeat) root.rHeld = false
+        if (event.text === "n" && !event.isAutoRepeat) root.nHeld = false
         // Any real release ends a held ?: its Shift can come up first, and then the key's release reads as / or +.
         if (!event.isAutoRepeat) root.legendHeld = false
         if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !event.isAutoRepeat) root.enterHeld = false
@@ -550,7 +553,7 @@ Panel {
         if (text === "?") { if (!root.legendHeld) { root.legendHeld = true; root.legend = !root.legend }; return }
         if (root.legend) return
         // n, on any tab: the asks tab, its field with the keys.
-        if (text === "n") { root.tab = 2; asksView.focusField(); return }
+        if (text === "n") { root.nHeld = true; root.tab = 2; asksView.focusField(); return }
         // The queue's keys act on the queue tab only, the readers' on their tabs; w and t on all.
         if (root.tab === 1 && text !== "w" && text !== "t") { sessionsView.key(text); return }
         if (root.tab === 2 && text !== "w" && text !== "t") {
@@ -699,7 +702,7 @@ Panel {
             visible: root.lost
             anchors.verticalCenter: parent.verticalCenter
             leftPadding: Style.space(12)
-            text: "The card changed. Read it again."
+            text: root.tab === 2 ? "The ask changed. Read it again." : "The card changed. Read it again."
             color: tones.bloodLight
             font.family: tones.serif
             font.pixelSize: Style.font.caption
