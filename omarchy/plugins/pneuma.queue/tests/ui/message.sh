@@ -506,7 +506,7 @@ check "  the same with x, with Return and with i: nothing posted on pneuma, no r
 [[ $(reading) == True ]] && esc
 fresh; k '?'; sleep 0.3
 check "? typed in the message field: a character, no legend" "[$(fld 'print(d["text"])')] $(keys) $(shown KEYS)" "[?] field absent"
-$H/key.sh -k BackSpace; s=$(sends $P)
+$H/key.sh -k BackSpace; unqueue; s=$(sends $P)
 $H/key.sh 'one more' -k Return -s 600 '?'; sleep 1
 check "'one more', Return, then ? within the second after: the message sent, no legend, the keys locked" "$(($(sends $P) - s)) $(shown KEYS) $(lock)" "1 absent shown"
 k '?'; sleep 0.3
