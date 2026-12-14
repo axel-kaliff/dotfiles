@@ -1,8 +1,8 @@
-# Shared by the suites (source me): real hq dashboards on temp state, the fake
-# for fault states, queue.sh pointed at them, and checks. Every server started
-# here listens on 127.0.0.1, on a port the kernel picks, and is killed by its
-# PID when the suite exits; nothing here reads or writes the user's queue store,
-# token or ledger.
+# Shared by the suites (source me): real hq dashboards on temp state and a temp
+# HOME, the fake for fault states, queue.sh pointed at them, and checks. Every
+# server started here listens on 127.0.0.1, on a port the kernel picks, and is
+# killed by its PID when the suite exits; none reads or writes the user's queue
+# store, token, ledger, Claude login or session state.
 set -uo pipefail
 TESTS=$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 PLUGIN=$(dirname "$TESTS")
@@ -68,11 +68,13 @@ started() {
 # one of them is never delivered. Its HOME is $T/<name>/home, so its plan-usage
 # reader finds no login and asks no usage endpoint, and it reads none of the
 # user's session state; the one link there is the code that the installed hq's
-# wrapper runs from under HOME.
+# wrapper runs from under HOME, found from the wrapper's own line.
 real() {
-  local dir=$T/$1 claude=false hq=$HOME/.local/bin/hq
-  mkdir -p "$dir/home/.local/share"
-  ln -sfn "$HOME/.local/share/r1-harness" "$dir/home/.local/share/r1-harness"
+  local dir=$T/$1 code claude=false hq=$HOME/.local/bin/hq
+  code=$(sed -n 's|.*"\$HOME/\([^"]*\)/bin/hq".*|\1|p' "$HOME/.local/bin/hq")
+  [[ -n $code ]] || { echo "ABORT: $HOME/.local/bin/hq names no code under \$HOME"; exit 1; }
+  mkdir -p "$dir/home/$(dirname "$code")"
+  ln -sfn "$HOME/$code" "$dir/home/$code"
   if [[ -n ${2:-} ]]; then
     claude=$dir/claude
     printf '#!/bin/sh\n[ "$1" = agents ] && exec cat %q\necho "$*" >>%q\n' "$2" "$dir/claude.log" >"$claude"

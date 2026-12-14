@@ -31,7 +31,7 @@ asof() { python3 -c 'import datetime,json,sys; d=json.load(open(sys.argv[1])); p
 
 log ""
 log "## Sessions tab ($(date +%T)); plugin $PLUGIN; look $($H/ipc.sh theme)"
-both fixture_sessions.json fixture_sessions_pneuma.json
+pfirst; both fixture_sessions.json fixture_sessions_pneuma.json
 
 log "## 1. nine sessions from both hosts: groups and order"
 check "the list: NEEDS YOU longest waiting first, WORKING and IDLE by name, FINISHED newest answer first" "$(ses 'print(" ".join(d["names"]))')" \

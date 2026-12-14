@@ -76,3 +76,11 @@ guard() {
     tr "\\0" " " </proc/$(cat $dir/pid)/cmdline 2>/dev/null | grep -q "fake_queue.py $dir " || { echo "ABORT: $dir's fake is not running"; exit 1; }
   done
 }
+# pfirst: pneuma's sample sessions listed, alone, before a suite loads both
+# hosts'. The sessions view selects the first row of the first list to arrive
+# and keeps it when the other's comes; pneuma's first row leads the merged
+# list, so the selection starts there whichever host's poll ends first.
+pfirst() {
+  mode ok; pmode ok; load fixture_empty.json; pload fixture_sessions_pneuma.json; $H/ipc.sh refresh
+  for _ in $(seq 60); do [[ $($H/ipc.sh sessions | jq '.names | length') == 2 ]] && break; sleep 0.25; done
+}

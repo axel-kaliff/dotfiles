@@ -3,8 +3,9 @@
 # runtime dir and HOME), read and driven over quickshell's IPC, against the
 # fake: what the panel reads after a poll, an unchanged queue kept as it is, a
 # dashboard too old for the widget, fetchAnswer's answerFetched, after a
-# restart while the host is down the cached view and the retry schedule, a
-# poll that fails before the cache is read keeping its reason and count, and a
+# restart while the host is down the cached view and the retry schedule, while
+# it is up but slow the cached view stale until the first poll returns, a poll
+# that fails before the cache is read keeping its reason and count, and a
 # message: one post at a time, its outcome, an interrupt and a cancel, and a
 # retry after a lost reply that makes no second message.
 source "$(dirname "$0")/lib.sh"
@@ -133,6 +134,17 @@ echo ok >"$F/mode"
 ipc open
 check "opening the panel polls at once: live, lastGoodAt now, the next poll 5 s on" \
   "$(until_state '.stale == false' 5; st '[.stale, (.now - .lastGoodAt < 3000), ((.nextTryAt - .lastGoodAt) / 1000 | round)]')" '[false,true,5]'
+# A restart with the host up but slow: a copy of the Queue whose queue.sh starts a poll 3 s late.
+kill "${PIDS[0]}" && wait "${PIDS[0]}"
+mkdir -p "$T/slow"
+cp "$PLUGIN/Queue.qml" "$T/slow/"
+printf '#!/bin/bash\n[[ $2 == poll ]] && sleep 3\nexec %q "$@"\n' "$PLUGIN/queue.sh" >"$T/slow/queue.sh"
+chmod +x "$T/slow/queue.sh"
+n=$(grep -c . "$F/gets.log")
+PLUGIN=$T/slow probe
+until_state .loaded 15 || { echo "ABORT: the Queue did not load the cache"; cat "$T/qml.log"; exit 1; }
+check "the host up but slow: the cached view is stale while the first poll runs" "$(st '[.stale, .reason]') $(($(grep -c . "$F/gets.log") - n))" '[true,"not refreshed yet"] 0'
+check "  and live once it returns" "$(until_state '.stale == false' 10; st '.stale') $(($(grep -c . "$F/gets.log") - n))" 'false 1'
 
 echo "## 6. a poll that fails before the cache is read"
 kill "${PIDS[0]}" && wait "${PIDS[0]}"

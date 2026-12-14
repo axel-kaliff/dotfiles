@@ -45,7 +45,12 @@ check "  the cache holds the near one in that title only, the far one nowhere" \
   "$(jq -c 'del(.sessions[].sent.title)' "$T/run/pneuma-queue-test/poll-r2d2.json" | grep -c $NEAR) $(grep -rl $FAR "$T/run" | wc -l)" "0 0"
 
 echo "## The plugin's files (tracked, and new ones not ignored)"
-tree() { git -C "$PLUGIN" ls-files -z --cached --others --exclude-standard | (cd "$PLUGIN" && xargs -0 grep -HnoIE "$@"); }
+# tree <pattern>: its matches in those files; when git cannot list them, a line
+# saying so, which fails both checks below.
+tree() {
+  git -C "$PLUGIN" ls-files -z --cached --others --exclude-standard | (cd "$PLUGIN" && xargs -0 grep -HnoIE "$@")
+  ((PIPESTATUS[0] == 0)) || echo "git could not list the plugin's files"
+}
 check "no UUID but 00000000-0000-4000-8000-<12 hex>" \
   "$(tree '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}' | grep -viE ':00000000-0000-4000-8000-[0-9a-f]{12}$')" ""
 check "no path under a home directory (Homebrew's /home/linuxbrew aside)" \

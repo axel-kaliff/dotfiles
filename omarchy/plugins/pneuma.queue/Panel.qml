@@ -56,7 +56,9 @@ Panel {
   // A command card's dry-run receipt from queue.sh, {at, none}; null when the card has none.
   readonly property var dry: card !== null && card.dry ? card.dry : null
   // Only a recorded pass counts: until hq sends one, a robot card's plate says NO DRY RUN.
-  readonly property bool dryPassed: dry !== null && !isNaN(stamp(dry.at))
+  // A pass has none null, and a real time in strict ISO 8601 form at most 5
+  // minutes ahead of this clock.
+  readonly property bool dryPassed: dry !== null && dry.none === null && isoTime(dry.at) <= Date.now() + 300000
   // The selected entry's own queue, r2d2's while nothing is selected: it
   // sends, goes stale and opens its web page apart from the other.
   readonly property var queue: queues.filter(function (q) { return q.host === (root.entry ? root.entry.host : "r2d2") })[0] || null
@@ -88,6 +90,9 @@ Panel {
   property double now: Date.now()
   // The card a send just settled, so its row burns away rather than fades.
   property string burnId: ""
+  // The same card for the next reselect only, which tells the user's own send
+  // from a poll by it.
+  property string ownSettled: ""
 
   // The card as it was last shown: a accepts only that version, and only from
   // 400 ms after it appeared, so a stray or repeated key cannot accept the card
@@ -96,6 +101,16 @@ Panel {
   property string shownSha: ""
   property double shownAt: 0
   property bool changed: false
+  // The keys a reply field lost to a selection change (a poll swapped its card
+  // out): the rest of the sentence being typed must not act as panel keys, so
+  // the panel takes none but Esc until Esc, a row click or closing the panel
+  // clears this. A field elsewhere that gives the keys back on such a change
+  // sets it too.
+  property bool lost: false
+  // Set when the reply field gives the keys back to send (handBack): until about
+  // 1 s after that send settles, a printable key at the panel is the rest of the
+  // sentence, and locks the keys (lost) instead of acting.
+  property bool typedOff: false
   // Set by a press of a and cleared by its real release, so a held key accepts once.
   property bool aHeld: false
   // The same for Return on the key catcher; the reply field reads isAutoRepeat.
@@ -140,6 +155,7 @@ Panel {
   function when(t) { return t ? stamp(t) : -Infinity }
 
   function reselect() {
+    var was = selectedId
     var i = indexOfId(selectedId)
     // A card that settled, or just became a run, hands the selection to the open
     // card in its place; with none left, nothing is selected and the bonfire shows.
@@ -148,10 +164,25 @@ Panel {
     if (i >= 0) lastIndex = i
     atCard = i >= 0 && i < cards.length
     selectedId = i >= 0 ? keyOf(entries[i]) : ""
+    // The card that took the place of the one shown, or came into an empty list,
+    // not by a key of the user's, is a changed card: a, Enter, d d and a click
+    // send nothing to it until the user selects it (j/k, a click) or reopens the
+    // panel. After the user's own send settled the card shown (ownSettled), only
+    // as waitsAfterOwnSend says.
+    var own = was !== "" && was === ownSettled
+    ownSettled = ""
+    if (selectedId !== "" && selectedId !== was && (!own || waitsAfterOwnSend(entries[i]))) changed = true
   }
 
+  // The card that comes next after the user's own accept, reject or answer waits
+  // to be selected again only when it moves the robot; any other waits out the
+  // 400 ms guard alone. A default for the user to confirm.
+  function waitsAfterOwnSend(next) { return next.risk === "robot" }
+
+  // A user's selection (j/k, a click); the entry already selected is shown anew,
+  // and the keys are the panel's again.
   function select(i) {
-    if (i >= 0 && i < entries.length) { lastIndex = i; atCard = i < cards.length; selectedId = keyOf(entries[i]) }
+    if (i >= 0 && i < entries.length) { lastIndex = i; atCard = i < cards.length; if (keyOf(entries[i]) === selectedId) show(); selectedId = keyOf(entries[i]); lost = false; typedOff = false }
   }
 
   function move(step) { select(sel < 0 ? 0 : Math.max(0, Math.min(entries.length - 1, sel + step))) }
@@ -183,6 +214,10 @@ Panel {
   onEntriesChanged: Qt.callLater(resync)
   Component.onCompleted: resync()
   onSelectedIdChanged: {
+    // Whatever moved the selection while the reply field had the keys (a poll,
+    // a click), the field, hidden or on another card, must not keep them, and
+    // the panel takes none until the lock is lifted (lost).
+    if (replyField.focus) { keyCatcher.forceActiveFocus(); lost = true }
     show()
     markViewed()
     chosen = -1
@@ -190,8 +225,13 @@ Panel {
     error = ""
     replyField.text = drafts[selectedId] || ""
     list.positionViewAtIndex(Math.max(0, indexOfId(selectedId)), ListView.Contain)
+    // Each card shows from its top, the robot plate in view.
+    flick.contentY = 0
   }
   onOpenedChanged: {
+    // Closing the panel lifts the keys' lock.
+    lost = false
+    typedOff = false
     if (opened) {
       // An open card brings the panel up on the queue tab, else on the tab used last.
       if (cards.length > 0) sessionsTab = false
@@ -202,10 +242,11 @@ Panel {
     } else { armed = false; aHeld = false; tHeld = false; enterHeld = false; sessionsView.cutArmed = ""; sessionsView.closeReader(); focusKeys() }
   }
   // A switch gives the keys back to the panel, so a hidden reply field cannot
-  // keep them; back on the queue tab the card is shown anew, 400 ms guard and all.
+  // keep them; back on the queue tab the card waits 400 ms again, and a changed
+  // card stays changed.
   onSessionsTabChanged: {
     keyCatcher.forceActiveFocus()
-    if (!sessionsTab) show()
+    if (!sessionsTab) shownAt = Date.now()
   }
 
   function markViewed() {
@@ -239,6 +280,12 @@ Panel {
 
   Timer { id: noteTimer; interval: 6000; onTriggered: root.note = "" }
   Timer { id: armTimer; interval: 2000; onTriggered: root.armed = false }
+  // The reply field gives the keys back before its answer goes, by Return or
+  // by Send answer, so the card that comes next is no swap under it.
+  function handBack() { typedOff = true; typedTimer.restart(); keyCatcher.forceActiveFocus() }
+  // Ends typedOff 1 s after the reply field's Return, or after the send it
+  // started settles (onPosted restarts it).
+  Timer { id: typedTimer; interval: 1000; onTriggered: if (!root.queues.some(function (q) { return q.sending !== "" })) root.typedOff = false }
   // Each second while a queue is unreachable, for the countdown to its next try.
   Timer { interval: root.staleQueues.length > 0 ? 1000 : 30000; running: root.opened; repeat: true; onTriggered: root.now = Date.now() }
   // A selected running command counts its seconds.
@@ -257,12 +304,25 @@ Panel {
   // A server timestamp (2026-12-10T21:00:05.123456+01:00) in ms.
   function stamp(t) { return Date.parse(String(t).replace(/\.\d+/, "")) }
 
+  // A time in strict ISO 8601 form (2026-12-11T13:05:42Z,
+  // 2026-12-10T21:00:05.123456+01:00) in ms; NaN for anything else, an
+  // impossible date or hour included, whose fields do not read back the same.
+  function isoTime(t) {
+    var m = typeof t === "string" && /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(\.\d+)?(Z|([+-])(\d\d):(\d\d))$/.exec(t)
+    var ms = m ? stamp(t) : NaN
+    if (isNaN(ms)) return NaN
+    var offset = m[3] === "Z" ? 0 : (m[4] === "-" ? -1 : 1) * (Number(m[5]) * 60 + Number(m[6])) * 60000
+    return new Date(ms + offset).toISOString().slice(0, 19) === m[1] ? ms : NaN
+  }
+
   function clock(t) { return Qt.formatTime(new Date(stamp(t)), "HH:mm") }
 
-  // A time in ms as HH:mm, with its date (12-10 14:05) when it is not from today.
+  // A time in ms as HH:mm, with its date (12-10 14:05) when it is not from today,
+  // and its year (2025-12-10 14:05) when not from this year.
   function dayClock(ms) {
     var day = new Date(ms).toDateString() === new Date(now).toDateString()
-    return (day ? "" : Qt.formatDate(new Date(ms), "MM-dd") + " ") + Qt.formatTime(new Date(ms), "HH:mm")
+    var year = new Date(ms).getFullYear() === new Date(now).getFullYear()
+    return (day ? "" : Qt.formatDate(new Date(ms), year ? "MM-dd" : "yyyy-MM-dd") + " ") + Qt.formatTime(new Date(ms), "HH:mm")
   }
 
   function rcText(rc) { return rc === null ? "did not start" : "rc " + rc }
@@ -331,6 +391,7 @@ Panel {
       return
     }
     error = ""
+    if (replyField.focus) handBack()
     queue.doing = "answer"
     queue.send("answer", card.id, JSON.stringify({ option: sendIndex >= 0 ? card.options[sendIndex] : "", text: text }), "")
   }
@@ -338,6 +399,9 @@ Panel {
   function reject() {
     if (!card || !live) return
     if (isQuestion) { say("Questions are answered, not rejected"); return }
+    // accept()'s guards: the card shown 400 ms, and not changed since.
+    if (Date.now() - shownAt < 400) return
+    if (changed) { say("The card changed. Read it again."); return }
     if (!armed) { armed = true; armTimer.restart(); return }
     armed = false
     queue.doing = "reject"
@@ -367,6 +431,7 @@ Panel {
       required property var modelData
       target: modelData
       function onPosted(ok, id, route, message) {
+        if (root.typedOff) typedTimer.restart()
         if (!ok) {
           root.error = (message.indexOf(modelData.host) < 0 ? modelData.host + " " : "") + id + ": " + message
           shake.restart()
@@ -376,6 +441,7 @@ Panel {
         var key = root.keyOf({ host: host, id: id })
         root.error = ""
         root.burnId = key
+        root.ownSettled = key
         herald.show(route === "answer" ? "Answer sent to " + host : route === "run" ? "Running " + id + " on " + host + "  ·  " + modelData.runRisk : "Rejected on " + host)
         if (route === "answer") delete root.drafts[key]
         if (route === "run") root.say("Started " + id + " on " + host + "; its output shows under RUNS when it ends")
@@ -410,7 +476,7 @@ Panel {
     PanelKeyCatcher {
       id: keyCatcher
       anchors.fill: parent
-      blocked: replyField.activeFocus || sessionsView.fieldFocus
+      blocked: replyField.activeFocus || sessionsView.fieldFocus || root.lost
       Keys.onReleased: function (event) {
         // Only d straight after d rejects: any other key, or a held d repeating, disarms.
         if (event.text !== "d" || event.isAutoRepeat) root.armed = false
@@ -429,6 +495,7 @@ Panel {
       }
       // h/l (Left/Right) switch tabs; j/k move in the tab shown.
       onMoveRequested: function (dx, dy) {
+        if (root.typedOff) { root.lost = true; return }
         if (dx !== 0) root.sessionsTab = dx > 0
         else if (root.sessionsTab) sessionsView.move(dy)
         else root.move(dy)
@@ -436,6 +503,11 @@ Panel {
       onReturnRequested: {
         if (root.sessionsTab) sessionsView.read()
         else if (root.isQuestion && !root.enterHeld) { root.enterHeld = true; root.accept() }
+      }
+      // While the keys are locked, Esc only lifts the lock.
+      Keys.onEscapePressed: function (event) {
+        if (root.lost) root.lost = false
+        else event.accepted = false
       }
       // Space pages the answer reader down; elsewhere it is the catcher's.
       Keys.onSpacePressed: function (event) {
@@ -447,6 +519,7 @@ Panel {
       onDeleteRequested: if (root.sessionsTab) sessionsView.cancel()
       onTextKey: function (text, modifiers) {
         if (modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
+        if (root.typedOff) { root.lost = true; return }
         // The queue's keys act on the queue tab only, the reader's on the sessions tab; w and t on both.
         if (root.sessionsTab && text !== "w" && text !== "t") { sessionsView.key(text); return }
         if (text === "a") { if (!root.aHeld) { root.aHeld = true; root.accept() } }
@@ -566,6 +639,17 @@ Panel {
             font.pixelSize: Style.font.caption
             font.letterSpacing: 2
           }
+          // While the keys are locked: in the header, on either tab and over any list.
+          Text {
+            visible: root.lost
+            anchors.verticalCenter: parent.verticalCenter
+            leftPadding: Style.space(12)
+            text: "The card changed. Read it again."
+            color: tones.bloodLight
+            font.family: tones.serif
+            font.pixelSize: Style.font.caption
+            font.letterSpacing: 2
+          }
         }
 
         // A short gold caption after a send, the web page's herald: it takes
@@ -597,6 +681,7 @@ Panel {
           Text {
             anchors.centerIn: parent
             text: herald.text
+            textFormat: Text.PlainText
             color: herald.tint
             font.family: tones.serif
             font.pixelSize: Style.font.title
@@ -918,6 +1003,7 @@ Panel {
                   Text {
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.entry ? root.entry.id : ""
+                    textFormat: Text.PlainText
                     color: tones.ash
                     font.family: tones.mono
                     font.pixelSize: Style.font.caption
@@ -937,17 +1023,22 @@ Panel {
                   Text {
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.entry ? [root.age(root.entry.created), root.entry.origin].filter(Boolean).join("  ·  ") : ""
+                    textFormat: Text.PlainText
                     color: tones.ash
                     font.family: tones.mono
                     font.pixelSize: Style.font.caption
                   }
                 }
 
+                // At most 3 lines, so the robot plate under it is always in view
+                // without scrolling.
                 Text {
                   width: parent.width
                   text: root.entry ? root.entry.title : ""
                   textFormat: Text.PlainText
                   wrapMode: Text.Wrap
+                  maximumLineCount: 3
+                  elide: Text.ElideRight
                   color: tones.text
                   font.family: tones.serif
                   font.pixelSize: Style.font.heading + 3
@@ -1169,6 +1260,7 @@ Panel {
                   visible: root.run !== null
                   width: parent.width
                   text: root.run ? root.runStatus(root.run) : ""
+                  textFormat: Text.PlainText
                   wrapMode: Text.Wrap
                   color: !root.run ? tones.ash : root.run.status === "approved" ? (tones.eva ? tones.live : tones.soapstone)
                     : root.run.status === "done" ? tones.ok : tones.bloodLight
@@ -1253,12 +1345,17 @@ Panel {
                   border.color: replyField.activeFocus ? tones.focus : tones.alpha(tones.border, 0.9)
                 }
                 onTextChanged: root.drafts[root.selectedId] = text
-                // The field is disabled while its answer is sent, so its Return release
-                // never arrives: a held Return is told by isAutoRepeat instead.
+                // Return sends only from the field shown on a question, never on a
+                // command card. It gives the keys back to the panel first, where its
+                // release ends enterHeld, so the card that comes next is no swap
+                // under the field; a held Return is told by isAutoRepeat.
                 Keys.onPressed: function (event) {
                   if (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter) return
                   event.accepted = true
-                  if (!event.isAutoRepeat) root.accept()
+                  if (event.isAutoRepeat || !root.isQuestion || !visible) return
+                  root.enterHeld = true
+                  root.handBack()
+                  root.accept()
                 }
                 Keys.onEscapePressed: keyCatcher.forceActiveFocus()
               }

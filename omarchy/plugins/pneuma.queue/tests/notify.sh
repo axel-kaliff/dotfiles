@@ -2,8 +2,9 @@
 # queue.sh poll's desktop notices, sent to lib.sh's notify-send stub: one per
 # session at a permission prompt, per blocked session, per host whose sessions
 # wait at the limit, per quota window at 90 % or more and per open card, each
-# once while it lasts, but none for a card open at a poll with no file of the
-# last reply's keys (the first after a boot); none on a 304; one for two polls
+# once while it lasts (a failed or empty session listing ends none), but none
+# for a card open at a poll with no file of the last reply's keys (the first
+# after a boot); none on a 304; one for two polls
 # at once; a second when a condition ends and comes back; the host alone in the
 # body; under a test override never the notify-send on PATH; and one when a
 # session answers a message sent to it, without the message's text.
@@ -48,12 +49,30 @@ q r2d2 poll >/dev/null 8>&- &
 p1=$!
 q r2d2 poll >/dev/null 8>&- &
 p2=$!
-sleep 1 # both hold their reply and wait for the lock
+sleep 1 # both wait for the lock, before their request
 exec 8>&-
 wait $p1
 r1=$?
 wait $p2
 check "a newly blocked session, polled twice at once: both exit 0, one notice" "$r1 $? $(since "$n")" "0 0 $(line "demo-lane is blocked")"
+# Two monitors: one poll is slow to the lock (its flock waits 3 s first) while
+# a poll started after it announces a session blocked since.
+mkdir -p "$T/late/.local/bin"
+cp "$T/home/.local/bin/notify-send" "$T/late/.local/bin/"
+printf '#!/bin/sh\nsleep 3\nexec /usr/bin/flock "$@"\n' >"$T/late/.local/bin/flock"
+chmod +x "$T/late/.local/bin/flock"
+vary r2d2 sessions.json '.sessions[1].state = "working"'
+q r2d2 poll >/dev/null
+n=$(count)
+env HOME="$T/late" XDG_RUNTIME_DIR="$T/run" PATH="$T/late/.local/bin:$PATH" \
+  QUEUE_TEST_URL_r2d2="${URL[r2d2]}" QUEUE_TEST_TOKEN_FILE_r2d2="${TOKEN[r2d2]}" timeout 40 "$PLUGIN/queue.sh" r2d2 poll >/dev/null &
+late=$!
+sleep 1
+seed r2d2 sessions.json
+q r2d2 poll >/dev/null
+wait $late
+q r2d2 poll >/dev/null
+check "the slow poll ends last, then a poll with nothing changed: one notice in all" "$(since "$n")" "$(line "demo-lane is blocked")"
 
 echo "## 4. a condition that ends and comes back"
 seed r2d2 sessions.json
@@ -65,6 +84,22 @@ check "the prompt answered: no notice" "$(count)" "$n"
 seed r2d2 sessions.json
 q r2d2 poll >/dev/null
 check "a prompt again: one notice" "$(since "$n")" "$(line "sample-super waits: permission prompt")"
+n=$(count)
+vary r2d2 sessions.json '.sessions = []'
+q r2d2 poll >/dev/null
+seed r2d2 sessions.json
+q r2d2 poll >/dev/null
+check "an empty listing (a dashboard just restarted), then the same sessions: no notice" "$(count)" "$n"
+vary r2d2 sessions.json '.sessionsError = "claude agents failed" | .sessions |= .[4:]'
+q r2d2 poll >/dev/null
+seed r2d2 sessions.json
+q r2d2 poll >/dev/null
+check "a failed listing with only some sessions, then all again: no notice" "$(count)" "$n"
+vary r2d2 sessions.json '.sessions = [] | .quota[0].fiveHour.used = 50'
+q r2d2 poll >/dev/null
+seed r2d2 sessions.json
+q r2d2 poll >/dev/null
+check "  a quota window that fell under 90 % meanwhile and came back: its notice again, no session's" "$(since "$n")" "$(line "default: 5-hour use at 91 %")"
 
 echo "## 5. a quota window from 89.9 to 90 and on"
 n=$(count)

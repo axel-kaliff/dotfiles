@@ -1,6 +1,9 @@
 #!/bin/bash
-# One-key accept (a / Accept button) replaces the typed-run confirmation.
-# Fake server only.
+# One-key accept (a / Accept button) replaces the typed-run confirmation; a
+# card that a poll put in the place of the one shown, or a robot card that came
+# next after the user's own send, is accepted, or rejected by d d, only once
+# selected again (j/k, a click) or the panel reopened, and d d too waits 400 ms
+# after a card shows. Fake server only.
 source "$(dirname "$0")/lib.sh"
 guard
 pmode ok; pload fixture_empty.json   # pneuma's queue stays empty here
@@ -101,13 +104,13 @@ log "    held a: $(( $(nlog) - L )) presses reached the panel (the first, then a
 check "the held key auto-repeated" "$(( $(nlog) - L > 1 ))" 1
 check "holding a for 1.5 s accepts exactly one card" "$(nnew)" 1
 check "it is the card shown when a went down" "$(first)" "$(want_answer u1002 'In the README (recommended)')"
-mark; L=$(nlog); cur=$(st selectedId); $H/key.sh -k a -k a -k a; idle; sleep 0.6
+mark; L=$(nlog); cur=$(st selectedId); pick "$cur"; $H/key.sh -k a -k a -k a; idle; sleep 0.6
 entries $L
 check "three fast taps accept exactly one card" "$(nnew)" 1
 check "it is the card shown ($cur)" "$(since | head -1 | python3 -c 'import json,sys; print(json.loads(json.loads(sys.stdin.readline())["body"])["id"])')" "$cur"
 log "  -- two taps, the second timed to land just after the auto-advance"
 for G in 150 250 350 450; do
-  mark; L=$(nlog); cur=$(st selectedId)
+  mark; L=$(nlog); cur=$(st selectedId); pick "$cur"
   $H/key.sh -k a -s $G -k a; idle; sleep 0.6
   second=$($H/ipc.sh aLog | python3 -c 'import json,sys
 l = json.load(sys.stdin)[int(sys.argv[1]):]
@@ -120,6 +123,9 @@ entries $L
 check "a tap within 400 ms of the auto-advance posts nothing" "$(nnew) ${second%% *}" "1 guard"
 mark; next=$(st selectedId); k a; idle
 check "after 400 ms a accepts the next card ($next)" "$(nnew) $(since | head -1 | python3 -c 'import json,sys; print(json.loads(json.loads(sys.stdin.readline())["body"])["id"])')" "1 $next"
+log "  -- three ordinary cards in a row, one a each"
+fresh; mark; pick u1003; k a; idle; sleep 0.2; k a; idle; sleep 0.2; k a; idle
+check "a, a, a from u1003: it runs, then u1004 and u1005 are answered" "$(since | python3 -c 'import json,sys; print(" ".join(json.loads(json.loads(l)["body"])["id"] for l in sys.stdin))')" "u1003 u1004 u1005"
 
 log "## 5. server holds each post 5 s"
 mark; mode slow-post; pick u1012; k a
@@ -198,8 +204,53 @@ print("none" if e is None else "inflight" if e["sending"] else "guard %d %s" % (
 done
 entries $L
 check "the early tap on u1009 posts nothing (only u1008 ran)" "$(nnew) ${second%% *} ${second##* } $(first)" "1 guard r2d2/u1009 $(want_run u1008)"
+mark; k a; ret; click "$RB"; idle
+check "after 400 ms a, Enter and the Accept click on u1009 post nothing, and say why" "$(nnew) $(st note)" "0 The card changed. Read it again."
+k k; k j; sleep 0.5; k a; idle
+check "  selected again with k then j, a runs u1009" "$(nnew) $(first)" "1 $(want_run u1009)"
+log "  -- a poll settles u1008 while it is shown, and robot u1009 takes its place"
+fresh; mark; pick u1008
+curl -s -m 5 "http://127.0.0.1:18765/ctl/settle?id=u1008" >/dev/null; $H/ipc.sh refresh
+for _ in $(seq 20); do [[ $(st selectedId) == u1009 ]] && break; sleep 0.25; done; sleep 0.6
+k a; ret; click "$RB"; idle
+check "u1009 selected; 400 ms on, a, Enter and the Accept click post nothing, and say why" "$(st selectedId) $(nnew) $(st note)" "u1009 0 The card changed. Read it again."
+$H/ipc.sh close; sleep 0.4; openp; sleep 0.5; k a; idle
+check "  the panel reopened, a runs u1009" "$(nnew) $(first)" "1 $(want_run u1009)"
+log "  -- a tab switch keeps a swapped-in card changed"
+fresh; mark; pick u1008
+curl -s -m 5 "http://127.0.0.1:18765/ctl/settle?id=u1008" >/dev/null; $H/ipc.sh refresh
+for _ in $(seq 20); do [[ $(st selectedId) == u1009 ]] && break; sleep 0.25; done; sleep 0.6
+k l; k h; sleep 0.6; k a; ret; idle
+check "robot u1009 swapped in by a poll; l, h, then a and Enter 600 ms on post nothing, and say why" "$(st selectedId) $(nnew) $(st note)" "u1009 0 The card changed. Read it again."
+log "  -- a card the user's own accept settled comes back, and a poll swaps it out"
+fresh; pick u1003; k a; idle
+fresh; pick u1003
+curl -s -m 5 "http://127.0.0.1:18765/ctl/settle?id=u1003" >/dev/null; $H/ipc.sh refresh
+for _ in $(seq 20); do [[ $(st selectedId) == u1004 ]] && break; sleep 0.25; done; sleep 0.6
 mark; k a; idle
-check "after 400 ms a runs u1009" "$(nnew) $(first)" "1 $(want_run u1009)"
+check "u1004 swapped in by a poll, after u1003's own accept was used up: a posts nothing, and says why" "$(st selectedId) $(nnew) $(st note)" "u1004 0 The card changed. Read it again."
+log "  -- d d on a card that a poll put in place of the one shown"
+fresh; mark; pick u1008
+curl -s -m 5 "http://127.0.0.1:18765/ctl/settle?id=u1008" >/dev/null; $H/ipc.sh refresh
+for _ in $(seq 20); do [[ $(st selectedId) == u1009 ]] && break; sleep 0.25; done; sleep 0.6
+$H/key.sh -k d -s 150 -k d; sleep 0.5
+check "u1009 selected; d d 150 ms apart post nothing, and say why" "$(st selectedId) $(nnew) $(st note)" "u1009 0 The card changed. Read it again."
+$H/key.sh -k k -k j -k d -s 150 -k d; sleep 0.5
+check "  selected again with k then j, d d within 400 ms of that post nothing" "$(st selectedId) $(nnew)" "u1009 0"
+sleep 0.5; k dd; idle
+check "  d d once it has been shown 400 ms: rejected" "$(nnew) $(first)" '1 /api/queue/reject 200 {"id":"u1009"}'
+log "  -- a robot card that comes into an empty list"
+# only <fixture> <id>...: fixture.json with only those cards, as <fixture>.
+only() { python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); d["items"]=[c for c in d["items"] if c["id"] in sys.argv[3:]]; d["gates"]=[]; json.dump(d, open(sys.argv[2], "w"))' $S/fake/fixture.json "$S/fake/$1" "${@:2}"; }
+only fixture_s1_last.json u1008; only fixture_s1_robot.json u1009
+mode ok; load fixture_s1_last.json; $H/ipc.sh refresh; sleep 2; mark; pick u1008; k a; idle
+check "u1008, the last card, runs: none left, nothing selected" "$(nnew) $(st cards) [$(st selectedId)]" "1 0 []"
+load fixture_s1_robot.json; $H/ipc.sh refresh
+for _ in $(seq 20); do [[ $(st selectedId) == u1009 ]] && break; sleep 0.25; done; sleep 0.6
+mark; k a; ret; click "$RB"; idle
+check "robot u1009 comes by a poll and is selected; 400 ms on, a, Enter and Accept post nothing, and say why" "$(st selectedId) $(nnew) $(st note)" "u1009 0 The card changed. Read it again."
+sel u1009; sleep 0.5; k a; idle
+check "  its row clicked, a runs it" "$(nnew) $(first)" "1 $(want_run u1009)"
 log "  -- stale, another send in flight, and a changed robot card"
 fresh; mark; mode get-fail; $H/ipc.sh refresh; for _ in $(seq 20); do [[ $(st stale) == True ]] && break; sleep 0.25; done
 pick u1009; k a; click "$RB" 2>/dev/null
