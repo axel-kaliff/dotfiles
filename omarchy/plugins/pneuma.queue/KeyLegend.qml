@@ -6,25 +6,28 @@ import qs.Commons
 Item {
   id: root
 
-  property bool sessions: false
+  property int tab: 0
   property Tones ink
 
-  // Each key, what it does on the queue tab and on the sessions tab; "" where it does nothing.
+  // Each key, what it does on the queue, sessions and asks tabs; "" where it does nothing.
   readonly property var table: [
-    ["a", "accept: run the command, or send the answer", ""],
-    ["r", "mark the recommended option", ""],
-    ["1-9", "mark an option", ""],
-    ["d d", "reject the command", ""],
-    ["/  Tab", "write an answer", ""],
-    ["Return", "send the answer", "read the full answer (after a failure: retry)"],
-    ["j/k", "move through the cards and runs", "move; in the reader, a line"],
-    ["Space/b", "", "a page down/up in the reader"],
-    ["g/G", "", "the reader's top/end"],
-    ["y", "", "copy the whole answer"],
-    ["h/l", "switch tabs", "switch tabs"],
-    ["w", "open the web page", "open the web page"],
-    ["t", "switch the look", "switch the look"],
-    ["Esc", "close", "close the reader, else the panel"]
+    ["n", "write an ask for pneuma", "write an ask for pneuma", "write an ask (Return sends it)"],
+    ["a", "accept: run the command, or send the answer", "", ""],
+    ["r", "mark the recommended option", "", ""],
+    ["r r", "", "", "ask the selected ask again"],
+    ["1-9", "mark an option", "", ""],
+    ["d d", "reject the command", "", ""],
+    ["/  Tab", "write an answer", "", ""],
+    ["Return", "send the answer", "read the full answer (after a failure: retry)", "read the selected ask (after a failure: retry)"],
+    ["j/k", "move through the cards and runs", "move; in the reader, a line", "move; in the reader, a line"],
+    ["[  ]", "", "", "the reader's older/newer answer"],
+    ["Space/b", "", "a page down/up in the reader", "a page down/up in the reader"],
+    ["g/G", "", "the reader's top/end", "the reader's top/end"],
+    ["y", "", "copy the whole answer", "copy the answer shown"],
+    ["h/l", "switch tabs", "switch tabs", "switch tabs"],
+    ["w", "open the web page", "open the web page", "open the web page"],
+    ["t", "switch the look", "switch the look", "switch the look"],
+    ["Esc", "close", "close the reader, else the panel", "close the reader, else the panel"]
   ]
 
   Rectangle { anchors.fill: parent; color: root.ink.bg }
@@ -57,7 +60,7 @@ Item {
       }
     }
     Repeater {
-      model: root.table.filter(function (r) { return r[root.sessions ? 2 : 1] !== "" })
+      model: root.table.filter(function (r) { return r[root.tab + 1] !== "" })
       Row {
         id: line
         required property var modelData
@@ -71,7 +74,7 @@ Item {
           font.pixelSize: Style.font.body
         }
         Text {
-          text: line.modelData[root.sessions ? 2 : 1]
+          text: line.modelData[root.tab + 1]
           color: root.ink.text
           font.family: root.ink.serif
           font.pixelSize: Style.font.body

@@ -73,12 +73,13 @@ Panel {
   readonly property bool emptyState: entries.length === 0 && heard
   readonly property bool anyRunning: runs.some(function (r) { return r.status === "approved" })
 
-  // The tab shown: the sessions (Sessions.qml), else the cards. h/l switch it.
-  property bool sessionsTab: false
+  // The tab shown: 0 the cards, 1 the sessions (Sessions.qml), 2 the asks
+  // (Asks.qml). h/l switch it.
+  property int tab: 0
   // Sessions that need the user, on both hosts: the tab's count and the bar's tooltip.
   readonly property int needYou: sessionsView.needYou
   // The queue whose web page w opens: on the sessions tab the selected session's host.
-  readonly property var webQueue: sessionsTab && sessionsView.session
+  readonly property var webQueue: tab === 1 && sessionsView.session
     ? queues.filter(function (q) { return q.host === sessionsView.session.host })[0] : queue
 
   property int chosen: -1
@@ -117,6 +118,8 @@ Panel {
   property bool enterHeld: false
   // The same for t, so a held t switches the look once.
   property bool tHeld: false
+  // The same for r on the asks tab, so a held r never counts as the second r of r r.
+  property bool rHeld: false
   // The key legend (KeyLegend.qml) over the body, toggled by ?: while it shows,
   // the panel takes no key but ? and Esc, which put it away.
   property bool legend: false
@@ -239,22 +242,25 @@ Panel {
     typedOff = false
     if (opened) {
       // An open card brings the panel up on the queue tab, else on the tab used last.
-      if (cards.length > 0) sessionsTab = false
+      if (cards.length > 0) tab = 0
       if (cards.length === 0) selectedId = ""
       show()
+      asksView.changed = false
+      asksView.show()
       announce(unheralded.filter(function (r) { return Date.now() - root.stamp(r.result.at) < 60000 }))
       unheralded = []
-    } else { armed = false; aHeld = false; tHeld = false; enterHeld = false; legend = false; legendHeld = false; sessionsView.closeReader() }
+    } else { armed = false; aHeld = false; tHeld = false; rHeld = false; enterHeld = false; legend = false; legendHeld = false; sessionsView.closeReader(); asksView.closeReader(); focusKeys() }
   }
-  // A switch gives the keys back to the panel, so a hidden reply field cannot
-  // keep them; back on the queue tab the card waits 400 ms again, and a changed
-  // card stays changed.
-  onSessionsTabChanged: {
+  // A switch gives the keys back to the panel, so a hidden field cannot keep
+  // them; back on the queue tab the card waits 400 ms again, and a changed
+  // card stays changed; on the asks tab the selected ask waits 400 ms for r r.
+  onTabChanged: {
     keyCatcher.forceActiveFocus()
-    if (!sessionsTab) shownAt = Date.now()
+    if (tab === 0) shownAt = Date.now()
+    if (tab === 2) asksView.show()
   }
   // The legend hid the card: put away, it waits 400 ms again, as after a switch.
-  onLegendChanged: if (!legend) shownAt = Date.now()
+  onLegendChanged: if (!legend) { shownAt = Date.now(); asksView.show() }
 
   function markViewed() {
     var e = entries[indexOfId(selectedId)]
@@ -288,9 +294,11 @@ Panel {
   // The reply field gives the keys back before its answer goes, by Return or
   // by Send answer, so the card that comes next is no swap under it.
   function handBack() { typedOff = true; typedTimer.restart(); keyCatcher.forceActiveFocus() }
-  // Ends typedOff 1 s after the reply field's Return, or after the send it
-  // started settles (onPosted restarts it).
-  Timer { id: typedTimer; interval: 1000; onTriggered: if (!root.queues.some(function (q) { return q.sending !== "" })) root.typedOff = false }
+  // The keys to the panel, from a field that must not keep them.
+  function focusKeys() { keyCatcher.forceActiveFocus() }
+  // Ends typedOff 1 s after the reply or ask field's Return, or after the send
+  // it started settles (onPosted and onAskPosted restart it).
+  Timer { id: typedTimer; interval: 1000; onTriggered: if (!root.queues.some(function (q) { return q.sending !== "" || q.asking !== "" })) root.typedOff = false }
   // Each second while a queue is unreachable, for the countdown to its next try.
   Timer { interval: root.staleQueues.length > 0 ? 1000 : 30000; running: root.opened; repeat: true; onTriggered: root.now = Date.now() }
   // A selected running command counts its seconds.
@@ -456,6 +464,12 @@ Panel {
       // A try that starts or is scheduled restarts the countdown from now.
       function onNextTryAtChanged() { root.now = Date.now() }
       function onAnswerFetched(key, ok, reply) { sessionsView.fetched(modelData.host, key, ok, reply) }
+      function onAskPosted(again, ok, unsure, message) {
+        if (root.typedOff) typedTimer.restart()
+        if (ok) herald.show(again !== "" ? "Asked " + again + " again on pneuma" : "Ask sent to pneuma")
+        asksView.posted(again, ok, unsure, message)
+      }
+      function onAskFetched(id, ok, reply) { asksView.fetched(id, ok, reply) }
       function onRunsEnded(ended) {
         if (root.opened) root.announce(ended)
         else root.unheralded = root.unheralded.concat(ended)
@@ -480,35 +494,42 @@ Panel {
     PanelKeyCatcher {
       id: keyCatcher
       anchors.fill: parent
-      blocked: replyField.activeFocus || root.lost
+      blocked: replyField.activeFocus || asksView.fieldFocus || root.lost
       Keys.onReleased: function (event) {
         // Only d straight after d rejects: any other key, or a held d repeating, disarms.
         if (event.text !== "d" || event.isAutoRepeat) root.armed = false
+        // Only r straight after r asks again: any other key disarms.
+        if (event.text !== "r") asksView.armed = ""
         if (event.text === "a" && !event.isAutoRepeat) root.aHeld = false
         if (event.text === "t" && !event.isAutoRepeat) root.tHeld = false
+        if (event.text === "r" && !event.isAutoRepeat) root.rHeld = false
         // Any real release ends a held ?: its Shift can come up first, and then the key's release reads as / or +.
         if (!event.isAutoRepeat) root.legendHeld = false
         if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !event.isAutoRepeat) root.enterHeld = false
       }
-      // Esc first puts the key legend away, then closes the answer reader; with
+      // Esc first puts the key legend away, then closes the tab's reader; with
       // no card open it first puts a selected run away for the bonfire.
       onCloseRequested: {
         if (root.legend) root.legend = false
-        else if (root.sessionsTab && sessionsView.reading !== null) sessionsView.closeReader()
-        else if (!root.sessionsTab && root.cards.length === 0 && root.selectedId !== "") root.selectedId = ""
+        else if (root.tab === 1 && sessionsView.reading !== null) sessionsView.closeReader()
+        else if (root.tab === 2 && asksView.readingId !== "") asksView.closeReader()
+        else if (root.tab === 0 && root.cards.length === 0 && root.selectedId !== "") root.selectedId = ""
         else root.close()
       }
       // h/l (Left/Right) switch tabs; j/k move in the tab shown.
       onMoveRequested: function (dx, dy) {
         if (root.typedOff) { root.lost = true; return }
         if (root.legend) return
-        if (dx !== 0) root.sessionsTab = dx > 0
-        else if (root.sessionsTab) sessionsView.move(dy)
+        if (dx !== 0) root.tab = Math.max(0, Math.min(2, root.tab + dx))
+        else if (root.tab === 1) sessionsView.move(dy)
+        else if (root.tab === 2) asksView.move(dy)
         else root.move(dy)
       }
+      // On the asks tab Return reads, once per press, and not straight after the field's send.
       onReturnRequested: {
         if (root.legend) return
-        if (root.sessionsTab) sessionsView.read()
+        if (root.tab === 1) sessionsView.read()
+        else if (root.tab === 2) { if (!root.enterHeld && !root.typedOff) { root.enterHeld = true; asksView.read() } }
         else if (root.isQuestion && !root.enterHeld) { root.enterHeld = true; root.accept() }
       }
       // While the keys are locked, Esc only lifts the lock.
@@ -516,19 +537,27 @@ Panel {
         if (root.lost) root.lost = false
         else event.accepted = false
       }
-      // Space pages the answer reader down; elsewhere it is the catcher's.
+      // Space pages a reader down; elsewhere it is the catcher's.
       Keys.onSpacePressed: function (event) {
-        if (root.sessionsTab && sessionsView.reading !== null && !root.legend) sessionsView.turn(1)
+        if (root.tab === 1 && sessionsView.reading !== null && !root.legend) sessionsView.turn(1)
+        else if (root.tab === 2 && asksView.readingId !== "" && !root.legend) asksView.turn(1)
         else event.accepted = false
       }
-      onTabRequested: if (!root.legend && !root.sessionsTab && root.isQuestion && root.live) replyField.forceActiveFocus()
+      onTabRequested: if (!root.legend && root.tab === 0 && root.isQuestion && root.live) replyField.forceActiveFocus()
       onTextKey: function (text, modifiers) {
         if (modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
         if (root.typedOff) { root.lost = true; return }
         if (text === "?") { if (!root.legendHeld) { root.legendHeld = true; root.legend = !root.legend }; return }
         if (root.legend) return
-        // The queue's keys act on the queue tab only, the reader's on the sessions tab; w and t on both.
-        if (root.sessionsTab && text !== "w" && text !== "t") { sessionsView.key(text); return }
+        // n, on any tab: the asks tab, its field with the keys.
+        if (text === "n") { root.tab = 2; asksView.focusField(); return }
+        // The queue's keys act on the queue tab only, the readers' on their tabs; w and t on all.
+        if (root.tab === 1 && text !== "w" && text !== "t") { sessionsView.key(text); return }
+        if (root.tab === 2 && text !== "w" && text !== "t") {
+          if (text !== "r") asksView.key(text)
+          else if (!root.rHeld) { root.rHeld = true; asksView.reask() }
+          return
+        }
         if (text === "a") { if (!root.aHeld) { root.aHeld = true; root.accept() } }
         else if (text >= "1" && text <= "9") root.choose(Number(text) - 1)
         else if (text === "r") root.chooseRecommended()
@@ -599,18 +628,19 @@ Panel {
           spacing: Style.space(10)
 
           Diamond { anchors.verticalCenter: parent.verticalCenter; tint: tones.gold; size: Style.space(7) }
-          // Two tabs, the shown one in gold: the queue and its open cards, the
-          // sessions and those that need the user (! when a host could not list them).
+          // Three tabs, the shown one in gold: the queue and its open cards, the
+          // sessions and those that need the user (! when a host could not list
+          // them), the asks and a dot while one has an answer not read.
           Text {
             anchors.verticalCenter: parent.verticalCenter
             text: "QUEUE"
-            color: root.sessionsTab ? tones.ash : tones.gold
+            color: root.tab === 0 ? tones.gold : tones.ash
             font.family: tones.serif
             font.pixelSize: Style.font.subtitle
             font.letterSpacing: 4
-            TapHandler { onTapped: root.sessionsTab = false }
+            TapHandler { onTapped: root.tab = 0 }
           }
-          Kanji { visible: tones.eva && !root.sessionsTab; anchors.verticalCenter: parent.verticalCenter; text: "待ち行列"; color: tones.live }
+          Kanji { visible: tones.eva && root.tab === 0; anchors.verticalCenter: parent.verticalCenter; text: "待ち行列"; color: tones.live }
           Text {
             anchors.verticalCenter: parent.verticalCenter
             text: tones.eva ? String(root.cards.length).padStart(2, "0") : root.cards.length
@@ -622,13 +652,13 @@ Panel {
             anchors.verticalCenter: parent.verticalCenter
             leftPadding: Style.space(12)
             text: "SESSIONS"
-            color: root.sessionsTab ? tones.gold : tones.ash
+            color: root.tab === 1 ? tones.gold : tones.ash
             font.family: tones.serif
             font.pixelSize: Style.font.subtitle
             font.letterSpacing: 4
-            TapHandler { onTapped: root.sessionsTab = true }
+            TapHandler { onTapped: root.tab = 1 }
           }
-          Kanji { visible: tones.eva && root.sessionsTab; anchors.verticalCenter: parent.verticalCenter; text: "セッション"; color: tones.live }
+          Kanji { visible: tones.eva && root.tab === 1; anchors.verticalCenter: parent.verticalCenter; text: "セッション"; color: tones.live }
           Text {
             anchors.verticalCenter: parent.verticalCenter
             text: (tones.eva ? String(root.needYou).padStart(2, "0") : root.needYou)
@@ -636,6 +666,24 @@ Panel {
             color: root.needYou > 0 ? tones.soapstone : tones.ash
             font.family: tones.serif
             font.pixelSize: Style.font.subtitle
+          }
+          Text {
+            anchors.verticalCenter: parent.verticalCenter
+            leftPadding: Style.space(12)
+            text: "ASKS"
+            color: root.tab === 2 ? tones.gold : tones.ash
+            font.family: tones.serif
+            font.pixelSize: Style.font.subtitle
+            font.letterSpacing: 4
+            TapHandler { onTapped: root.tab = 2 }
+          }
+          Kanji { visible: tones.eva && root.tab === 2; anchors.verticalCenter: parent.verticalCenter; text: "問い"; color: tones.live }
+          Text {
+            visible: asksView.anyUnread
+            anchors.verticalCenter: parent.verticalCenter
+            text: "●"
+            color: tones.gold
+            font.pixelSize: Style.font.caption - 3
           }
           Text {
             visible: text !== ""
@@ -740,7 +788,7 @@ Panel {
         anchors.bottom: parent.bottom
 
         Row {
-          visible: !root.sessionsTab && !root.emptyState
+          visible: root.tab === 0 && !root.emptyState
           anchors.fill: parent
           spacing: 0
 
@@ -1451,7 +1499,7 @@ Panel {
         // over the whole body, or beside the runs while none is selected
         Column {
           id: rest
-          visible: !root.sessionsTab && root.entry === null && root.cards.length === 0 && root.heard
+          visible: root.tab === 0 && root.entry === null && root.cards.length === 0 && root.heard
           x: root.emptyState ? (parent.width - width) / 2 : detail.x + (detail.width - width) / 2
           anchors.verticalCenter: parent.verticalCenter
           spacing: Style.space(12)
@@ -1499,11 +1547,26 @@ Panel {
             font.family: tones.mono
             font.pixelSize: Style.font.caption
           }
+          Text {
+            anchors.horizontalCenter: parent.horizontalCenter
+            text: "n writes an ask for pneuma: a task or a question"
+            color: tones.muted
+            font.family: tones.serif
+            font.pixelSize: Style.font.body
+          }
         }
 
         Sessions {
           id: sessionsView
-          visible: root.sessionsTab
+          visible: root.tab === 1
+          anchors.fill: parent
+          panel: root
+          ink: tones
+        }
+
+        Asks {
+          id: asksView
+          visible: root.tab === 2
           anchors.fill: parent
           panel: root
           ink: tones
@@ -1512,7 +1575,7 @@ Panel {
         KeyLegend {
           visible: root.legend
           anchors.fill: parent
-          sessions: root.sessionsTab
+          tab: root.tab
           ink: tones
         }
       }

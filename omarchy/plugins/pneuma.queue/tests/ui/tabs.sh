@@ -1,6 +1,6 @@
 #!/bin/bash
-# The panel's two tabs: l and h (Right and Left) switch between QUEUE and
-# SESSIONS, the shown one's word in gold, the other's in ash, with the kanji
+# The panel's tabs: l and h (Right and Left) step through QUEUE, SESSIONS and
+# ASKS, the shown one's word in gold, the other's in ash, with the kanji
 # gloss beside the shown one in eva; on the sessions tab the queue's keys post
 # nothing and j/k move the sessions' selection, not the cards'; w and t work on
 # both; Esc closes; the panel opens on the queue tab while a card is open, else
@@ -43,9 +43,11 @@ check "SESSIONS gold, QUEUE ash" "$(words ash gold)" "QUEUE ash, SESSIONS gold"
 [[ $(eva) == True ]] && g="absent shown" || g="absent absent"
 check "the gloss beside SESSIONS in eva only" "$(glosses)" "$g"
 k l
-check "l again: still sessions" "$(tab)" sessions
-k h
-check "h: the queue tab, the sessions view hidden" "$(tab) $(ses 'print(d["shown"])')" "queue False"
+check "l again: the asks tab" "$(tab)" asks
+k l
+check "l on the last tab: still asks" "$(tab)" asks
+k h; k h
+check "h twice: the queue tab, the sessions view hidden" "$(tab) $(ses 'print(d["shown"])')" "queue False"
 $H/key.sh -k Right
 check "Right: sessions" "$(tab)" sessions
 $H/key.sh -k Left
@@ -81,7 +83,7 @@ log "## 4. Esc closes; with no card open the panel opens on the tab used last"
 k l; esc
 check "Esc on the sessions tab closes the panel" "$(st opened)" False
 both fixture_sessions_none.json fixture_empty.json
-k l; reopen
+[[ $(tab) == sessions ]] || k l; reopen
 check "no card open: reopens on the sessions tab" "$(tab)" sessions
 k h; reopen
 check "and on the queue tab when that was last" "$(tab)" queue
