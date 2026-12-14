@@ -23,7 +23,8 @@ Item {
   readonly property bool usable: queue !== null && !queue.stale
   readonly property bool fieldFocus: field.activeFocus
 
-  function stamp(t) { return panel.stamp(t) }
+  // A server time in ms, its fraction kept: a re-ask can come in the second of an answer.
+  function stamp(t) { var f = /\.\d+/.exec(t); return panel.stamp(t) + (f ? Number(f[0]) * 1000 : 0) }
   // A row's newest activity: its last ask or its last answer.
   function activity(a) { return Math.max(stamp(a.asked), a.answered !== "" ? stamp(a.answered) : 0) }
   // Waiting for an answer: none yet, or asked again since the last.
@@ -88,6 +89,7 @@ Item {
   // A user's selection (j/k, a click): the keys are the panel's again.
   function select(i) {
     if (i < 0 || i >= rows.length) return
+    if (field.activeFocus) panel.focusKeys()
     panel.lost = false
     panel.typedOff = false
     changed = false
@@ -104,10 +106,20 @@ Item {
     if (readingId !== "") scrollTo(readView.contentY + step * metrics.lineSpacing)
     else if (rows.length > 0) select(sel < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, sel + step)))
   }
-  // A new list keeps the selected ask wherever it moved. One that left hands
-  // the selection to the ask in its place, a changed ask, and closes its reader.
+  // A new list keeps the selected ask wherever it moved, and fetches it again
+  // when it is open and the list shows a newer answer than the reader's. One
+  // that left hands the selection to the ask in its place, a changed ask, and
+  // closes its reader.
   function keep() {
-    if (sel >= 0) { lastIndex = sel; list.positionViewAtIndex(sel, ListView.Contain); return }
+    if (sel >= 0) {
+      lastIndex = sel
+      list.positionViewAtIndex(sel, ListView.Contain)
+      if (record !== null) {
+        var last = record.answers[record.answers.length - 1]
+        if (ask.answered !== (last ? last.at : "")) queue.fetchAsk(readingId)
+      }
+      return
+    }
     if (readingId !== "") { closeReader(); if (panel.opened && visible) sayChanged() }
     selectedId = ""
     if (rows.length === 0) return
@@ -130,6 +142,7 @@ Item {
     armed = ""
     if (!usable) return
     if (queue.asking !== "") { error = "An ask is on its way to pneuma; r r again once it lands"; return }
+    if (unsure !== null) { error = "The last ask may have reached pneuma; r r again once its list shows whether it did"; return }
     error = ""
     queue.ask(id, "")
   }
@@ -137,13 +150,13 @@ Item {
   // --------------------------------------------------------------- sending
 
   property string error: ""
-  // The new ask in flight's text and start, so its success clears only an
-  // unchanged field.
+  // The new ask in flight's text, so its success clears only an unchanged
+  // field, and the ids of the asks listed when it began.
   property string sentText: ""
-  property double sentAt: 0
+  property var sentIds: []
   // A new ask whose post may have reached pneuma all the same (no reply in
-  // time, no connection), {title, at, polls}: Return sends nothing until the
-  // list shows it or two good polls have not.
+  // time, no connection), {title, listed, polls}: Return and r r send nothing
+  // until the list shows it or two good polls have not.
   property var unsure: null
 
   // UTF-8 bytes, as the dashboard counts them.
@@ -175,7 +188,7 @@ Item {
     panel.enterHeld = true
     panel.handBack()
     sentText = field.text
-    sentAt = Date.now()
+    sentIds = queue.asks.map(function (a) { return a.id })
     queue.ask("", sentText)
   }
 
@@ -189,18 +202,18 @@ Item {
     if (ok) { if (field.text === sentText) field.text = ""; return }
     if (!maybe) { error = message; return }
     error = message + "; Return sends again once pneuma's list shows whether it did"
-    unsure = { title: title(sentText), at: sentAt, polls: 0 }
+    unsure = { title: title(sentText), listed: sentIds, polls: 0 }
   }
 
-  // Each good poll settles an unsure ask: on the list (its title, asked since
-  // the post began), or, after two polls without it, the second of which
-  // began after the post failed, not sent.
+  // Each good poll settles an unsure ask: on the list (its title, on an ask
+  // not listed when the post began), or, after two polls without it, the
+  // second of which began after the post failed, not sent.
   Connections {
     target: root.queue
     function onLastGoodAtChanged() {
       if (root.unsure === null) return
       var u = root.unsure
-      var row = root.queue.asks.filter(function (a) { return a.title === u.title && root.stamp(a.asked) >= u.at - 1000 })[0]
+      var row = root.queue.asks.filter(function (a) { return a.title === u.title && u.listed.indexOf(a.id) < 0 })[0]
       if (!row && ++u.polls < 2) return
       root.unsure = null
       root.error = ""
@@ -309,11 +322,14 @@ Item {
         border.color: field.activeFocus ? root.ink.focus : root.ink.alpha(root.ink.border, 0.9)
       }
       onTextChanged: root.error = ""
+      // The n that gave the field the keys, held, types nothing until released.
       Keys.onPressed: function (event) {
+        if (event.text === "n" && event.isAutoRepeat && root.panel.nHeld) { event.accepted = true; return }
         if (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter) return
         event.accepted = true
         if (!event.isAutoRepeat) root.send()
       }
+      Keys.onReleased: function (event) { if (event.text === "n" && !event.isAutoRepeat) root.panel.nHeld = false }
       Keys.onEscapePressed: root.panel.focusKeys()
       // Disabled under the user's typing (pneuma went stale): the keys go back
       // to the panel, locked, so the rest of the sentence acts on nothing.
@@ -435,6 +451,7 @@ Item {
         Text {
           id: readName
           text: root.readingId
+          textFormat: Text.PlainText
           color: root.ink.text
           font.family: root.ink.serif
           font.pixelSize: Style.font.heading + 3
