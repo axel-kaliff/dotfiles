@@ -240,6 +240,7 @@ Panel {
       if (cards.length > 0) sessionsTab = false
       if (cards.length === 0) selectedId = ""
       show()
+      sessionsView.changed = false
       announce(unheralded.filter(function (r) { return Date.now() - root.stamp(r.result.at) < 60000 }))
       unheralded = []
     } else { armed = false; aHeld = false; tHeld = false; enterHeld = false; sessionsView.cutArmed = ""; sessionsView.closeReader(); focusKeys() }

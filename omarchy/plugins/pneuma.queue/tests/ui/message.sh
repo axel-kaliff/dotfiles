@@ -19,8 +19,10 @@
 # weekday too when not today), LIMIT without one, what the wait means in the
 # detail, and no field. The rest of a sentence typed after a poll drops the
 # session under the field, after the field turns off, or after the field's own
-# Return acts on nothing until Esc, and the text goes to no other session.
-# Fake servers only.
+# Return acts on nothing until Esc, and the text goes to no other session. A
+# session a poll puts under the selection takes no Return, m, i i or x until
+# j/k, a click or reopening, and the reader open on the one that left closes;
+# a click away and back disarms a first i. Fake servers only.
 source "$(dirname "$0")/lib.sh"
 guard
 
@@ -365,6 +367,46 @@ check "r2d2 unreachable under the field (shown, off), then 'just a moment': noth
 mode ok; $H/ipc.sh refresh; sleep 2
 check "  r2d2 back: the field on again, the keys still with the panel, locked" "$(fld 'print(d["on"])') $(keys) $(lock)" "True catcher shown"
 esc
+
+log "## 19. a session a poll puts under the selection takes no Return, m, i i or x until the user selects it"
+swapnote() { shown 'The session changed. Read it again.'; }
+# queue <text>: a message to sample-local, queued on pneuma.
+queue() { unqueue; both fixture_send.json fixture_send_pneuma.json; pick sample-local; fresh; $H/key.sh "$1"; $H/key.sh -k Return; sleep 1.5; $H/ipc.sh refresh; sleep 2; }
+# under: sample-cold selected, then a poll that drops it puts sample-local in its place.
+under() {
+  both fixture_send.json fixture_send_pneuma.json; pick sample-cold
+  load fixture_send_nocold.json; $H/ipc.sh refresh
+  for _ in $(seq 20); do [[ $(selname) == sample-local ]] && break; sleep 0.25; done
+}
+queue 'for sample-local'; under
+check "a poll drops sample-cold: sample-local, its message queued, in its place; the notice" "$(selname) $(text QUEUED | cut -c1-6) $(swapnote)" "sample-local QUEUED shown"
+$H/key.sh -k Return; sleep 1
+check "  Return: no reader; the notice" "$(reading) $(swapnote)" "False shown"
+[[ $(reading) == True ]] && esc
+under; k m; sleep 0.3
+check "  m: the keys stay with the panel; the notice" "$(keys) $(swapnote)" "catcher shown"
+[[ $(keys) == field ]] && esc
+under; s=$(sends $P); k i; k i; sleep 1.5
+check "  i i: nothing posted on pneuma; the notice" "$(($(sends $P) - s)) $(swapnote)" "0 shown"
+under; s=$(sends $P); k x; sleep 1.5
+check "  x: nothing posted on pneuma; the notice" "$(($(sends $P) - s)) $(swapnote)" "0 shown"
+k j; k k; sleep 0.3; s=$(sends $P); k x; sleep 1.5
+check "j, then k: sample-local selected by the user, and x cancels its message" "$(selname) $(($(sends $P) - s))" "sample-local 1"
+under; $H/ipc.sh close; sleep 0.6; openp; [[ $(st tab) == sessions ]] || k l
+k m; sleep 0.3
+check "the panel closed and reopened: m gives sample-local's field the keys" "$(selname) $(keys)" "sample-local field"
+esc
+queue 'again for sample-local'; s=$(sends $P)
+k i; click sample-cold; click sample-local; k i; sleep 0.8
+check "i, a click on another row and one back, i: nothing posted; the second i arms again" "$(($(sends $P) - s)) $(text 'i again')" "0 i again: cuts its turn"
+both fixture_send.json fixture_send_pneuma.json; pick sample-cold; $H/key.sh -k Return; sleep 1.5
+check "Return on sample-cold: its answer in the reader" "$(reading)" "True"
+load fixture_send_nocold.json; $H/ipc.sh refresh
+for _ in $(seq 20); do [[ $(reading) == False ]] && break; sleep 0.25; done; sleep 0.3
+check "  a poll drops sample-cold: the reader closes, sample-cold's name nowhere, sample-local's detail with the notice" \
+  "$(reading) $(shown sample-cold) $(selname) $(swapnote)" "False absent sample-local shown"
+[[ $(reading) == True ]] && esc
+unqueue
 
 k h  # the queue tab again, as the next suite expects
 check "harness log has no QML warnings" "$(qlog | grep -c .)" 0

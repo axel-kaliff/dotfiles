@@ -96,6 +96,10 @@ Item {
   // The message a first i armed, for 2 s: a second i cuts the session's turn.
   property string cutArmed: ""
   Timer { id: cutTimer; interval: 2000; onTriggered: root.cutArmed = "" }
+  // A session a poll put under the selection, not the user: x, i i, m and
+  // Return send nothing to it until j/k, a click or reopening the panel.
+  property bool changed: false
+  function sayChanged() { panel.say("The session changed. Read it again.") }
 
   // The text's size in UTF-8, as the dashboard counts it.
   function bytes(t) {
@@ -130,6 +134,7 @@ Item {
   // m: the field takes the keys, where it shows, its cursor at the end; a
   // message that failed gives its text back to an empty field.
   function focusField() {
+    if (changed) { sayChanged(); return }
     if (!canSend(session) || !fieldView.visible) return
     var m = session.sent
     if (m && m.state === "failed" && field.text === "") field.text = texts[m.id] || m.title
@@ -154,6 +159,7 @@ Item {
     return s !== null && s.sent && s.sent.state === "queued" && !stale(s) && queueOf(s).messaging === "" ? s : null
   }
   function interrupt() {
+    if (changed) { sayChanged(); return }
     var s = queued()
     if (!s) return
     if (cutArmed !== s.sent.id) { cutArmed = s.sent.id; cutTimer.restart(); return }
@@ -163,6 +169,7 @@ Item {
     queueOf(s).sendNow(s.sent.id)
   }
   function cancel() {
+    if (changed) { sayChanged(); return }
     var s = queued()
     if (!s) return
     note(keyOf(s), "")
@@ -260,8 +267,10 @@ Item {
   // ------------------------------------------------------------ selection
 
   property string selectedKey: ""
-  // Another session takes the keys from the field, which shows its own draft.
+  // Another session takes the keys from the field, which shows its own draft,
+  // and disarms a first i.
   onSelectedKeyChanged: {
+    cutArmed = ""
     if (field.activeFocus) panel.focusKeys()
     field.text = drafts[selectedKey] ? drafts[selectedKey].text : ""
   }
@@ -269,11 +278,13 @@ Item {
   readonly property int sel: rows.map(function (s) { return root.keyOf(s) }).indexOf(selectedKey)
   readonly property var session: sel >= 0 ? rows[sel] : null
 
-  // A user's selection (j/k, a click): the keys are the panel's, unlocked.
+  // A user's selection (j/k, a click): the keys are the panel's, unlocked,
+  // and the session is no changed one.
   function select(i) {
     panel.focusKeys()
     panel.lost = false
     panel.typedOff = false
+    changed = false
     place(i)
   }
   function place(i) {
@@ -287,10 +298,16 @@ Item {
     else if (rows.length > 0) select(Math.max(0, Math.min(rows.length - 1, sel + step)))
   }
   // A new list keeps the selected session, or the place of one that left it,
-  // in view.
+  // in view. The session in that place is a changed one, and the reader, open
+  // on the one that left, closes.
   function keep() {
     if (sel >= 0) list.positionViewAtIndex(sel, ListView.Contain)
-    else if (rows.length > 0) place(Math.min(lastIndex, rows.length - 1))
+    else if (rows.length > 0) {
+      place(Math.min(lastIndex, rows.length - 1))
+      changed = true
+      closeReader()
+      if (panel.opened && panel.sessionsTab) sayChanged()
+    }
   }
   onRowsChanged: Qt.callLater(keep)
 
@@ -306,6 +323,7 @@ Item {
   // Return: opens the selected session's answer, or fetches it again after a failure.
   function read() {
     if (reading === null) {
+      if (changed) { sayChanged(); return }
       if (!session || !session.answer) return
       reading = session
       markRead(session)
@@ -593,6 +611,17 @@ Item {
           font.family: root.ink.serif
           font.pixelSize: Style.font.body
           font.letterSpacing: 1
+        }
+        // The panel's notice (say), as the queue tab shows it under a card.
+        Text {
+          visible: text !== ""
+          width: parent.width
+          text: root.panel.note
+          textFormat: Text.PlainText
+          wrapMode: Text.Wrap
+          color: root.ink.muted
+          font.family: root.ink.serif
+          font.pixelSize: Style.font.body
         }
 
         Item { width: 1; height: Style.space(6) }
