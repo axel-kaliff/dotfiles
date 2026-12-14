@@ -9,7 +9,8 @@
 # which put it away and leave the panel open, the card waiting 400 ms again
 # and a changed card changed; ? is a character in the reply field, opens
 # nothing while the keys are locked, and locks them straight after the field's
-# own send. Fake servers only.
+# own send; no click or wheel turn reaches what the legend covers, a held ?
+# toggles it once, and a closed panel reopens without it. Fake servers only.
 source "$(dirname "$0")/lib.sh"
 guard
 
@@ -25,6 +26,8 @@ pick() { $H/key.sh $(printf -- '-k k %.0s' $(seq 9)); for _ in $(seq 9); do [[ $
 shown() { [[ $($H/ipc.sh where "$1") != none ]] && echo shown || echo absent; }
 colour() { $H/ipc.sh textInfo "$1" | python3 -c 'import json,sys; print(json.load(sys.stdin)["color"])'; }
 keys() { [[ $($H/ipc.sh focusItem) == TextField* ]] && echo field || echo panel; }
+# queue: the panel open on the queue tab, its keys on the panel, no legend, whatever the check before left.
+queue() { [[ $(st opened) == True ]] || openp; [[ $(keys) == field ]] && esc; [[ $(shown KEYS) == shown ]] && esc; [[ $(st tab) == queue ]] || k h; sleep 0.3; }
 waitread() { for _ in $(seq 40); do [[ $(rd 'print(d["text"] != "")') == True ]] && return 0; sleep 0.25; done; return 1; }
 fetches() { tail -n +$(($1 + 1)) $S/fake/gets.log | grep -c /api/answer; }
 # dbl <label>: a double click on the item showing that text.
@@ -48,6 +51,7 @@ log "## 1. the chip on the selected row"
 pick sample-super
 check "chip-shown: sample-super selected, its chip with the answer's size" "$(shown "$(chip sample-super)")" shown
 check "  one chip, in the focus tone" "$($H/ipc.sh count "$(chip sample-super)") $(colour 'Return  read answer')" "1 $($H/ipc.sh tone focus)"
+check "  as plain text (0)" "$($H/ipc.sh textInfo 'Return  read answer' | jq -r .format)" 0
 check "  in the row, in place of its cells" "$(ses 'print([r["texts"] for r in d["rows"] if r["selected"]][0])')" "['sample-super', '$(chip sample-super)']"
 pick ipsum-lane
 check "  a 64 KiB answer: 64.0 KB" "$(text 'Return  read answer')" "Return  read answer · 64.0 KB"
@@ -101,7 +105,15 @@ $H/key.sh '?'
 check "? again puts it away" "$(shown KEYS) $(st opened) $(st tab)" "absent True sessions"
 $H/key.sh '?'; esc; esc
 check "?, Esc, Esc: the legend goes, then the panel closes" "$(shown KEYS) $(st opened)" "absent False"
-openp; [[ $(st tab) == queue ]] || k h
+openp; k l; $H/key.sh '?'; $H/ipc.sh close; sleep 0.4; openp
+check "the panel closed and reopened with the legend shown: no legend" "$(shown KEYS) $(st opened)" "absent True"
+[[ $(st tab) == sessions ]] || k l
+pick ipsum-lane; $H/key.sh -k Return; waitread; $H/key.sh '?'
+$H/key.sh -k space; k j; k G; sleep 0.3
+check "over the 64 KiB answer's reader: Space, j and G leave it at the top" "$(shown KEYS) $(rd 'print(d["open"], d["top"])')" "shown True 0"
+esc; sleep 0.3
+check "  Esc puts the legend away only: the reader still open, the panel open" "$(shown KEYS) $(rd 'print(d["open"])') $(st opened)" "absent True True"
+esc; sleep 0.3; k h
 
 log "## 5. none of them makes a changed card the queue's to accept"
 sel u3003; sleep 0.5
@@ -134,6 +146,33 @@ sel u1007; sleep 0.5; k /; $H/key.sh -M ctrl a -m ctrl -k BackSpace; esc   # no 
 mark; sel u1011; sleep 0.5; k /; $H/key.sh -d 120 'yes' -k Return '?'; idle; sleep 0.6
 check "'yes', Enter, then ? at once on u1011: only the answer sent, no legend, the keys locked" "$(sent) $(shown KEYS) $(shown "$LOCK")" "answer:u1011 absent shown"
 esc; sleep 0.3
+
+log "## 7. over the legend, no click or wheel reaches the card"
+sel u1005; sleep 0.5; k /; $H/key.sh 'mid'; esc
+$H/key.sh '?'; mark
+vclick $($H/ipc.sh where mid) middle; sleep 0.5
+check "a middle click on question u1005's reply field under the legend: the field gets no keys" "$(keys) $(shown KEYS)" "panel shown"
+$H/key.sh -k Return; sleep 0.6
+check "  Return then: nothing posted" "$(nnew)" 0
+queue; sel u1005; sleep 0.3; k /; $H/key.sh -M ctrl a -m ctrl -k BackSpace; esc   # no draft left on u1005
+mode ok; load fixture_dry.json; $H/ipc.sh refresh; sleep 2; queue
+sel u8025; sleep 0.5
+PLATE='ACCEPTING THIS MOVES THE ROBOT'
+y0=$($H/ipc.sh where "$PLATE" | cut -d' ' -f2)
+check "robot card u8025: its plate wholly in view" "$(st selectedId) $($H/ipc.sh plate | jq -r .inView)" "u8025 true"
+$H/key.sh '?'
+vclick $($H/ipc.sh where "$PLATE") wheel 600; sleep 0.5
+check "a wheel over robot card u8025's long detail under the legend: no scroll" "$($H/ipc.sh where "$PLATE" | cut -d' ' -f2)" "$y0"
+esc; sleep 0.3
+check "  the legend put away: the robot plate wholly in view" "$(shown KEYS) $($H/ipc.sh plate | jq -r .inView)" "absent true"
+
+log "## 8. a held ? opens the legend once"
+queue
+$H/key.sh -P question -s 2000 -p question & held=$!
+sleep 1; seen=""; for _ in 1 2 3 4 5; do seen="$seen $(shown KEYS)"; sleep 0.1; done; wait $held
+check "? held 2 s: the legend shows throughout, and after" "$seen $(shown KEYS)" " shown shown shown shown shown shown"
+esc; sleep 0.3
+load fixture.json; $H/ipc.sh refresh; sleep 1
 
 check "harness log has no QML warnings" "$(qlog | grep -c .)" 0
 log "## end of answer hint and key legend: $(sed -n "$(grep -n "^## Answer hint and key legend" $R | tail -1 | cut -d: -f1),\$p" $R | grep -c '^  PASS ') PASS, $(sed -n "$(grep -n "^## Answer hint and key legend" $R | tail -1 | cut -d: -f1),\$p" $R | grep -c '^  FAIL ') FAIL"

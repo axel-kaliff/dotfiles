@@ -292,6 +292,7 @@ Item {
                 id: chip
                 anchors.centerIn: parent
                 text: row.modelData.answer ? "Return  read answer · " + root.size(row.modelData.answer.bytes) : ""
+                textFormat: Text.PlainText
                 color: root.ink.focus
                 font.family: root.ink.mono
                 font.pixelSize: Style.font.caption

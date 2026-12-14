@@ -44,7 +44,7 @@ restart() {
 openp() { $H/ipc.sh open; for _ in $(seq 20); do [[ $($H/ipc.sh focus) == true ]] && break; sleep 0.1; done; }
 # sel <host/id or id>: a bare id is r2d2's.
 sel() { local key=$1; [[ $key == */* ]] || key=r2d2/$key; [[ $($H/ipc.sh select "$key") == ok ]] || log "  FAIL  select $key: not on the list"; sleep 0.15; }
-# vclick <x> <y> [click|move|wheel <dy>]: a pointer event on the nested output (logical 1536x960).
+# vclick <x> <y> [click|middle|move|wheel <dy>]: a pointer event on the nested output (logical 1536x960).
 vclick() { WAYLAND_DISPLAY=$NEST VCLICK_LW=1536 VCLICK_LH=960 $W/vclick QLAPTOP "$@"; }
 click() { # click <button text>
   local xy; xy=$($H/ipc.sh where "$1"); [[ $xy == none ]] && { echo "no '$1' on screen"; return 1; }
