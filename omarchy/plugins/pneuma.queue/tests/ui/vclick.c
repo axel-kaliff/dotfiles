@@ -1,5 +1,5 @@
 // Test-only virtual pointer for the nested harness compositor.
-// usage: vclick <output-name> <x> <y> [click|move|wheel <dy>]   (x, y logical, on that output)
+// usage: vclick <output-name> <x> <y> [click|middle|move|wheel <dy>]   (x, y logical, on that output)
 #include <linux/input-event-codes.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -50,7 +50,7 @@ static uint32_t now_ms(void) {
 }
 
 int main(int argc, char **argv) {
-  if (argc < 4) { fprintf(stderr, "usage: vclick <output> <x> <y> [click|move|wheel <dy>]\n"); return 2; }
+  if (argc < 4) { fprintf(stderr, "usage: vclick <output> <x> <y> [click|middle|move|wheel <dy>]\n"); return 2; }
   struct wl_display *display = wl_display_connect(NULL);
   if (!display) { fprintf(stderr, "no display\n"); return 1; }
   struct wl_registry *registry = wl_display_get_registry(display);
@@ -75,12 +75,13 @@ int main(int argc, char **argv) {
   wl_display_roundtrip(display);
   usleep(60000);
   const char *action = argc > 4 ? argv[4] : "click";
-  if (!strcmp(action, "click")) {
-    zwlr_virtual_pointer_v1_button(p, now_ms(), BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED);
+  if (!strcmp(action, "click") || !strcmp(action, "middle")) {
+    uint32_t button = !strcmp(action, "middle") ? BTN_MIDDLE : BTN_LEFT;
+    zwlr_virtual_pointer_v1_button(p, now_ms(), button, WL_POINTER_BUTTON_STATE_PRESSED);
     zwlr_virtual_pointer_v1_frame(p);
     wl_display_roundtrip(display);
     usleep(40000);
-    zwlr_virtual_pointer_v1_button(p, now_ms(), BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED);
+    zwlr_virtual_pointer_v1_button(p, now_ms(), button, WL_POINTER_BUTTON_STATE_RELEASED);
     zwlr_virtual_pointer_v1_frame(p);
   } else if (!strcmp(action, "wheel") && argc > 5) {
     zwlr_virtual_pointer_v1_axis(p, now_ms(), WL_POINTER_AXIS_VERTICAL_SCROLL, wl_fixed_from_double(atof(argv[5])));

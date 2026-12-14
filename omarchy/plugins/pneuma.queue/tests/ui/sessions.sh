@@ -78,11 +78,14 @@ check "  its meters grey, the bar of the due window hidden" "$(ses 'print([(m["t
 check "pneuma spare, never read: — for both" "$(ses 'print("|".join(d["quota"][3]["texts"]))')" "pneuma spare|5h|—|7d|—|offline"
 
 log "## 5. a host that cannot be reached"
+# A laptop session with an answer selected: its chip stands in for its cells.
+k j; k j; k j; k j; k j
+check "adipiscing-local selected" "$(ses 'print([r["texts"][0] for r in d["rows"] if r["selected"]])')" "['adipiscing-local']"
 refake stop pneuma; $H/ipc.sh refresh; waitfor pneuma stale True; sleep 0.5
-check "pneuma's rows dim to 0.6, r2d2's stay at 1" "$(ses 'print(sorted(set((r["texts"][-1], r["opacity"]) for r in d["rows"])))')" "[('pneuma', 0.6), ('r2d2', 1)]"
-check "  and their states end in ?" "$(ses 'print(sorted(r["texts"][2] for r in d["rows"] if r["texts"][-1] == "pneuma"))')" "['STALLED?', 'stopped?']"
+check "pneuma's rows dim to 0.6, r2d2's stay at 1" "$(ses 'print(sorted(set((r["key"].split("/")[0], r["opacity"]) for r in d["rows"])))')" "[('pneuma', 0.6), ('r2d2', 1)]"
+check "  and every state shown on them ends in ?" "$(ses 's=[r["texts"] for r in d["rows"] if r["key"].startswith("pneuma/")]; print(len(s), sorted(set(t[2].endswith("?") for t in s if len(t) > 2)))')" "2 [True]"
 refake fixture_sessions_pneuma.json pneuma; pmode ok; $H/ipc.sh refresh; waitfor pneuma stale False; sleep 0.3
-check "back: no ?" "$(ses 'print(sorted(r["texts"][2] for r in d["rows"] if r["texts"][-1] == "pneuma"))')" "['STALLED', 'stopped']"
+check "back: none does" "$(ses 's=[r["texts"] for r in d["rows"] if r["key"].startswith("pneuma/")]; print(len(s), sorted(set(t[2].endswith("?") for t in s if len(t) > 2)))')" "2 [False]"
 
 log "## 6. a dashboard that could not list its sessions"
 python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); d["sessionsError"]="claude agents failed"; json.dump(d, open(sys.argv[2], "w"))' $S/fake/fixture_sessions.json $S/fake/fixture_sessions_err.json

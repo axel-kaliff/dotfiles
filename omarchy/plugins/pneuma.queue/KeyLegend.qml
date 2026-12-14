@@ -1,0 +1,82 @@
+import QtQuick
+import qs.Commons
+
+// The panel's keys, over its body while ? is on (Panel.qml): the shown tab's
+// column of one table. It takes the clicks meant for what it covers.
+Item {
+  id: root
+
+  property bool sessions: false
+  property Tones ink
+
+  // Each key, what it does on the queue tab and on the sessions tab; "" where it does nothing.
+  readonly property var table: [
+    ["a", "accept: run the command, or send the answer", ""],
+    ["r", "mark the recommended option", ""],
+    ["1-9", "mark an option", ""],
+    ["d d", "reject the command", ""],
+    ["/  Tab", "write an answer", ""],
+    ["Return", "send the answer", "read the full answer (after a failure: retry)"],
+    ["j/k", "move through the cards and runs", "move; in the reader, a line"],
+    ["Space/b", "", "a page down/up in the reader"],
+    ["g/G", "", "the reader's top/end"],
+    ["y", "", "copy the whole answer"],
+    ["h/l", "switch tabs", "switch tabs"],
+    ["w", "open the web page", "open the web page"],
+    ["t", "switch the look", "switch the look"],
+    ["Esc", "close", "close the reader, else the panel"]
+  ]
+
+  Rectangle { anchors.fill: parent; color: root.ink.bg }
+  // Every button and the wheel stop here: a middle click would focus (and paste
+  // into) the reply field under it, a wheel turn scroll the hidden detail.
+  MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: function (wheel) { wheel.accepted = true } }
+
+  Column {
+    anchors.centerIn: parent
+    spacing: Style.space(6)
+
+    Row {
+      spacing: Style.space(12)
+      leftPadding: Style.space(78)
+      bottomPadding: Style.space(6)
+      Text {
+        id: heading
+        text: "KEYS"
+        color: root.ink.gold
+        font.family: root.ink.serif
+        font.pixelSize: Style.font.subtitle
+        font.letterSpacing: 4
+      }
+      Text {
+        anchors.baseline: heading.baseline
+        text: "? or Esc closes"
+        color: root.ink.ash
+        font.family: root.ink.mono
+        font.pixelSize: Style.font.caption
+      }
+    }
+    Repeater {
+      model: root.table.filter(function (r) { return r[root.sessions ? 2 : 1] !== "" })
+      Row {
+        id: line
+        required property var modelData
+        spacing: Style.space(14)
+        Text {
+          width: Style.space(64)
+          horizontalAlignment: Text.AlignRight
+          text: line.modelData[0]
+          color: root.ink.focus
+          font.family: root.ink.mono
+          font.pixelSize: Style.font.body
+        }
+        Text {
+          text: line.modelData[root.sessions ? 2 : 1]
+          color: root.ink.text
+          font.family: root.ink.serif
+          font.pixelSize: Style.font.body
+        }
+      }
+    }
+  }
+}

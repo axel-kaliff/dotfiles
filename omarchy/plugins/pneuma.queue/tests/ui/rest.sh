@@ -30,7 +30,7 @@ check "nothing selected on open" "[$(st selectedId)] $(st count) $(st runs)" "[]
 check "RUNS listed on the left" "$(shown RUNS)" shown
 check "bonfire shown, lit and animating" "$(bf visible running lit)" "True True True"
 check "bonfire sits right of the full-body position (in the detail pane)" "$(( $(bf x) > full + 50 ))" 1
-check "NOTHING TO DECIDE with the j/k hint" "$(shown "$(idleword)") $(shown 'j/k runs  ·  w web page  ·  t theme  ·  Esc close')" "shown shown"
+check "NOTHING TO DECIDE with the j/k hint" "$(shown "$(idleword)") $(shown 'j/k runs  ·  w web page  ·  t theme  ·  Esc close  ·  ? keys')" "shown shown"
 k a; k dd; ret; k 1; k 2; k r; k a
 check "a, d d, Enter, 1, 2, r post nothing" "$(nnew)" 0
 check "still nothing selected" "[$(st selectedId)]" "[]"
@@ -39,7 +39,7 @@ log "## 2. j selects the first run; Esc, Esc"
 k j
 check "j selects the first run and shows its detail" "$(st selectedId) $(st run)" "u7001 u7001"
 check "the bonfire is hidden and stops" "$(bf visible running)" "False False"
-check "the run footer says Esc goes back" "$(shown 'w web  ·  j/k move  ·  Esc back')" shown
+check "the run footer says Esc goes back" "$(shown 'w web  ·  j/k move  ·  Esc back  ·  ? keys')" shown
 $H/shot.sh J2-rest-run-selected 990x720+935+30 >/dev/null
 esc
 check "Esc deselects and the bonfire returns" "[$(st selectedId)] $(st opened) $(bf visible running)" "[] True True True"
@@ -72,11 +72,11 @@ reload fixture_idle.json; reopen
 mode get-fail; $H/ipc.sh refresh; for _ in $(seq 20); do [[ $(st stale) == True ]] && break; sleep 0.25; done; sleep 0.5
 reason=$(st reason)
 check "stale, runs still listed, cold bonfire beside them" "$(st stale) $(shown RUNS) $(bf visible lit)" "True shown True False"
-check "CAN'T REACH THE QUEUE and the host's reason" "$(shown "CAN'T REACH THE QUEUE") $(shown "r2d2: $reason  ·  j/k runs  ·  w web page  ·  t theme  ·  Esc close")" "shown shown"
+check "CAN'T REACH THE QUEUE and the host's reason" "$(shown "CAN'T REACH THE QUEUE") $(shown "r2d2: $reason  ·  j/k runs  ·  w web page  ·  t theme  ·  Esc close  ·  ? keys")" "shown shown"
 $H/shot.sh J3-rest-runs-stale 990x720+935+30 >/dev/null
 mode ok; reload fixture_empty.json; reopen
 mode get-fail; $H/ipc.sh refresh; for _ in $(seq 20); do [[ $(st stale) == True ]] && break; sleep 0.25; done; sleep 0.5
-check "stale with no runs: full-body cold bonfire and the reason" "$(st emptyState) $(bf visible lit) $(( $(bf x) == full )) $(shown "r2d2: $(st reason)  ·  w web page  ·  t theme  ·  Esc close")" "True True False 1 shown"
+check "stale with no runs: full-body cold bonfire and the reason" "$(st emptyState) $(bf visible lit) $(( $(bf x) == full )) $(shown "r2d2: $(st reason)  ·  w web page  ·  t theme  ·  Esc close  ·  ? keys")" "True True False 1 shown"
 $H/shot.sh J4-rest-empty-stale 990x720+935+30 >/dev/null
 mode ok; $H/ipc.sh refresh; sleep 2
 

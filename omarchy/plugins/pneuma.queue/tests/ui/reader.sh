@@ -55,16 +55,16 @@ n=$(grep -c . $S/fake/gets.log)
 $H/key.sh -k Return; sleep 1
 check "Return on a session with no answer: no reader, no fetch" "$(rd 'print(d["open"])') $(tail -n +$((n + 1)) $S/fake/gets.log | grep -c /api/answer)" "False 0"
 pick sit-lane
-check "a session with an answer: the hint offers Return" "$(like 'Return read  ·  j/k move.*' "$(text 'Return read')")" yes
+check "a session with an answer: the hint offers Return" "$(shown 'Return reads the full answer')" shown
 
 log "## 2. markup shows as typed"
 n=$(grep -c . $S/fake/gets.log)
 $H/key.sh -k Return; waitread
-check "Return opens the reader on sit-lane, the list and detail hidden" "$(rd 'print(d["open"])') $(shown 'Return read  ·  j/k move  ·  h/l tabs  ·  w web  ·  t theme  ·  Esc close')" "True absent"
+check "Return opens the reader on sit-lane, the list and detail hidden" "$(rd 'print(d["open"])') $(shown 'Return reads the full answer')" "True absent"
 rd 'sys.stdout.write(d["text"])' > $W/shown.txt
 check "the text is the answer as written: <img>, <b>, &amp; and the markdown image as characters" "$(same $S/fake $KSIT $W/shown.txt)" same
 check "the header: name, host; time, size, lines" "$(rd 'print(d["texts"][:2])') $(like '[0-9]{2}:[0-9]{2} · 0\.[0-9] KB · line 1-[0-9]+ of [0-9]+' "$(head2)")" "['sit-lane', 'r2d2'] yes"
-check "the footer names the keys" "$(shown 'j/k line  ·  Space/b page  ·  g/G top/end  ·  y copy all  ·  Esc back')" shown
+check "the footer names the keys" "$(shown 'j/k line  ·  Space/b page  ·  g/G top/end  ·  y copy all  ·  Esc back  ·  ? keys')" shown
 check "the fake saw only API calls: the answer once, nothing for the image links" \
   "$(tail -n +$((n + 1)) $S/fake/gets.log | python3 -c 'import json,sys; p=[json.loads(l)["path"] for l in sys.stdin]; print(all(x.split("?")[0] in ("/api/answer", "/api/widget") for x in p), sum("/api/answer" in x for x in p), sum("canary" in x for x in p))')" \
   "True 1 0"

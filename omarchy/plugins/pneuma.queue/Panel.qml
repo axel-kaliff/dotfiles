@@ -120,6 +120,11 @@ Panel {
   property bool enterHeld: false
   // The same for t, so a held t switches the look once.
   property bool tHeld: false
+  // The key legend (KeyLegend.qml) over the body, toggled by ?: while it shows,
+  // the panel takes no key but ? and Esc, which put it away.
+  property bool legend: false
+  // The same as tHeld for ?, so a held ? toggles the legend once.
+  property bool legendHeld: false
 
   // Failed runs the user has selected, which lose their dot.
   property var viewed: ({})
@@ -243,7 +248,7 @@ Panel {
       sessionsView.changed = false
       announce(unheralded.filter(function (r) { return Date.now() - root.stamp(r.result.at) < 60000 }))
       unheralded = []
-    } else { armed = false; aHeld = false; tHeld = false; enterHeld = false; sessionsView.cutArmed = ""; sessionsView.closeReader(); focusKeys() }
+    } else { armed = false; aHeld = false; tHeld = false; enterHeld = false; legend = false; legendHeld = false; sessionsView.cutArmed = ""; sessionsView.closeReader(); focusKeys() }
   }
   // A switch gives the keys back to the panel, so a hidden reply field cannot
   // keep them; back on the queue tab the card waits 400 ms again, and a changed
@@ -252,6 +257,8 @@ Panel {
     keyCatcher.forceActiveFocus()
     if (!sessionsTab) shownAt = Date.now()
   }
+  // The legend hid the card: put away, it waits 400 ms again, as after a switch.
+  onLegendChanged: if (!legend) shownAt = Date.now()
 
   function markViewed() {
     var e = entries[indexOfId(selectedId)]
@@ -489,24 +496,30 @@ Panel {
         if (event.text !== "i" || event.isAutoRepeat) sessionsView.cutArmed = ""
         if (event.text === "a" && !event.isAutoRepeat) root.aHeld = false
         if (event.text === "t" && !event.isAutoRepeat) root.tHeld = false
+        // Any real release ends a held ?: its Shift can come up first, and then the key's release reads as / or +.
+        if (!event.isAutoRepeat) root.legendHeld = false
         if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !event.isAutoRepeat) root.enterHeld = false
       }
-      // Esc first closes the answer reader; with no card open it first puts a
-      // selected run away for the bonfire.
+      // Esc first puts the key legend away, then closes the answer reader; with
+      // no card open it first puts a selected run away for the bonfire.
       onCloseRequested: {
-        if (root.sessionsTab && sessionsView.reading !== null) sessionsView.closeReader()
+        if (root.legend) root.legend = false
+        else if (root.sessionsTab && sessionsView.reading !== null) sessionsView.closeReader()
         else if (!root.sessionsTab && root.cards.length === 0 && root.selectedId !== "") root.selectedId = ""
         else root.close()
       }
       // h/l (Left/Right) switch tabs; j/k move in the tab shown.
       onMoveRequested: function (dx, dy) {
         if (root.typedOff) { root.lost = true; return }
+        if (root.legend) return
         if (dx !== 0) root.sessionsTab = dx > 0
         else if (root.sessionsTab) sessionsView.move(dy)
         else root.move(dy)
       }
       onReturnRequested: {
-        if (root.sessionsTab) { if (root.typedOff) root.lost = true; else sessionsView.read() }
+        if (root.sessionsTab && root.typedOff) { root.lost = true; return }
+        if (root.legend) return
+        if (root.sessionsTab) sessionsView.read()
         else if (root.isQuestion && !root.enterHeld) { root.enterHeld = true; root.accept() }
       }
       // While the keys are locked, Esc only lifts the lock.
@@ -517,15 +530,17 @@ Panel {
       // Space pages the answer reader down, unless the keys are locked or just
       // given back from a send; elsewhere it is the catcher's.
       Keys.onSpacePressed: function (event) {
-        if (root.sessionsTab && sessionsView.reading !== null && !root.lost && !root.typedOff) sessionsView.turn(1)
+        if (root.sessionsTab && sessionsView.reading !== null && !root.lost && !root.typedOff && !root.legend) sessionsView.turn(1)
         else event.accepted = false
       }
-      onTabRequested: if (!root.sessionsTab && root.isQuestion && root.live) replyField.forceActiveFocus()
+      onTabRequested: if (!root.legend && !root.sessionsTab && root.isQuestion && root.live) replyField.forceActiveFocus()
       // x (and Delete) cancels the selected session's queued message, on the sessions tab only.
       onDeleteRequested: { if (root.typedOff) root.lost = true; else if (root.sessionsTab) sessionsView.cancel() }
       onTextKey: function (text, modifiers) {
         if (modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
         if (root.typedOff) { root.lost = true; return }
+        if (text === "?") { if (!root.legendHeld) { root.legendHeld = true; root.legend = !root.legend }; return }
+        if (root.legend) return
         // The queue's keys act on the queue tab only, the reader's on the sessions tab; w and t on both.
         if (root.sessionsTab && text !== "w" && text !== "t") { sessionsView.key(text); return }
         if (text === "a") { if (!root.aHeld) { root.aHeld = true; root.accept() } }
@@ -1434,10 +1449,10 @@ Panel {
               Text {
                 width: parent.width
                 wrapMode: Text.Wrap
-                text: root.run !== null ? "w web  ·  j/k move  ·  Esc " + (root.cards.length === 0 ? "back" : "close")
-                  : root.isQuestion ? "a or Enter send  ·  1-9 or r mark  ·  / write  ·  w web  ·  Esc close"
-                  : root.isRobot ? "a accept (moves the robot, runs on " + root.card.host + ")  ·  d d reject  ·  w web  ·  Esc close"
-                  : root.card ? "a accept (runs it now on " + root.card.host + ")  ·  d d reject  ·  w web  ·  Esc close" : ""
+                text: root.run !== null ? "w web  ·  j/k move  ·  Esc " + (root.cards.length === 0 ? "back" : "close") + "  ·  ? keys"
+                  : root.isQuestion ? "a or Enter send  ·  1-9 or r mark  ·  / write  ·  w web  ·  Esc close  ·  ? keys"
+                  : root.isRobot ? "a accept (moves the robot, runs on " + root.card.host + ")  ·  d d reject  ·  w web  ·  Esc close  ·  ? keys"
+                  : root.card ? "a accept (runs it now on " + root.card.host + ")  ·  d d reject  ·  w web  ·  Esc close  ·  ? keys" : ""
                 color: tones.ash
                 font.family: tones.mono
                 font.pixelSize: Style.font.caption
@@ -1492,7 +1507,7 @@ Panel {
           }
           Text {
             anchors.horizontalCenter: parent.horizontalCenter
-            text: root.staleQueues.map(function (q) { return q.host + ": " + q.reason + "  ·  " }).join("") + (root.runs.length > 0 ? "j/k runs  ·  " : "") + "w web page  ·  t theme  ·  Esc close"
+            text: root.staleQueues.map(function (q) { return q.host + ": " + q.reason + "  ·  " }).join("") + (root.runs.length > 0 ? "j/k runs  ·  " : "") + "w web page  ·  t theme  ·  Esc close  ·  ? keys"
             textFormat: Text.PlainText
             color: tones.ash
             font.family: tones.mono
@@ -1505,6 +1520,13 @@ Panel {
           visible: root.sessionsTab
           anchors.fill: parent
           panel: root
+          ink: tones
+        }
+
+        KeyLegend {
+          visible: root.legend
+          anchors.fill: parent
+          sessions: root.sessionsTab
           ink: tones
         }
       }

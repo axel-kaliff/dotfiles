@@ -64,14 +64,16 @@ both fixture_send.json fixture_send_pneuma.json
 log "## 1. m gives the field the keys on a session that can take a message"
 pick sample-warm
 check "sample-warm: the field shows, on and empty, named for the session" "$(fld 'print(d["shown"], d["on"], repr(d["text"]), d["placeholder"])')" "True True '' Message sample-warm"
-check "  the keys with the panel; the hint offers m" "$(keys) $(like 'm message  ·  Return read  ·  j/k move.*' "$(text 'm message')")" "catcher yes"
+check "  the keys with the panel; the hint offers m, its own line Return" "$(keys) $(text 'm message') | $(shown 'Return reads the full answer')" \
+  "catcher m message  ·  j/k move  ·  h/l tabs  ·  w web  ·  t theme  ·  Esc close  ·  ? keys | shown"
 k m
 check "m: the field has the keys" "$(keys) $(fld 'print(d["focus"])')" "field True"
 check "  the hint says what Return does there" "$(shown 'Return send  ·  Shift+Return new line  ·  Esc keys')" shown
 esc
 check "Esc: the keys back with the panel" "$(keys)" catcher
+check "a terminal session: its role word term on its row" "$(row sample-term | cut -d'|' -f2)" term
 pick sample-term
-check "a terminal session: its role word term, no field, and why" "$(row sample-term | cut -d'|' -f2) $(fld 'print(d["shown"])') $(shown 'TERMINAL SESSION · type in its terminal')" "term False shown"
+check "  selected: its chip in place of the cells, no field, and why in the detail" "$(row sample-term | cut -d'|' -f2 | cut -c1-19) $(fld 'print(d["shown"])') $(shown 'TERMINAL SESSION · type in its terminal')" "Return  read answer False shown"
 k m
 check "  m does nothing there" "$(keys)" catcher
 pick sample-limit
