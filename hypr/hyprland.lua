@@ -71,10 +71,12 @@ o.window({ class = "org.mozilla.thunderbird_esr", initial_title = "^$" }, { floa
 -- Not silent: opening one, or a Thunderbird compose window, takes you there
 -- rather than opening it out of sight. Every Obsidian window shares one class,
 -- so the obsidian-work vault is told apart by the title, which names it from
--- the moment it opens.
-hl.window_rule({ match = { class = "com.slack.Slack" }, tag = "+home9" })
-hl.window_rule({ match = { class = "org.mozilla.thunderbird_esr" }, tag = "+home8" })
-hl.window_rule({ match = { class = "md.obsidian.Obsidian", initial_title = ".*obsidian-work - Obsidian.*" }, tag = "+home7" })
+-- the moment it opens. Each opens unfocused, so where it first maps it takes
+-- over no fullscreen or maximized window (misc:on_focus_under_fullscreen) and
+-- at login it takes no keyboard focus; the hook focuses it when it follows.
+hl.window_rule({ match = { class = "com.slack.Slack" }, tag = "+home9", no_initial_focus = true })
+hl.window_rule({ match = { class = "org.mozilla.thunderbird_esr" }, tag = "+home8", no_initial_focus = true })
+hl.window_rule({ match = { class = "md.obsidian.Obsidian", initial_title = ".*obsidian-work - Obsidian.*" }, tag = "+home7", no_initial_focus = true })
 
 -- All three also open at login, where following them would leave the view on
 -- whichever started last, so for the first minute after Hyprland starts they
@@ -92,6 +94,7 @@ hl.on("window.open", function(window)
     if slot then
       local id = o.workspaces.workspace_id(hl.get_active_monitor(), tonumber(slot))
       hl.dispatch(hl.dsp.window.move({ workspace = tostring(id), follow = follow, window = window }))
+      if follow then hl.dispatch(hl.dsp.focus({ window = window })) end
     end
   end
 end)
