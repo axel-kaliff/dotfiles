@@ -1,12 +1,9 @@
 [Unit]
-Description=Start the local super-O when none is alive
+Description=Offer the local super-O as a start card when none is alive
 
 [Service]
 Type=oneshot
-# The first claude --bg starts the claude daemon inside this unit's cgroup; every background session lives there
-# afterwards, so stopping the unit must not kill the cgroup.
-KillMode=process
-ExecStart=%h/.local/share/hq-local/start.sh
+ExecStart=%h/.local/share/hq-local/offer.sh
 
 [Install]
 WantedBy=graphical-session.target
