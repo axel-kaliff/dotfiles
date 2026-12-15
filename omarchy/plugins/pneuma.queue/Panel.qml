@@ -721,7 +721,7 @@ Panel {
             font.pixelSize: Style.font.caption
             font.letterSpacing: 2
           }
-          // While the keys are locked: in the header, on either tab and over any list.
+          // While the keys are locked: in the header, on any tab and over any list.
           Text {
             visible: root.lost
             anchors.verticalCenter: parent.verticalCenter

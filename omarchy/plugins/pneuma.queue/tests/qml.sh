@@ -7,7 +7,8 @@
 # it is up but slow the cached view stale until the first poll returns, a poll
 # that fails before the cache is read keeping its reason and count, and a
 # message: one post at a time, its outcome, an interrupt and a cancel, and a
-# retry after a lost reply that makes no second message.
+# retry after a lost reply that makes no second message, and an ask: one post
+# at a time and its outcome.
 source "$(dirname "$0")/lib.sh"
 fake r2d2
 seed r2d2 sessions.json
