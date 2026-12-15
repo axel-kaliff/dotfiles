@@ -100,6 +100,9 @@ check "  n writes, r r asks again, [ ] step the answers" \
   "$(shown 'write an ask (Return sends it)') $(shown 'ask the selected ask again') $(shown "the reader's older/newer answer")" "shown shown shown"
 k n
 check "n-legend: n under the legend: the legend stays, the field gets no keys" "$(shown KEYS) $(keys) $(tab)" "shown panel asks"
+$H/key.sh -P question -P Return -p question -s 1500 -p Return; sleep 0.5
+check "legend-held: Return down before ?'s release, and held: no reader" "$(shown KEYS) $(reading)" "absent -"
+$H/key.sh '?'
 esc; toqueue; $H/key.sh '?'
 check "legend-queue: on the queue tab, n writes an ask for pneuma" "$(shown n) $(shown 'write an ask for pneuma')" "shown shown"
 esc; k l; $H/key.sh '?'
