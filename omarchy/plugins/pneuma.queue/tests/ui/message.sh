@@ -76,6 +76,7 @@ check "  the keys with the panel; the hint offers m, its own line Return" "$(key
 k m
 check "m: the field has the keys" "$(keys) $(fld 'print(d["focus"])')" "field True"
 check "  the hint says what Return does there" "$(shown 'Return send  ·  Shift+Return new line  ·  Esc keys')" shown
+check "  the line that Return reads the full answer goes blank" "$($H/ipc.sh textInfo 'Return reads the full answer' | jq -r .opacity)" 0
 esc
 check "Esc: the keys back with the panel" "$(keys)" catcher
 check "a terminal session: its role word term on its row" "$(row sample-term | cut -d'|' -f2)" term

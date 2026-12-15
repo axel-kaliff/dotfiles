@@ -473,7 +473,7 @@ ShellRoot {
       return t ? String(t[name]) : "none"
     }
     // The first visible text item whose text starts with `prefix`: its text, format,
-    // colour, wrap and fit in its column, and where it sits among the column's visible
+    // colour, opacity, wrap and fit in its column, and where it sits among the column's visible
     // items next to the robot warning plate (-1 when there is none).
     function textInfo(prefix: string): string {
       var found = null
@@ -495,7 +495,7 @@ ShellRoot {
       var shown = (found.parent.children || []).filter(function (c) { return c.visible && c.height > 0 })
       var plate = -1
       for (var i = 0; i < shown.length; i++) if (holds(shown[i], "ACCEPTING THIS MOVES THE ROBOT")) plate = i
-      return JSON.stringify({ text: found.text, format: found.textFormat, color: String(found.color), lines: found.lineCount,
+      return JSON.stringify({ text: found.text, format: found.textFormat, color: String(found.color), opacity: found.opacity, lines: found.lineCount,
         width: Math.round(found.width), contentWidth: Math.round(found.contentWidth), x: Math.round(found.x),
         columnWidth: Math.round(found.parent.width), index: shown.indexOf(found), plate: plate })
     }
