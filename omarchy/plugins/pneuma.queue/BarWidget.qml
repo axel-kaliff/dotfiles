@@ -29,12 +29,11 @@ BarWidget {
     target.bar = root.bar
     target.anchorItem = button
     target.hostWidget = root
-    target.queues = root.queues
   }
 
-  readonly property var queues: [r2d2, pneuma]
-  readonly property int count: r2d2.count + pneuma.count
-  readonly property var staleHosts: queues.filter(function (q) { return q.stale }).map(function (q) { return q.host })
+  readonly property var queues: Store.queues
+  readonly property int count: Store.count
+  readonly property var staleHosts: Store.staleQueues.map(function (q) { return q.host })
   // Sessions on either host that need the user (the panel's NEEDS YOU group).
   readonly property int needYou: panelLoader.item ? panelLoader.item.needYou : 0
 
@@ -62,18 +61,6 @@ BarWidget {
 
   onBarChanged: injectPanel()
 
-  Queue {
-    id: r2d2
-    host: "r2d2"
-    panelOpen: root.opened
-  }
-
-  Queue {
-    id: pneuma
-    host: "pneuma"
-    panelOpen: root.opened
-  }
-
   Loader {
     id: panelLoader
     active: true
@@ -99,7 +86,7 @@ BarWidget {
     fixedWidth: Math.max(Style.bar.iconSlot, content.width + Style.space(12))
 
     onPressed: function (pressedButton) {
-      if (pressedButton === Qt.RightButton) r2d2.web()
+      if (pressedButton === Qt.RightButton) Store.queues[0].web()
       else if (pressedButton === Qt.LeftButton) root.togglePanel()
     }
 

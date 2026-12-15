@@ -14,7 +14,7 @@ import qs.Ui
 // does. r or a digit marks an option; marking alone sends nothing.
 // Under the cards, RUNS lists the commands running and those ended in the
 // last 24 h, with their output; a run takes no keys but j/k, w and Esc.
-// BarWidget.qml owns the data (Queue.qml) and the button to anchor against.
+// Store.qml owns the data (Queue.qml), BarWidget.qml the button to anchor against.
 // The look is the web page's bonfire (Tones.qml): embers rise from a warm glow
 // behind the cards while the panel is open. t switches to the second look, eva:
 // flat black lit in many hues, a hex field in place of the bonfire.
@@ -24,17 +24,13 @@ Panel {
   manageIpc: false
 
   property var anchorItem: null
-  // r2d2's queue and pneuma's (Queue.qml), set by BarWidget.qml.
-  property var queues: []
+  // r2d2's queue and pneuma's (Queue.qml), shared with the other monitors' panels.
+  readonly property var queues: Store.queues
   property var hostWidget: null
   readonly property var barIdentity: hostWidget || root
 
-  // Both queues' open cards, oldest first, and their runs, running first, then newest.
-  readonly property var cards: merged("cards", function (a, b) { return when(a.created) < when(b.created) })
-  readonly property var runs: merged("runs", function (a, b) {
-    return a.status === "approved" ? b.status !== "approved" || when(a.approved) > when(b.approved)
-      : b.status !== "approved" && when(a.result.at) > when(b.result.at)
-  })
+  readonly property var cards: Store.cards
+  readonly property var runs: Store.runs
   // Open cards, then runs: one list for the view and for j/k.
   readonly property var entries: cards.concat(runs)
 
@@ -66,7 +62,7 @@ Panel {
   readonly property bool pending: queue !== null && queue.sending !== ""
   // Every queue has answered once, fresh or stale.
   readonly property bool heard: queues.length > 0 && queues.every(function (q) { return q.stale || q.loaded })
-  readonly property var staleQueues: queues.filter(function (q) { return q.stale })
+  readonly property var staleQueues: Store.staleQueues
   // The queues the header has words for: not reached, or never heard from yet.
   readonly property var linkQueues: queues.filter(function (q) { return q.stale || q.lastGoodAt === 0 })
 
@@ -88,6 +84,10 @@ Panel {
   property string error: ""
   property string note: ""
   property var drafts: ({})
+  // This panel's posts by card: true while in flight, "refused" until the card
+  // is sent again or found settled. The other monitors' panels hear the same
+  // outcomes, and act on none that is not theirs.
+  property var sent: ({})
   property double now: Date.now()
   // The card a send just settled, so its row burns away rather than fades.
   property string burnId: ""
@@ -162,18 +162,6 @@ Panel {
     return -1
   }
 
-  // Each queue's list is in order already: merge them, a tie keeping the
-  // earlier queue's entry first.
-  function merged(field, before) {
-    return queues.reduce(function (a, q) {
-      var b = q[field], out = [], i = 0, j = 0
-      while (i < a.length && j < b.length) out.push(before(b[j], a[i]) ? b[j++] : a[i++])
-      return out.concat(a.slice(i), b.slice(j))
-    }, [])
-  }
-
-  function when(t) { return t ? stamp(t) : -Infinity }
-
   function reselect() {
     var was = selectedId
     var i = indexOfId(selectedId)
@@ -233,6 +221,7 @@ Panel {
   function resync() { syncRows(); reselect(); markViewed() }
   onEntriesChanged: Qt.callLater(resync)
   Component.onCompleted: resync()
+  Component.onDestruction: if (opened) Store.viewsOpen -= 1
   onSelectedIdChanged: {
     // Whatever moved the selection while the reply field had the keys (a poll,
     // a click), the field, hidden or on another card, must not keep them, and
@@ -249,6 +238,9 @@ Panel {
     flick.contentY = 0
   }
   onOpenedChanged: {
+    Store.viewsOpen += opened ? 1 : -1
+    // The rate changes only with the first panel to open; each opens on a fresh list.
+    if (opened) queues.forEach(function (q) { q.refresh() })
     // Closing the panel lifts the keys' lock.
     lost = false
     typedOff = false
@@ -330,7 +322,7 @@ Panel {
   }
 
   // A server timestamp (2026-12-10T21:00:05.123456+01:00) in ms.
-  function stamp(t) { return Date.parse(String(t).replace(/\.\d+/, "")) }
+  function stamp(t) { return Store.stamp(t) }
 
   // A time in strict ISO 8601 form (2026-12-11T13:05:42Z,
   // 2026-12-10T21:00:05.123456+01:00) in ms; NaN for anything else, an
@@ -421,6 +413,7 @@ Panel {
     error = ""
     if (replyField.focus) handBack()
     queue.doing = "answer"
+    sent[keyOf(card)] = true
     queue.send("answer", card.id, JSON.stringify({ option: sendIndex >= 0 ? card.options[sendIndex] : "", text: text }), "")
   }
 
@@ -433,6 +426,7 @@ Panel {
     if (!armed) { armed = true; armTimer.restart(); return }
     armed = false
     queue.doing = "reject"
+    sent[keyOf(card)] = true
     queue.send("reject", card.id, "", "")
   }
 
@@ -446,6 +440,7 @@ Panel {
     error = ""
     queue.doing = "accept"
     queue.runRisk = card.risk
+    sent[keyOf(card)] = true
     queue.send("run", card.id, "", shownSha)
   }
 
@@ -460,13 +455,16 @@ Panel {
       target: modelData
       function onPosted(ok, id, route, message) {
         if (root.typedOff) typedTimer.restart()
+        var host = modelData.host
+        var key = root.keyOf({ host: host, id: id })
+        if (root.sent[key] !== true) return
+        delete root.sent[key]
         if (!ok) {
+          root.sent[key] = "refused"
           root.error = (message.indexOf(modelData.host) < 0 ? modelData.host + " " : "") + id + ": " + message
           shake.restart()
           return
         }
-        var host = modelData.host
-        var key = root.keyOf({ host: host, id: id })
         root.error = ""
         root.burnId = key
         root.ownSettled = key
@@ -475,13 +473,19 @@ Panel {
         if (route === "run") root.say("Started " + id + " on " + host + "; its output shows under RUNS when it ends")
         if (route === "reject") root.say("Rejected " + id + " on " + host)
       }
-      function onSettledElsewhere(id) { root.say(id + " was already settled elsewhere on " + modelData.host) }
+      function onSettledElsewhere(id) {
+        var key = root.keyOf({ host: modelData.host, id: id })
+        if (root.sent[key] !== "refused") return
+        delete root.sent[key]
+        root.say(id + " was already settled elsewhere on " + modelData.host)
+      }
       // A try that starts or is scheduled restarts the countdown from now.
       function onNextTryAtChanged() { root.now = Date.now() }
       function onAnswerFetched(key, ok, reply) { sessionsView.fetched(modelData.host, key, ok, reply) }
       function onMessagePosted(id, ok, message) { sessionsView.posted(id, ok, message) }
       function onAskPosted(again, ok, unsure, message) {
         if (root.typedOff) typedTimer.restart()
+        if (!asksView.posting) return
         if (ok) herald.show(again !== "" ? "Asked " + again + " again on pneuma" : "Ask sent to pneuma")
         asksView.posted(again, ok, unsure, message)
       }

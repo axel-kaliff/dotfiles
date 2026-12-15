@@ -1,0 +1,51 @@
+pragma Singleton
+
+import QtQuick
+import Quickshell
+
+// The hq queues of r2d2 and of this machine, one poller and one post path per
+// host for the whole shell, however many bars and panels show them.
+Singleton {
+  id: root
+
+  // Open panels: while there is one, both hosts are polled each 5 s, else each 20 s.
+  property int viewsOpen: 0
+
+  readonly property var queues: [r2d2, pneuma]
+  readonly property int count: r2d2.count + pneuma.count
+  readonly property var staleQueues: queues.filter(function (q) { return q.stale })
+
+  // Both queues' open cards, oldest first, and their runs, running first, then newest.
+  readonly property var cards: merged("cards", function (a, b) { return when(a.created) < when(b.created) })
+  readonly property var runs: merged("runs", function (a, b) {
+    return a.status === "approved" ? b.status !== "approved" || when(a.approved) > when(b.approved)
+      : b.status !== "approved" && when(a.result.at) > when(b.result.at)
+  })
+
+  // Each queue's list is in order already: merge them, a tie keeping the
+  // earlier queue's entry first.
+  function merged(field, before) {
+    return queues.reduce(function (a, q) {
+      var b = q[field], out = [], i = 0, j = 0
+      while (i < a.length && j < b.length) out.push(before(b[j], a[i]) ? b[j++] : a[i++])
+      return out.concat(a.slice(i), b.slice(j))
+    }, [])
+  }
+
+  function when(t) { return t ? stamp(t) : -Infinity }
+
+  // A server timestamp (2026-12-10T21:00:05.123456+01:00) in ms.
+  function stamp(t) { return Date.parse(String(t).replace(/\.\d+/, "")) }
+
+  Queue {
+    id: r2d2
+    host: "r2d2"
+    panelOpen: root.viewsOpen > 0
+  }
+
+  Queue {
+    id: pneuma
+    host: "pneuma"
+    panelOpen: root.viewsOpen > 0
+  }
+}

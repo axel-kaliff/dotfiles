@@ -145,12 +145,15 @@ Item {
     if (queue.asking !== "") { error = "An ask is on its way to pneuma; r r again once it lands"; return }
     if (unsure !== null) { error = "The last ask may have reached pneuma; r r again once its list shows whether it did"; return }
     error = ""
+    posting = true
     queue.ask(id, "")
   }
 
   // --------------------------------------------------------------- sending
 
   property string error: ""
+  // Whether the ask in flight is this panel's, not another monitor's.
+  property bool posting: false
   // The new ask in flight's text, so its success clears only an unchanged
   // field, and the ids of the asks listed when it began.
   property string sentText: ""
@@ -190,11 +193,13 @@ Item {
     panel.handBack()
     sentText = field.text
     sentIds = queue.asks.map(function (a) { return a.id })
+    posting = true
     queue.ask("", sentText)
   }
 
   // Queue.qml's askPosted, through Panel.qml.
   function posted(again, ok, maybe, message) {
+    posting = false
     if (again !== "") {
       if (!ok) error = again + ": " + message
       else if (readingId === again) queue.fetchAsk(again)
