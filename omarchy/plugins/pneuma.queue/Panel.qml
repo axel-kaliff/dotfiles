@@ -129,12 +129,14 @@ Panel {
   // the panel takes no key but ? and Esc, which put it away.
   property bool legend: false
   // The same as tHeld for ?, so a held ? toggles the legend once; until a key
-  // comes up, no other character key or Return acts either.
+  // comes up, no other character key but h/j/k/l, and no Return, acts either.
   property bool legendHeld: false
-  // A key the legend or a held ? swallowed: its repeats are swallowed too,
-  // until a real release other than Shift's or ?'s. That one reads as / or +
-  // once its Shift is up, so / and + themselves never set this.
+  // Set when the legend or a held ? swallows a key: its repeats are swallowed
+  // too, until a fresh press.
   property bool swallowed: false
+  // Whether the last release was a repeat's: Qt sends one before each repeated
+  // press, and the key catcher's signals do not tell a repeat from a press.
+  property bool repeating: false
 
   // Failed runs the user has selected, which lose their dot.
   property var viewed: ({})
@@ -520,9 +522,9 @@ Panel {
         if (event.text === "t" && !event.isAutoRepeat) root.tHeld = false
         if (event.text === "r" && !event.isAutoRepeat) root.rHeld = false
         if (event.text === "n" && !event.isAutoRepeat) root.nHeld = false
-        // Any real release ends a held ?: its Shift can come up first, and then the key's release reads as / or +.
-        if (!event.isAutoRepeat) root.legendHeld = false
-        if (!event.isAutoRepeat && ["?", "/", "+"].indexOf(event.text) < 0 && event.key !== Qt.Key_Shift) root.swallowed = false
+        // Any real release but Shift's ends a held ?: its Shift can come up first, and then the key's release reads as / or +.
+        if (!event.isAutoRepeat && event.key !== Qt.Key_Shift) root.legendHeld = false
+        root.repeating = event.isAutoRepeat
         if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !event.isAutoRepeat) root.enterHeld = false
       }
       // Esc first puts the key legend away, then closes the tab's reader; with
@@ -546,7 +548,8 @@ Panel {
       // On the asks tab Return reads, once per press, and not straight after the field's send.
       onReturnRequested: {
         if (root.tab === 1 && root.typedOff) { root.lost = true; return }
-        if (root.legend || root.legendHeld || root.swallowed) { root.swallowed = true; return }
+        if (root.legend || root.legendHeld || (root.swallowed && root.repeating)) { root.swallowed = true; return }
+        root.swallowed = false
         if (root.tab === 1) sessionsView.read()
         else if (root.tab === 2) { if (!root.enterHeld && !root.typedOff) { root.enterHeld = true; asksView.read() } }
         else if (root.isQuestion && !root.enterHeld) { root.enterHeld = true; root.accept() }
@@ -566,12 +569,13 @@ Panel {
       }
       onTabRequested: if (!root.legend && root.tab === 0 && root.isQuestion && root.live) replyField.forceActiveFocus()
       // x (and Delete) cancels the selected session's queued message, on the sessions tab only.
-      onDeleteRequested: { if (root.typedOff) root.lost = true; else if (root.legend || root.legendHeld || root.swallowed) root.swallowed = true; else if (root.tab === 1) sessionsView.cancel() }
+      onDeleteRequested: { if (root.typedOff) root.lost = true; else if (root.legend || root.legendHeld || (root.swallowed && root.repeating)) root.swallowed = true; else { root.swallowed = false; if (root.tab === 1) sessionsView.cancel() } }
       onTextKey: function (text, modifiers) {
         if (modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
         if (root.typedOff) { root.lost = true; return }
         if (text === "?") { if (!root.legendHeld) { root.legendHeld = true; root.legend = !root.legend }; return }
-        if (root.legend || root.legendHeld || root.swallowed) { if (text !== "/" && text !== "+") root.swallowed = true; return }
+        if (root.legend || root.legendHeld || (root.swallowed && root.repeating)) { root.swallowed = true; return }
+        root.swallowed = false
         // n, on any tab: the asks tab, its field with the keys.
         if (text === "n") { root.nHeld = true; root.tab = 2; asksView.focusField(); return }
         // The queue's keys act on the queue tab only, the readers' on their tabs; w and t on all.

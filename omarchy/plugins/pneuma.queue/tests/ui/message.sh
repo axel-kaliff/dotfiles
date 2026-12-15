@@ -78,7 +78,7 @@ check "m: the field has the keys" "$(keys) $(fld 'print(d["focus"])')" "field Tr
 check "  the hint says what Return does there" "$(shown 'Return send  ·  Shift+Return new line  ·  Esc keys')" shown
 check "  the line that Return reads the full answer goes blank" "$($H/ipc.sh textInfo 'Return reads the full answer' | jq -r .opacity)" 0
 esc
-check "Esc: the keys back with the panel" "$(keys)" catcher
+check "Esc: the keys back with the panel, that line back" "$(keys) $($H/ipc.sh textInfo 'Return reads the full answer' | jq -r .opacity)" "catcher 1"
 check "a terminal session: its role word term on its row" "$(row sample-term | cut -d'|' -f2)" term
 pick sample-term
 check "  selected: its chip in place of the cells, no field, and why in the detail" "$(row sample-term | cut -d'|' -f2 | cut -c1-19) $(fld 'print(d["shown"])') $(shown 'TERMINAL SESSION · type in its terminal')" "Return  read answer False shown"
@@ -507,9 +507,15 @@ check "  the same with x, with Return and with i: nothing posted on pneuma, no r
 [[ $(reading) == True ]] && esc
 # rep <key>: with the legend shown, ? puts it away, and the key goes down before ?'s release and stays down 1.5 s, past the repeat delay.
 rep() { [[ $(shown KEYS) == shown ]] || k '?'; $H/key.sh -P question -P "$1" -p question -s 1500 -p "$1"; sleep 0.5; }
+# rep2 <key>: the same with an s that goes down before the key and comes up while it is held.
+rep2() { [[ $(shown KEYS) == shown ]] || k '?'; $H/key.sh -P question -P s -P "$1" -p s -p question -s 1500 -p "$1"; sleep 0.5; }
 s=$(sends $P); rep x; rep Return; rep m
 check "  x, Return or m down before ?'s release, held past the repeat delay: nothing posted on pneuma, no reader, the field gets no keys" \
   "$(($(sends $P) - s)) $(reading) $(keys)" "0 False catcher"
+[[ $(keys) == field ]] && esc
+[[ $(reading) == True ]] && esc
+s=$(sends $P); rep2 x; rep2 Return; rep2 m
+check "  the same with an s that comes up while the key is held" "$(($(sends $P) - s)) $(reading) $(keys)" "0 False catcher"
 [[ $(keys) == field ]] && esc
 [[ $(reading) == True ]] && esc
 fresh; k '?'; sleep 0.3
