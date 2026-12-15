@@ -100,6 +100,29 @@ ShellRoot {
     find(topItem())
     return view
   }
+  // The asks tab (Asks.qml), and its field.
+  function asksView() {
+    var view = null
+    function find(item) {
+      if (view || !item) return
+      if (item.reask !== undefined && item.ink !== undefined) { view = item; return }
+      var kids = item.children || []
+      for (var i = 0; i < kids.length; i++) find(kids[i])
+    }
+    find(topItem())
+    return view
+  }
+  function askField(view) {
+    var field = null
+    function find(item) {
+      if (field || !item) return
+      if (item.placeholderText !== undefined && item.echoMode !== undefined) { field = item; return }
+      var kids = item.children || []
+      for (var i = 0; i < kids.length; i++) find(kids[i])
+    }
+    find(view)
+    return field
+  }
   function answerEdit() {
     var edit = null
     function find(item) {
@@ -313,7 +336,7 @@ ShellRoot {
     function hostState(host: string): string {
       var q = shell.queue(host)
       if (!q) return "{}"
-      return JSON.stringify({ count: q.count, stale: q.stale, loaded: q.loaded, sending: q.sending, reason: q.reason, lastGoodAt: q.lastGoodAt,
+      return JSON.stringify({ count: q.count, stale: q.stale, loaded: q.loaded, sending: q.sending, asking: q.asking, reason: q.reason, lastGoodAt: q.lastGoodAt,
         doing: q.doing, cards: q.cards.map(function (c) { return c.id }).join(","), runs: q.runs.map(function (r) { return r.id + ":" + r.status }).join(",") })
     }
     // Every list row now made: its key, host, the text of its pill, selected, dot, opacity.
@@ -431,6 +454,48 @@ ShellRoot {
         top: Math.round(flick.contentY), end: Math.round(Math.max(0, flick.contentHeight - flick.height)), page: Math.round(flick.height),
         line: edit.lineCount > 0 ? edit.contentHeight / edit.lineCount : 0, lines: edit.lineCount, opacity: Math.round(flick.opacity * 100) / 100 })
     }
+    // The asks tab (Asks.qml): shown, the ids in list order, the selected id,
+    // changed, armed, the ask read and its answer shown, any unread; each row
+    // drawn, by y: its id, texts, dot and selected; the field's text, keys and
+    // enabled; the other visible texts in order (the limits, the reader's, the
+    // status and the key line).
+    function asks(): string {
+      var view = shell.asksView()
+      if (!view) return "{}"
+      var field = shell.askField(view), rows = [], texts = []
+      function collect(item, out) {
+        if (!item || !item.visible) return out
+        if (typeof item.text === "string" && item.text !== "" && item.width > 0) out.push(item.text)
+        var kids = item.children || []
+        for (var i = 0; i < kids.length; i++) collect(kids[i], out)
+        return out
+      }
+      function walk(item) {
+        if (!item || !item.visible || item === field) return
+        if (item.askId !== undefined) {
+          var t = collect(item, [])
+          rows.push({ id: item.askId, texts: t.filter(function (x) { return x !== "●" }), dot: t.indexOf("●") >= 0, selected: item.selected, y: Math.round(item.y) })
+          return
+        }
+        if (typeof item.text === "string" && item.text !== "" && item.width > 0) texts.push(item.text)
+        var kids = item.children || []
+        for (var i = 0; i < kids.length; i++) walk(kids[i])
+      }
+      walk(view)
+      rows.sort(function (a, b) { return a.y - b.y })
+      return JSON.stringify({ shown: view.visible, ids: view.rows.map(function (a) { return a.id }), sel: view.selectedId, changed: view.changed,
+        armed: view.armed, reading: view.readingId, version: view.version, unread: view.anyUnread, rows: rows, texts: texts,
+        field: { text: field.text, focus: field.activeFocus, enabled: field.enabled } })
+    }
+    // As a click on the ask's row does; an id not on the list is refused.
+    function askSelect(id: string): string {
+      var view = shell.asksView()
+      var i = view ? view.rows.map(function (a) { return a.id }).indexOf(id) : -1
+      if (i >= 0) view.select(i)
+      return i >= 0 ? "ok" : "missing"
+    }
+    // Puts text in the ask field, as a paste would, for texts too long to type.
+    function askText(text: string): void { shell.askField(shell.asksView()).text = text }
     // From Return to the reader's text laid out (its height read), in ms: hookRead()
     // before the key, readMs() once the text shows.
     function hookRead(): void {
@@ -587,7 +652,7 @@ ShellRoot {
         cards: p.cards.length, host: p.entry ? p.entry.host || "" : "", title: p.entry ? p.entry.title : "",
         keys: p.entries.map(function (e) { return p.keyOf ? p.keyOf(e) : e.id }).join(","),
         count: q.count, stale: q.stale, loaded: q.loaded, sending: q.sending, reason: q.reason,
-        emptyState: p.emptyState, live: p.live, focus: focus(), tab: p.sessionsTab ? "sessions" : "queue"
+        emptyState: p.emptyState, live: p.live, focus: focus(), tab: ["queue", "sessions", "asks"][p.tab], lost: p.lost
       })
     }
   }

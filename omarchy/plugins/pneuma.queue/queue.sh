@@ -1,9 +1,9 @@
 #!/bin/bash
 # An hq dashboard queue, on r2d2 (over ssh) or on this machine, pneuma: reads
-# the open cards, sessions and plan usage, and one session's last answer, posts
-# an answer, a reject or a run, opens the web page. The dashboard token is read
-# on the queue's own host and never crosses the wire or appears in an argument
-# list; r2d2's never lands on this machine.
+# the open cards, sessions and plan usage, one session's last answer and one
+# ask, posts an answer, a reject, a run, a message or an ask, opens the web page. The
+# dashboard token is read on the queue's own host and never crosses the wire or
+# appears in an argument list; r2d2's never lands on this machine.
 #   queue.sh <host> poll [<etag>]       the dashboard's /api/widget reply ({"open": open cards,
 #                                        oldest first, "runs": running commands, then those ended
 #                                        in the last 24 h, newest first, at most 20, "sessions",
@@ -21,8 +21,12 @@
 #                                        to session <key>, at most 6000 bytes; prints {"id", "state"}
 #   queue.sh <host> post now <message id>     the queued message goes now, cutting the session's turn
 #   queue.sh <host> post cancel <message id>  the queued message is not sent
+#   queue.sh <host> ask                 stdin, one line: {"text": "..."}: a new ask for the host's
+#                                        super-O; {"id": "q<n>"} on stdout
+#   queue.sh <host> ask <id>            that ask again, with the same text
+#   queue.sh <host> asked <id>          {"text", "asked", "answers"}: the whole ask, every answer
 #   queue.sh <host> web                 r2d2's page through the local forward of 8765, pneuma's on 8766
-# Exit 0; 10 an HTTP error (answer, post), body {"error": ...} on stdout; 11 ssh
+# Exit 0; 10 an HTTP error (answer, post, ask, asked), body {"error": ...} on stdout; 11 ssh
 # or network failure, an HTTP error (poll) or a dashboard without /api/widget
 # ("dashboard too old"), the reason on stderr; 12 refused here before any request.
 # QUEUE_TEST_URL_<host> and QUEUE_TEST_TOKEN_FILE_<host> point that host's
@@ -34,7 +38,7 @@ host=${1:-}
 case $host in
 r2d2) port=8765 ;;
 pneuma) port=8766 ;;
-*) echo "usage: queue.sh r2d2|pneuma poll|cached|answer|post|web" >&2; exit 12 ;;
+*) echo "usage: queue.sh r2d2|pneuma poll|cached|answer|post|ask|asked|web" >&2; exit 12 ;;
 esac
 test_url=QUEUE_TEST_URL_$host test_token=QUEUE_TEST_TOKEN_FILE_$host
 CACHE_DIR=${XDG_RUNTIME_DIR:-/tmp}/pneuma-queue${!test_url:+-test}
@@ -149,13 +153,14 @@ notify() {
 # A session key or message id: a lowercase UUID.
 UUID='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
 
-cmd_answer() {
-  local key=${1:-} out rc=0 code
-  [[ $key =~ $UUID ]] || { echo "bad session key" >&2; exit 12; }
-  out=$(remote "KEY=$key"$'\n'"$(cat <<'REMOTE'
+# fetch <path?query>: the dashboard's reply to a GET of it; the caller has
+# checked the query, so WHAT holds only [a-z0-9/?=-]. Exit 10 on an HTTP error.
+fetch() {
+  local out rc=0 code
+  out=$(remote "WHAT='$1'"$'\n'"$(cat <<'REMOTE'
 set -o pipefail
 printf 'Authorization: Bearer %s' "$(cat "${TOKEN:-$HOME/.local/state/hq-dash/token}")" |
-  curl -sS -m 10 -H @- -w '\n%{http_code}' "${URL:-http://127.0.0.1:8765}/api/answer?key=$KEY"
+  curl -sS -m 10 -H @- -w '\n%{http_code}' "${URL:-http://127.0.0.1:8765}$WHAT"
 REMOTE
 )") || rc=$?
   ((rc == 0)) || unreachable "$rc"
@@ -163,6 +168,16 @@ REMOTE
   out=${out%$'\n'*}
   [[ $code == 200 ]] || refused "$code" "$out"
   printf '%s\n' "$out"
+}
+
+cmd_answer() {
+  [[ ${1:-} =~ $UUID ]] || { echo "bad session key" >&2; exit 12; }
+  fetch "/api/answer?key=$1"
+}
+
+cmd_asked() {
+  [[ ${1:-} =~ ^q[0-9]{1,9}$ ]] || { echo "bad ask id" >&2; exit 12; }
+  fetch "/api/ask?id=$1"
 }
 
 # Exit 10 with the server's {"error"} for HTTP status $1 and body $2 on stdout.
@@ -210,16 +225,39 @@ cmd_post() {
     ;;
   *) echo "unknown post route" >&2; exit 12 ;;
   esac
+  send "/api/$path" "$body"
+}
 
+# The dashboard keeps an ask of at most 8000 bytes in UTF-8, in a request of at
+# most 8192: the text as jq escapes it, in {"text":"..."}.
+cmd_ask() {
+  local id=${1:-} input body size
+  if [[ -n $id ]]; then
+    [[ $id =~ ^q[0-9]{1,9}$ ]] || { echo "bad ask id" >&2; exit 12; }
+    body=$(jq -cn --arg id "$id" '{id: $id}')
+  else
+    IFS= read -r input || true
+    body=$(jq -ce 'select((.text | type) == "string") | {text}' <<<"$input" 2>/dev/null) || { echo "bad ask input" >&2; exit 12; }
+    jq -e '.text | test("\\S")' <<<"$body" >/dev/null || { echo "an ask needs text" >&2; exit 12; }
+    size=$(jq -j .text <<<"$body" | wc -c)
+    ((size <= 8000)) || { echo "ask too long: the text is $size bytes, limit 8000" >&2; exit 12; }
+    size=$(printf %s "$body" | wc -c)
+    ((size <= 8192)) || { echo "ask too long: the request is $size bytes, limit 8192" >&2; exit 12; }
+  fi
+  send /api/ask "$body"
+}
+
+# send <path> <body>: the dashboard's reply to a POST of the body; exit 10 on
+# an HTTP error. The path is one of seven literals, the base64 is
+# [A-Za-z0-9+/=]: nothing else is interpolated into the script.
+send() {
   local out rc=0 code
-  # The path is one of six literals, the base64 is [A-Za-z0-9+/=]: nothing
-  # else is interpolated into the script.
   out=$(remote "$(cat <<REMOTE
 set -o pipefail
-printf %s '$(printf %s "$body" | base64 -w0)' | base64 -d |
+printf %s '$(printf %s "$2" | base64 -w0)' | base64 -d |
   curl -sS -m 20 -H @<(printf 'Authorization: Bearer %s' "\$(cat "\${TOKEN:-\$HOME/.local/state/hq-dash/token}")") \\
     -H 'Content-Type: application/json' -H "Origin: \${URL:-http://127.0.0.1:8765}" --data-binary @- -w '\n%{http_code}' \\
-    "\${URL:-http://127.0.0.1:8765}/api/$path"
+    "\${URL:-http://127.0.0.1:8765}$1"
 REMOTE
 )") || rc=$?
   ((rc == 0)) || unreachable "$rc"
@@ -235,6 +273,8 @@ cached) [[ ! -f $CACHE_DIR/poll-$host.json ]] ||
   jq -c --argjson seen "$(date -r "$CACHE_DIR/poll-$host.json" +%s%3N)" '.seen = $seen' "$CACHE_DIR/poll-$host.json" ;;
 answer) cmd_answer "${3:-}" ;;
 post) shift 2; cmd_post "$@" ;;
+ask) cmd_ask "${3:-}" ;;
+asked) cmd_asked "${3:-}" ;;
 web) exec xdg-open "http://127.0.0.1:$port/queue" ;;
-*) echo "usage: queue.sh r2d2|pneuma poll|cached|answer|post|web" >&2; exit 12 ;;
+*) echo "usage: queue.sh r2d2|pneuma poll|cached|answer|post|ask|asked|web" >&2; exit 12 ;;
 esac

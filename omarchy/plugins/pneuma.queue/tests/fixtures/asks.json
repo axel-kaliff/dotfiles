@@ -1,0 +1,7 @@
+{
+ "items": [
+  {"id": "u1", "kind": "question", "status": "open", "title": "Pick a name for the sample index", "body": "Which name should the demo index use?", "options": ["Atlas (recommended)", "Ledger"], "links": [], "created": "2026-12-10T16:00:27.076672Z", "for": "sample-lane"},
+  {"id": "u2", "kind": "question", "status": "answered", "title": "Settled: a sample question", "body": "", "options": ["Yes", "No"], "links": [], "created": "2026-12-10T15:00:00.000001Z", "for": "sample-lane"}
+ ],
+ "asks": []
+}

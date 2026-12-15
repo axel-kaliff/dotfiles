@@ -30,11 +30,15 @@ ShellRoot {
   property var fetched: []
   property var reasons: []
   property var posted: []
+  property var sent: []
+  property var asked: []
   Connections {
     target: shell.queue
     function onAnswerFetched(key, ok, reply) { shell.fetched = shell.fetched.concat([{ key: key, ok: ok, reply: reply }]) }
     function onReasonChanged() { shell.reasons = shell.reasons.concat([shell.queue.reason]) }
-    function onMessagePosted(id, ok, message) { shell.posted = shell.posted.concat([{ id: id, ok: ok, message: message }]) }
+    function onMessagePosted(id, ok, message) { shell.sent = shell.sent.concat([{ id: id, ok: ok, message: message }]) }
+    function onAskPosted(again, ok, unsure, message) { shell.posted = shell.posted.concat([[again, ok, unsure, message]]) }
+    function onAskFetched(id, ok, reply) { shell.asked = shell.asked.concat([{ id: id, ok: ok, reply: reply }]) }
   }
   IpcHandler {
     target: "qtest"
@@ -42,8 +46,15 @@ ShellRoot {
       var q = shell.queue
       return JSON.stringify({ cards: q.cards.map(function (c) { return c.id }), sessions: q.sessions, quota: q.quota,
         sessionsError: q.sessionsError, stale: q.stale, reason: q.reason, loaded: q.loaded,
-        nextTryAt: q.nextTryAt, lastGoodAt: q.lastGoodAt, now: Date.now(), messaging: q.messaging })
+        nextTryAt: q.nextTryAt, lastGoodAt: q.lastGoodAt, now: Date.now(), messaging: q.messaging, asks: q.asks })
     }
+    // ask: a new ask with its text when again is "-", else that ask again.
+    function ask(again: string, text: string): void { shell.queue.ask(again === "-" ? "" : again, text) }
+    // Each askPosted, [again, ok, unsure, message], in order.
+    function posted(): string { return JSON.stringify(shell.posted) }
+    // fetchAsk for each id, one call after the other, and each askFetched in order.
+    function fetchAsks(ids: string): void { ids.split(" ").forEach(function (id) { shell.queue.fetchAsk(id) }) }
+    function asked(): string { return JSON.stringify(shell.asked) }
     // fetchAnswer for each key, one call after the other.
     function fetch(keys: string): void { keys.split(" ").forEach(function (k) { shell.queue.fetchAnswer(k) }) }
     function fetched(): string { return JSON.stringify(shell.fetched) }
@@ -54,7 +65,7 @@ ShellRoot {
     function now(id: string): void { shell.queue.sendNow(id) }
     function cancel(id: string): void { shell.queue.sendCancel(id) }
     // Each messagePosted, in order.
-    function posted(): string { return JSON.stringify(shell.posted) }
+    function sent(): string { return JSON.stringify(shell.sent) }
   }
 }
 QML
@@ -168,8 +179,8 @@ M1=00000000-0000-4000-8000-00000000a001 M2=00000000-0000-4000-8000-00000000a002
 TEXT=$'two lines, "quoted", $(id), \'single\' and ✓\nthe second line'
 # posted <n>: the first n outcomes, once there are n (10 s at most), as [id's last digit, ok, message].
 posted() {
-  for _ in $(seq 40); do (($(ipc posted | jq length) >= $1)) && break; sleep 0.25; done
-  ipc posted | jq -c --argjson n "$1" '[.[:$n][] | [.id[-1:], .ok, .message]]'
+  for _ in $(seq 40); do (($(ipc sent | jq length) >= $1)) && break; sleep 0.25; done
+  ipc sent | jq -c --argjson n "$1" '[.[:$n][] | [.id[-1:], .ok, .message]]'
 }
 messages() { find "$F/sends" -name '*.json' | wc -l; }
 echo ok >"$F/mode"
@@ -193,5 +204,39 @@ check "a post whose reply is lost: not ok, may not have been sent; the dashboard
 echo ok >"$F/mode"
 ipc message $K1 $M2 "a second message"
 check "  the same id again: ok, and still one message for it, queued" "$(posted 6 | jq -c '.[5]') $(messages) $(jq -r .state "$F/sends/$M2.json")" '["2",true,""] 2 queued'
+
+echo "## 8. asks"
+echo ok >"$F/mode"
+ipc open
+check "a dashboard whose reply has no asks: polled, its cards, no asks" "$(until_state '.stale == false' 10; st '[.stale, .cards, .asks]')" '[false,["u4001"],[]]'
+seed r2d2 asks.json
+# outcome <ipc ask args>: the ask posted, and its askPosted once signalled.
+outcome() {
+  local n
+  n=$(ipc posted | jq length)
+  ipc ask "$@"
+  for _ in $(seq 40); do (($(ipc posted | jq length) > n)) && break; sleep 0.25; done
+  ipc posted | jq -c '.[-1]'
+}
+check "a new ask: posted, its id signalled" "$(outcome - "Why is the sample plot blue?")" '["",true,false,"q3"]'
+check "  the post's body is its text alone" "$(tail -1 "$F/posts.log" | jq -r .body)" '{"text":"Why is the sample plot blue?"}'
+check "  the poll after it lists it" "$(until_state '.asks | length == 1'; st '[.asks[] | .id + " " + .title]')" '["q3 Why is the sample plot blue?"]'
+check "the ask again: posted, its id signalled" "$(outcome q3 -)" '["q3",true,false,"q3"]'
+check "an ask the dashboard does not hold, again: the server's reason" "$(outcome q999 -)" '["q999",false,false,"unknown ask"]'
+check "8001 bytes: refused before any request, with the numbers" "$(outcome - "$(head -c 8001 /dev/zero | tr '\0' x)")" \
+  '["",false,false,"ask too long: the text is 8001 bytes, limit 8000"]'
+echo slow-post >"$F/mode"
+n=$(grep -c . "$F/posts.log") m=$(ipc posted | jq length)
+ipc ask - "A first ask"
+ipc ask - "A second ask"
+for _ in $(seq 40); do (($(ipc posted | jq length) > m)) && break; sleep 0.25; done
+sleep 1
+check "a second ask while the first is in flight: one post, one outcome" "$(($(grep -c . "$F/posts.log") - n)) $(($(ipc posted | jq length) - m))" "1 1"
+echo ok >"$F/mode"
+ipc fetchAsks "q3 q999"
+for _ in $(seq 40); do [[ $(ipc asked | jq length) == 2 ]] && break; sleep 0.25; done
+check "fetchAsk q3, then (asked during that fetch) q999: both signalled, in order" \
+  "$(ipc asked | jq -c '[.[] | [.id, .ok, (.reply | if type == "object" then [.text, (.asked | length)] else . end)]]')" \
+  '[["q3",true,["Why is the sample plot blue?",2]],["q999",false,"ask not found"]]'
 check "no QML warning in the log" "$(grep -cE 'WARN|ERROR|TypeError|ReferenceError' "$T/qml.log")" 0
 finish "Queue.qml"

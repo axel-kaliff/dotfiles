@@ -7,7 +7,8 @@ POST /api/send, /api/send/now, /api/send/cancel after the real server's rules
 API GET to gets.log (no token). The control file `mode` switches behaviour: ok,
 slow, slow-post, get-fail (502), refuse-run, refuse-answer, old (a dashboard
 without /api/widget: 404), lose-reply (a POST is acted on, then the connection
-closes with no reply).
+closes with no reply), refuse-ask (413 for every ask), lost-ask (an ask kept,
+its reply 30 s late), slow-ask (GET /api/ask 3 s late).
 /api/widget's cards and runs are the fixture's, picked as the real server
 picks them; its sessions, sessionsError and quota are the fixture's as they
 are, but a session with a message sent in the last 24 h carries the newest as
@@ -15,10 +16,15 @@ are, but a session with a message sent in the last 24 h carries the newest as
 A message is kept as sends/<id>.json, as hq keeps it, and stays queued: the
 fake delivers nothing; /ctl/send?id=<id>&state=<state>[&detail=<why>]
 [&delivered=<seconds ago>] moves it on.
+A fixture with an "asks" list (records {id, text, asked, answers}) is a
+dashboard with asks: POST and GET /api/ask after the real server's rules, and
+"asks" rows in /api/widget; without one, /api/ask is not found and the widget
+reply has no "asks", as on a dashboard from before them.
 An accepted run turns "approved", then after runplan.json's delay (default 3 s)
 "done" (rc 0) or "failed" with runplan.json's rc and output, as the live server
 does when the command ends.
-/ctl/load?f=<fixture>, /ctl/settle?id=<id>, /ctl/mutate?id=<id> and /ctl/send
+/ctl/load?f=<fixture>, /ctl/settle?id=<id>, /ctl/mutate?id=<id>, /ctl/send and
+/ctl/reply?id=<ask id>&text=<answer> (an answer, as `hq q reply` writes it)
 change state without being logged as posts (they are logged to ctl.log).
 Usage: fake_queue.py <state dir> [port]; the state dir holds token, mode,
 runplan.json, the fixtures, answers/, sends/, posts.log, gets.log and ctl.log. It
@@ -46,11 +52,12 @@ CTL = STATE_DIR / "ctl.log"
 SENDS = STATE_DIR / "sends"
 SENDS_LOCK = threading.Lock()
 ID_RE = re.compile(r"^[ug][0-9]{1,9}$")
+ASK_RE = re.compile(r"q[0-9]{1,9}")
+# The card store's hidden characters, but newline and tab.
+HIDDEN = frozenset(("Cc", "Cf", "Cs", "Zl", "Zp"))
 KEY_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 HOST_RE = re.compile(r"(?:127\.0\.0\.1|localhost|\[::1\])(?::[0-9]+)?")
 STATE: dict = {"items": [], "gates": [], "name": ""}
-# The card store's hidden characters, but newline and tab.
-HIDDEN = {"Cc", "Cf", "Cs", "Zl", "Zp"}
 
 
 def load(name: str) -> None:
@@ -282,6 +289,94 @@ def sent(key: str, answer) -> dict | None:
     }
 
 
+def utc() -> str:
+    """A time as hq writes an ask's: UTC, with a Z."""
+    return datetime.datetime.now(tz=datetime.UTC).isoformat().replace("+00:00", "Z")
+
+
+def find_ask(ask_id: str):
+    return next((a for a in STATE["asks"] if a["id"] == ask_id), None)
+
+
+def number() -> int:
+    """The next number of hq's counter, which cards and asks share."""
+    used = {c["id"] for c in STATE["items"] + STATE["gates"] + STATE["asks"]}
+    n = STATE.get("next", 1)
+    while f"u{n}" in used or f"q{n}" in used:
+        n += 1
+    STATE["next"] = n + 1
+    return n
+
+
+def ask(body: dict):
+    match body:
+        case {"text": str(text), **rest} if not rest:
+            if mode() == "refuse-ask":
+                return 413, {"error": "body exceeds 8192 bytes"}
+            if not text.strip():
+                return 400, {"error": "an ask needs text"}
+            hidden = next(
+                (
+                    c
+                    for c in text
+                    if c not in "\n\t" and unicodedata.category(c) in HIDDEN
+                ),
+                "",
+            )
+            if hidden:
+                return 400, {
+                    "error": f"the ask holds a character a page cannot show: U+{ord(hidden):04X}"
+                }
+            if len(text.encode()) > 8000:
+                return 400, {"error": "an ask holds at most 8000 bytes"}
+            ask_id = f"q{number()}"
+            STATE["asks"].append(
+                {"id": ask_id, "text": text, "asked": [utc()], "answers": []}
+            )
+            if mode() == "lost-ask":
+                time.sleep(30)
+            return 200, {"id": ask_id}
+        case {"id": str(ask_id), **rest} if not rest and ASK_RE.fullmatch(ask_id):
+            if mode() == "refuse-ask":
+                return 413, {"error": "body exceeds 8192 bytes"}
+            record = find_ask(ask_id)
+            if record is None:
+                return 404, {"error": "unknown ask"}
+            record["asked"].append(utc())
+            return 200, {"id": ask_id}
+    return 400, {"error": "invalid queue fields"}
+
+
+def ask_record(query: str):
+    try:
+        ids = urllib.parse.parse_qs(
+            query, keep_blank_values=True, max_num_fields=10
+        ).get("id", [])
+    except ValueError:
+        return 400, {"error": "invalid query"}
+    if len(ids) != 1 or not ASK_RE.fullmatch(ids[0]):
+        return 400, {"error": "id must be an ask id"}
+    record = find_ask(ids[0])
+    if record is None:
+        return 404, {"error": "ask not found"}
+    return 200, {key: record[key] for key in ("text", "asked", "answers")}
+
+
+def ask_rows() -> list:
+    """One row per ask, the newest ask or re-ask first, as hq lists them."""
+    rows = [
+        {
+            "id": a["id"],
+            "title": a["text"].strip().partition("\n")[0][:80],
+            "asked": a["asked"][-1],
+            "answered": a["answers"][-1]["at"] if a["answers"] else "",
+            "answers": len(a["answers"]),
+        }
+        for a in STATE["asks"]
+    ]
+    return sorted(rows, key=lambda r: (r["asked"], int(r["id"][1:])), reverse=True)
+
+
 def epoch(text: str) -> float:
     return datetime.datetime.fromisoformat(text).timestamp()
 
@@ -373,6 +468,8 @@ def widget() -> bytes:
         "sessionsError": STATE.get("sessionsError"),
         "quota": STATE.get("quota", []),
     }
+    if "asks" in STATE:
+        reply["asks"] = ask_rows()
     return json.dumps(reply).encode()
 
 
@@ -399,6 +496,7 @@ ROUTES = {
     "/api/send": send,
     "/api/send/now": queued(lambda record: record.update(now=True)),
     "/api/send/cancel": queued(lambda record: record.update(state="cancelled")),
+    "/api/ask": ask,
 }
 
 
@@ -464,6 +562,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             code, payload = 200, {"items": STATE["items"], "gates": STATE["gates"]}
         elif url.path == "/api/answer":
             code, payload = last_answer(url.query)
+        elif url.path == "/api/ask" and "asks" in STATE:
+            if mode() == "slow-ask":
+                time.sleep(3)
+            code, payload = ask_record(url.query)
         else:
             code, payload = 404, {"error": "not found"}
         return code, json.dumps(payload).encode(), None
@@ -501,6 +603,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         - datetime.timedelta(seconds=float(query["delivered"]))
                     ).isoformat(timespec="microseconds")
                 save(record)
+        elif url.path == "/ctl/reply":
+            find_ask(query["id"])["answers"].append(
+                {"at": utc(), "text": query["text"]}
+            )
         with CTL.open("a") as f:
             f.write(json.dumps({"t": time.time(), "ctl": url.path, "q": query}) + "\n")
         self.reply(200, {"ok": True, "fixture": STATE["name"]})
@@ -529,7 +635,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             code, payload = 415, {"error": "content type must be application/json"}
         elif length > 8192:
             code, payload = 413, {"error": "body exceeds 8192 bytes"}
-        elif self.path not in ROUTES:
+        elif self.path not in ROUTES or (
+            self.path == "/api/ask" and "asks" not in STATE
+        ):
             code, payload = 404, {"error": "not found"}
         else:
             if mode() == "slow-post":

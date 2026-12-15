@@ -329,7 +329,7 @@ Item {
       place(Math.min(lastIndex, rows.length - 1))
       changed = true
       closeReader()
-      if (panel.opened && panel.sessionsTab) sayChanged()
+      if (panel.opened && panel.tab === 1) sayChanged()
     }
   }
   onRowsChanged: Qt.callLater(keep)

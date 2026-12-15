@@ -134,6 +134,63 @@ else
   check "GET an answer, none captured: the same error, fake against real" \
     "$(reason fake "/api/answer?key=00000000-0000-4000-8000-000000000002")" "$(reason real "/api/answer?key=00000000-0000-4000-8000-000000000002")"
 fi
+# The ask routes, compared once the installed hq serves them: a dashboard from
+# before them answers a GET of /api/ask with 404, one with them refuses id=x.
+if [[ $(send real GET "/api/ask?id=x" "") == 404 ]]; then
+  echo "  SKIP  /api/ask: the installed hq ($HOME/.local/bin/hq) does not serve it yet"
+else
+  seed fake asks.json
+  seed real asks.json
+  text() { jq -cn --arg t "$1" '{text: $t}'; }
+  over=$(text "$(head -c 7800 /dev/zero | tr '\0' x)$(head -c 200 /dev/zero | tr '\0' '"')")
+  same "POST an ask" POST /api/ask "$(text "Why is the sample plot blue?")"
+  same "POST the ask again" POST /api/ask '{"id":"q3"}'
+  same "POST again an ask neither holds" POST /api/ask '{"id":"q999"}'
+  same "POST an ask, an empty text" POST /api/ask "$(text "")"
+  same "POST an ask, only spaces and a newline" POST /api/ask "$(text $'  \n ')"
+  same "POST an ask, a zero-width space" POST /api/ask "$(text $'a\u200bb')"
+  same "POST an ask, a lone surrogate" POST /api/ask '{"text":"a\ud800b"}'
+  same "POST an ask of 8001 bytes" POST /api/ask "$(text "$(head -c 8001 /dev/zero | tr '\0' x)")"
+  same "POST an ask of 8000 bytes, 200 of them quotes: a request over 8192" POST /api/ask "$over"
+  same "POST an ask of exactly 8000 bytes" POST /api/ask "$(text "$(head -c 8000 /dev/zero | tr '\0' x)")"
+  same "POST an ask, an extra field" POST /api/ask '{"text":"x","more":1}'
+  same "POST an ask, a text and an id" POST /api/ask '{"text":"x","id":"q3"}'
+  same "POST an ask, a card id" POST /api/ask '{"id":"u1"}'
+  same "POST an ask, a text that is not a string" POST /api/ask '{"text":5}'
+  same "POST an ask, no field" POST /api/ask '{}'
+  same "POST an ask without a token" POST /api/ask "$(text x)" -auth
+  same "POST an ask without Origin" POST /api/ask "$(text x)" -origin
+  same "GET an ask" GET "/api/ask?id=q3" ""
+  same "GET an ask without a token" GET "/api/ask?id=q3" "" -auth
+  same "GET an ask neither holds" GET "/api/ask?id=q999" ""
+  same "GET an ask, a card id" GET "/api/ask?id=u1" ""
+  same "GET an ask, no id" GET /api/ask ""
+  same "GET an ask, two ids" GET "/api/ask?id=q3&id=q3" ""
+  same "GET an ask, eleven fields" GET "/api/ask?$(printf 'f%d=1&' $(seq 10))id=q3" ""
+  # replied <server> <body>: that server's reply to an ask POST of the body, the reason the widget shows.
+  replied() {
+    printf %s "$2" | curl -sS -m 10 -H @<(printf 'Authorization: Bearer %s' "$(cat "${TOKEN[$1]}")") -H "Origin: ${URL[$1]}" \
+      -H 'Content-Type: application/json' --data-binary @- "${URL[$1]}/api/ask" | jq -c .
+  }
+  for body in "$(text "")" "$(text $'a\u200bb')" '{"text":"a\ud800b"}' "$(text "$(head -c 8001 /dev/zero | tr '\0' x)")" "$over" '{"id":"q999"}' '{"id":"u1"}'; do
+    check "the reply to ${body:0:24}, fake against real" "$(replied fake "$body")" "$(replied real "$body")"
+  done
+  # An answer to q3 on each: the fake's control route, and on the real
+  # dashboard's temp store the installed hq's own `hq q reply`.
+  printf '%s' $'The plot is blue by default.\nSet its colour in the config.' >"$T/answer.txt"
+  curl -fsS -m 5 -o /dev/null -G --data-urlencode id=q3 --data-urlencode "text@$T/answer.txt" "${URL[fake]}/ctl/reply"
+  HOME=$T/real/home XDG_STATE_HOME=$T/real/state HQ_STATE_DIR=$T/real/state/hq HQ_CLAUDE_BIN=false "$HOME/.local/bin/hq" q reply q3 "$T/answer.txt"
+  check "hq q reply on the real dashboard's temp store: exit 0" "$?" 0
+  get() { curl -fsS -m 10 -H @<(printf 'Authorization: Bearer %s' "$(cat "${TOKEN[$1]}")") "${URL[$1]}$2"; }
+  # record <server>: q3 as the reader reads it, its times as how many and whether in order.
+  record() { get "$1" "/api/ask?id=q3" | jq -cS '{keys: keys, text, asked: (.asked | length), ordered: (.asked == (.asked | sort)), answers: [.answers[] | keys, .text]}'; }
+  check "q3, asked twice and answered once: its record, fake against real" "$(record fake)" "$(record real)"
+  # rows <server>: the widget's asks, their times as whether set.
+  rows() { get "$1" /api/widget | jq -cS '[.asks[] | {keys: keys, id, title, answers, answered: (.answered != ""), asked: (.asked != "")}]'; }
+  check "the widget's asks rows, fake against real" "$(rows fake)" "$(rows real)"
+  check "  the real dashboard ran on its temp state, and its asks are there" \
+    "$(tr '\0' '\n' </proc/"${PID[real]}"/environ | grep -cxF "XDG_STATE_HOME=$T/real/state") $(find "${STORE[real]}" -maxdepth 1 -name 'q*.json' | wc -l)" "1 2"
+fi
 # The message routes, compared once the installed hq serves them. Both servers
 # list sample-lane, a background session alive in a turn, and sample-term, a
 # terminal one; the real dashboard's claude is lib.sh's stub, so nothing is

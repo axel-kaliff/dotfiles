@@ -2,11 +2,12 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-// The open cards of one host's hq queue, its recent runs, sessions and plan
-// usage, polled through queue.sh; the three posts that settle a card, one
-// session's last answer on request, and a message to a session, its interrupt
-// and its cancel. Panel.qml shows them; BarWidget.qml shows
-// the count of open cards.
+// The open cards of one host's hq queue, its recent runs, sessions, plan
+// usage and asks, polled through queue.sh; the three posts that settle a card,
+// the post of an ask, new or again, a message to a session, its interrupt and
+// its cancel, and on request one session's last answer or one whole ask.
+// Panel.qml shows them; BarWidget.qml shows the count of open cards, in which
+// an ask never counts.
 Item {
   id: root
   visible: false
@@ -28,6 +29,9 @@ Item {
   // Why the dashboard's last session listing failed, "" when it did not; the
   // sessions are then the ones it listed last.
   property string sessionsError: ""
+  // The user's asks, {id, title, asked, answered, answers} (queue.sh poll); none
+  // from a dashboard from before them.
+  property var asks: []
   // The ETag of the reply shown; the next poll sends it, and an unchanged queue
   // comes back as {"unchanged":true}.
   property string etag: ""
@@ -128,6 +132,7 @@ Item {
       runs = next.runs
       sessions = next.sessions
       quota = next.quota
+      asks = Array.isArray(next.asks) ? next.asks : []
       sessionsError = next.sessionsError || ""
       etag = next.etag
       var ended = next.runs.filter(function (r) {
@@ -178,6 +183,70 @@ Item {
       else
         root.answerFetched(key, false, code === 10 && reply ? reply.error : fetchErr.text.trim().split("\n").pop() || "queue API error")
       if (root.answerWanted !== key) root.fetchAnswer(root.answerWanted)
+    }
+  }
+
+  // The ask post in flight: "new" for a new ask, else the id asked again; ""
+  // when none. One at a time.
+  property string asking: ""
+  property string askPayload: ""
+  // An ask post's outcome: again is "" for a new ask, else the id asked again;
+  // ok and the ask's id, or the message, and unsure when the ask may have
+  // reached the dashboard all the same (no reply in time, no connection).
+  signal askPosted(string again, bool ok, bool unsure, string message)
+  // A new ask with its text (again ""), or the ask again.
+  function ask(again, text) {
+    if (asking !== "") return
+    asking = again || "new"
+    askPayload = again ? "" : JSON.stringify({ text: text })
+    asker.command = again ? [script, host, "ask", again] : [script, host, "ask"]
+    asker.running = true
+  }
+
+  Process {
+    id: asker
+    stdinEnabled: true
+    stdout: StdioCollector { id: askOut }
+    stderr: StdioCollector { id: askErr }
+    onStarted: if (root.askPayload !== "") write(root.askPayload + "\n")
+    onExited: function (code) {
+      var again = root.asking === "new" ? "" : root.asking
+      root.asking = ""
+      var reply = null
+      try { reply = JSON.parse(askOut.text) } catch (e) {}
+      if (code === 0) root.askPosted(again, true, false, reply ? reply.id : "")
+      else if (code === 10) root.askPosted(again, false, false, reply && reply.error ? reply.error : "request refused")
+      else if (code === 11) root.askPosted(again, false, true, "Couldn't reach " + root.host + ", so it may not have been sent")
+      else root.askPosted(again, false, false, askErr.text.trim() || "not sent")
+      root.refresh()
+    }
+  }
+
+  // The answer of fetchAsk(id): ok and the whole ask {text, asked, answers},
+  // or not ok and the reason.
+  signal askFetched(string id, bool ok, var reply)
+  // One fetch at a time: an ask asked for meanwhile is fetched when it ends.
+  property string askWanted: ""
+  function fetchAsk(id) {
+    askWanted = id
+    if (askFetcher.running) return
+    askFetcher.command = [script, host, "asked", id]
+    askFetcher.running = true
+  }
+
+  Process {
+    id: askFetcher
+    stdout: StdioCollector { id: askFetchOut }
+    stderr: StdioCollector { id: askFetchErr }
+    onExited: function (code) {
+      var id = command[3]
+      var reply = null
+      try { reply = JSON.parse(askFetchOut.text) } catch (e) {}
+      if (code === 0 && reply)
+        root.askFetched(id, true, reply)
+      else
+        root.askFetched(id, false, code === 10 && reply ? reply.error : askFetchErr.text.trim().split("\n").pop() || "queue API error")
+      if (root.askWanted !== id) root.fetchAsk(root.askWanted)
     }
   }
 

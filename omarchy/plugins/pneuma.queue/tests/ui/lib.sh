@@ -49,6 +49,8 @@ vclick() { WAYLAND_DISPLAY=$NEST VCLICK_LW=1536 VCLICK_LH=960 $W/vclick QLAPTOP 
 click() { # click <button text>
   local xy; xy=$($H/ipc.sh where "$1"); [[ $xy == none ]] && { echo "no '$1' on screen"; return 1; }
   vclick $xy click; sleep 0.3; }
+# dbl <label>: a double click on the item showing that text.
+dbl() { local xy; xy=$($H/ipc.sh where "$1"); vclick $xy click; sleep 0.1; vclick $xy click; sleep 0.5; }
 qlog() { WAYLAND_DISPLAY=$NEST qs log -p $Q 2>/dev/null | grep -E "WARN|ERROR|TypeError|ReferenceError" | grep -v "portal\|qt.qpa" ; }
 # text <prefix>: the first shown text that starts with it, "none" without one.
 text() { $H/ipc.sh textInfo "$1" | python3 -c 'import json,sys; s=sys.stdin.read().strip(); print("none" if s == "none" else json.loads(s)["text"])'; }
