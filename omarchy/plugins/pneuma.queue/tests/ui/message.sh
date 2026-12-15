@@ -30,12 +30,12 @@
 # message stays as it was; a text known only by its 200-character title is not
 # given back to the field. The selected row's chip leaves its message's glyph
 # on the row and its state in the detail. The key legend names m, i i and x,
-# and neither it nor a held ? lets m, i, x or Return act; ? is a character in
-# the field, and opens nothing straight after its send or while the keys are
-# locked; no click or wheel turn reaches the field under the legend. A click on
-# the chip, or a double click on the row, of a session a poll put under the
-# selection opens no reader, and a message to it still sends nothing. Fake
-# servers only.
+# and neither it nor a held ? lets m, i, x or Return act, nor their repeats; ?
+# is a character in the field, and opens nothing straight after its send or
+# while the keys are locked; no click or wheel turn reaches the field under the
+# legend. A click on the chip, or a double click on the row, of a session a
+# poll put under the selection opens no reader, and a message to it still sends
+# nothing. Fake servers only.
 source "$(dirname "$0")/lib.sh"
 guard
 
@@ -504,6 +504,13 @@ check "  ? held to put it away and m before its release: the legend goes, the fi
 [[ $(keys) == field ]] && esc
 shut -k x; shut -k Return; shut -k i; sleep 1
 check "  the same with x, with Return and with i: nothing posted on pneuma, no reader, no first i armed" "$(($(sends $P) - s)) $(reading) $(text 'i again')" "0 False none"
+[[ $(reading) == True ]] && esc
+# rep <key>: with the legend shown, ? puts it away, and the key goes down before ?'s release and stays down 1.5 s, past the repeat delay.
+rep() { [[ $(shown KEYS) == shown ]] || k '?'; $H/key.sh -P question -P "$1" -p question -s 1500 -p "$1"; sleep 0.5; }
+s=$(sends $P); rep x; rep Return; rep m
+check "  x, Return or m down before ?'s release, held past the repeat delay: nothing posted on pneuma, no reader, the field gets no keys" \
+  "$(($(sends $P) - s)) $(reading) $(keys)" "0 False catcher"
+[[ $(keys) == field ]] && esc
 [[ $(reading) == True ]] && esc
 fresh; k '?'; sleep 0.3
 check "? typed in the message field: a character, no legend" "[$(fld 'print(d["text"])')] $(keys) $(shown KEYS)" "[?] field absent"

@@ -10,7 +10,9 @@
 # and a changed card changed; ? is a character in the reply field, opens
 # nothing while the keys are locked, and locks them straight after the field's
 # own send; no click or wheel turn reaches what the legend covers, a held ?
-# toggles it once, and a closed panel reopens without it. Fake servers only.
+# toggles it once, a key down before the ? that puts it away comes up acts on
+# none of its repeats, and a closed panel reopens without it. Fake servers
+# only.
 source "$(dirname "$0")/lib.sh"
 guard
 
@@ -172,7 +174,17 @@ $H/key.sh -P question -s 2000 -p question & held=$!
 sleep 1; seen=""; for _ in 1 2 3 4 5; do seen="$seen $(shown KEYS)"; sleep 0.1; done; wait $held
 check "? held 2 s: the legend shows throughout, and after" "$seen $(shown KEYS)" " shown shown shown shown shown shown"
 esc; sleep 0.3
+
+log "## 9. a key down before the ? that puts the legend away comes up acts on none of its repeats"
+sel u8025; sleep 0.6; $H/key.sh '?'; mark
+$H/key.sh -P question -P a -p question -s 1500 -p a; sleep 0.6
+check "robot card u8025: a, held 1.5 s past the repeat delay, accepts nothing" "$(st selectedId) $(nnew)" "u8025 0"
+$H/key.sh '?'; $H/key.sh -P Shift_L -P question -P a -p Shift_L -p question -s 1500 -p a; sleep 0.6
+check "  the same with a Shift that comes up before the ?" "$(st selectedId) $(nnew) $(shown KEYS)" "u8025 0 absent"
 load fixture.json; $H/ipc.sh refresh; sleep 1
+sel u1005; sleep 0.6; k '?'; k /; k '?'; sleep 0.3; k /
+check "question u1005: / under the legend, ? to put it away, / again: the reply field gets the keys" "$(shown KEYS) $(keys)" "absent field"
+esc
 
 check "harness log has no QML warnings" "$(qlog | grep -c .)" 0
 log "## end of answer hint and key legend: $(sed -n "$(grep -n "^## Answer hint and key legend" $R | tail -1 | cut -d: -f1),\$p" $R | grep -c '^  PASS ') PASS, $(sed -n "$(grep -n "^## Answer hint and key legend" $R | tail -1 | cut -d: -f1),\$p" $R | grep -c '^  FAIL ') FAIL"
