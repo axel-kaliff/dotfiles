@@ -6,65 +6,74 @@ import qs.Commons
 import qs.Ui
 
 // Test harness: a stub bar hosting the real pneuma.queue BarWidget on one
-// output of the nested test compositor.
+// output of the nested test compositor, and on a second one when store.sh names it.
 ShellRoot {
   id: shell
 
   readonly property string pluginDir: Quickshell.env("QTEST_PLUGIN")
-  readonly property string outputName: Quickshell.env("QTEST_OUTPUT") || "QLAPTOP"
+  readonly property var outputs: [Quickshell.env("QTEST_OUTPUT") || "QLAPTOP", Quickshell.env("QTEST_OUTPUT2")]
+  // The bar every call below reads and drives: the first, or the second.
+  property string output: outputs[0]
 
-  PanelWindow {
-    id: barWindow
-    screen: Quickshell.screens.find(function (s) { return s.name === shell.outputName }) || null
-    anchors { top: true; left: true; right: true }
-    implicitHeight: Style.bar.sizeHorizontal
-    color: Color.bar.background
-    WlrLayershell.namespace: "qtest-bar"
+  Variants {
+    id: bars
+    model: shell.outputs.filter(function (o) { return o })
 
-    QtObject {
-      id: barApi
-      property color foreground: Color.bar.text
-      property color barForeground: Color.bar.text
-      property color background: Color.bar.background
-      property color urgent: Color.bar.active
-      property string fontFamily: Style.font.family
-      property string position: "top"
-      property bool vertical: false
-      property int barSize: Style.bar.sizeHorizontal
-      property bool foregroundAnimationEnabled: true
-      property var activePopout: null
-      property var clickTargets: []
-      property var cards: ({})
-      function barSizeFor(name) { return barSize }
-      function showTooltip(target, text) {}
-      function hideTooltip(target) {}
-      function registerClickTarget(t) { clickTargets = clickTargets.concat([t]) }
-      function unregisterClickTarget(t) { clickTargets = clickTargets.filter(function (x) { return x !== t }) }
-      function requestPopout(owner) { activePopout = owner }
-      function releasePopout(owner) { if (activePopout === owner) activePopout = null }
-      function notePopoutCard(card) {}
-      function popoutCardFor(owner) { return null }
-      function switchPanelFrom(owner, d) { return false }
-      function targetBelongsToWindow(t, w) { return true }
-      function moduleWidgets(id) { return widgetLoader.item ? [widgetLoader.item] : [] }
-    }
+    PanelWindow {
+      id: barWindow
+      required property string modelData
+      readonly property var widget: widgetLoader.item
+      screen: Quickshell.screens.find(function (s) { return s.name === barWindow.modelData }) || null
+      anchors { top: true; left: true; right: true }
+      implicitHeight: Style.bar.sizeHorizontal
+      color: Color.bar.background
+      WlrLayershell.namespace: "qtest-bar"
 
-    Rectangle {
-      anchors.left: parent.left
-      anchors.leftMargin: 12
-      anchors.verticalCenter: parent.verticalCenter
-      width: 180; height: 10; radius: 5
-      color: Qt.rgba(1, 1, 1, 0.08)
-    }
+      QtObject {
+        id: barApi
+        property color foreground: Color.bar.text
+        property color barForeground: Color.bar.text
+        property color background: Color.bar.background
+        property color urgent: Color.bar.active
+        property string fontFamily: Style.font.family
+        property string position: "top"
+        property bool vertical: false
+        property int barSize: Style.bar.sizeHorizontal
+        property bool foregroundAnimationEnabled: true
+        property var activePopout: null
+        property var clickTargets: []
+        property var cards: ({})
+        function barSizeFor(name) { return barSize }
+        function showTooltip(target, text) {}
+        function hideTooltip(target) {}
+        function registerClickTarget(t) { clickTargets = clickTargets.concat([t]) }
+        function unregisterClickTarget(t) { clickTargets = clickTargets.filter(function (x) { return x !== t }) }
+        function requestPopout(owner) { activePopout = owner }
+        function releasePopout(owner) { if (activePopout === owner) activePopout = null }
+        function notePopoutCard(card) {}
+        function popoutCardFor(owner) { return null }
+        function switchPanelFrom(owner, d) { return false }
+        function targetBelongsToWindow(t, w) { return true }
+        function moduleWidgets(id) { return widgetLoader.item ? [widgetLoader.item] : [] }
+      }
 
-    Loader {
-      id: widgetLoader
-      anchors.right: parent.right
-      anchors.rightMargin: Style.space(90)
-      anchors.verticalCenter: parent.verticalCenter
-      source: "file://" + shell.pluginDir + "/BarWidget.qml"
-      // The look the widget had when it was created: false here means a Dark Souls first frame.
-      onLoaded: { item.bar = barApi; shell.firstEva = item.eva === true }
+      Rectangle {
+        anchors.left: parent.left
+        anchors.leftMargin: 12
+        anchors.verticalCenter: parent.verticalCenter
+        width: 180; height: 10; radius: 5
+        color: Qt.rgba(1, 1, 1, 0.08)
+      }
+
+      Loader {
+        id: widgetLoader
+        anchors.right: parent.right
+        anchors.rightMargin: Style.space(90)
+        anchors.verticalCenter: parent.verticalCenter
+        source: "file://" + shell.pluginDir + "/BarWidget.qml"
+        // The look the widget had when it was created: false here means a Dark Souls first frame.
+        onLoaded: { item.bar = barApi; shell.firstEva = item.eva === true }
+      }
     }
   }
 
@@ -74,14 +83,14 @@ ShellRoot {
     for (var i = 0; i < kids.length; i++) if (kids[i] && test(kids[i])) return kids[i]
     return null
   }
-  function widget() { return widgetLoader.item }
+  function widget() { var bar = bars.instances.filter(function (b) { return b.modelData === output })[0]; return bar ? bar.widget : null }
   function panel() {
     var loader = findChild(widget(), function (c) { return c.item !== undefined && c.item && c.item.aHeld !== undefined })
     return loader ? loader.item : null
   }
   // A host's queue (r2d2 by default); a plugin from before hosts has one queue, taken as r2d2's.
-  function queue(host) { return findChild(widget(), function (c) { return c.cards !== undefined && c.refresh !== undefined && (c.host || "r2d2") === (host || "r2d2") }) }
-  function queues() { return (widget() ? widget().data : []).filter(function (c) { return c && c.cards !== undefined && c.refresh !== undefined }) }
+  function queue(host) { return queues().filter(function (q) { return (q.host || "r2d2") === (host || "r2d2") })[0] || null }
+  function queues() { return widget() ? widget().queues : [] }
   function topItem() {
     var w = shell.keyWindow()
     var top = w ? w.focusTarget : null
@@ -329,6 +338,7 @@ ShellRoot {
       walk(shell.topItem())
       return n
     }
+    function useBar(n: int): void { shell.output = shell.outputs[n - 1] }
     function open(): void { if (shell.widget()) shell.widget().open() }
     function close(): void { if (shell.widget()) shell.widget().close() }
     function refresh(): void { shell.queues().forEach(function (q) { q.refresh() }) }
