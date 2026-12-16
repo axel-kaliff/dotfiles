@@ -1306,6 +1306,9 @@ Panel {
                   root.accept()
                 }
                 Keys.onEscapePressed: keyCatcher.forceActiveFocus()
+                // Turned off under the user's typing (the host went stale): the keys
+                // go back to the panel, locked, so the rest of the sentence acts on nothing.
+                onEnabledChanged: if (!enabled && focus) { root.focusKeys(); root.lost = true }
               }
 
               Text {
