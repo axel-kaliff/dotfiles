@@ -74,6 +74,8 @@ Panel {
   readonly property var queue: queues.filter(function (q) { return q.host === (root.entry ? root.entry.host : "r2d2") })[0] || null
   readonly property bool live: queue !== null && !queue.stale && queue.sending === ""
   readonly property bool pending: queue !== null && queue.sending !== ""
+  // The post in flight to the selected entry's host is this panel's own.
+  readonly property bool ownPending: pending && sent[queue.host + "/" + queue.sending] === true
   // Every queue has answered once, fresh or stale.
   readonly property bool heard: queues.length > 0 && queues.every(function (q) { return q.stale || q.loaded })
   readonly property var staleQueues: Store.staleQueues
@@ -318,6 +320,7 @@ Panel {
   }
 
   function reject() {
+    if (card && pending && !ownPending) { say("A post from another panel is on its way to " + queue.host + "; send again once it lands"); return }
     if (!card || !live) return
     if (isQuestion) { say("Questions are answered, not rejected"); return }
     // accept()'s guards: the card shown 400 ms, and not changed since.
@@ -334,6 +337,7 @@ Panel {
     if (!card) return
     // The status line already says why sending is off.
     if (queue.stale) { error = ""; shake.restart(); return }
+    if (pending && !ownPending) { say("A post from another panel is on its way to " + queue.host + "; send again once it lands"); return }
     if (!live || Date.now() - shownAt < 400) return
     if (changed) { say("The card changed. Read it again."); return }
     if (isQuestion) { sendAnswer(); return }
@@ -360,7 +364,7 @@ Panel {
         if (root.sent[key] !== true) return
         delete root.sent[key]
         if (!ok) {
-          root.sent[key] = "refused"
+          if (modelData.refused === id) root.sent[key] = "refused"
           root.error = (message.indexOf(modelData.host) < 0 ? modelData.host + " " : "") + id + ": " + message
           shake.restart()
           return
@@ -379,6 +383,7 @@ Panel {
         delete root.sent[key]
         root.say(id + " was already settled elsewhere on " + modelData.host)
       }
+      function onLastGoodAtChanged() { for (var k in root.sent) if (root.sent[k] === "refused" && k.indexOf(modelData.host + "/") === 0) delete root.sent[k] }
       // A try that starts or is scheduled restarts the countdown from now.
       function onNextTryAtChanged() { root.now = Date.now() }
       function onAnswerFetched(key, ok, reply) { sessionsView.fetched(modelData.host, key, ok, reply) }
@@ -1270,7 +1275,7 @@ Panel {
                 id: replyField
                 visible: root.isQuestion
                 width: parent.width
-                enabled: root.live
+                enabled: root.queue !== null && !root.queue.stale && !root.ownPending
                 placeholderText: "Your answer (optional)"
                 font.family: tones.serif
                 font.pixelSize: Style.font.title
@@ -1329,8 +1334,8 @@ Panel {
                 spacing: Style.space(8)
                 EmberButton {
                   visible: root.card !== null && !root.isQuestion
-                  enabled: root.live || root.pending
-                  pending: root.pending && root.queue.doing === "accept"
+                  enabled: root.live || root.ownPending
+                  pending: root.ownPending && root.queue.doing === "accept"
                   text: pending ? "Sending..." : root.isRobot ? "Accept (moves the robot)" : "Accept"
                   tone: tones.kind(root.card)
                   strong: true
@@ -1339,8 +1344,8 @@ Panel {
                 }
                 EmberButton {
                   visible: root.isQuestion
-                  enabled: root.live || root.pending
-                  pending: root.pending && root.queue.doing === "answer"
+                  enabled: root.live || root.ownPending
+                  pending: root.ownPending && root.queue.doing === "answer"
                   text: pending ? "Sending..." : root.sendIndex >= 0 ? "Send answer (" + (root.sendIndex + 1) + ")" : "Send answer"
                   tone: tones.gold
                   strong: true
@@ -1349,8 +1354,8 @@ Panel {
                 }
                 EmberButton {
                   visible: root.card !== null && !root.isQuestion
-                  enabled: root.live || root.pending
-                  pending: root.pending && root.queue.doing === "reject"
+                  enabled: root.live || root.ownPending
+                  pending: root.ownPending && root.queue.doing === "reject"
                   text: pending ? "Sending..." : root.armed ? "Click again to reject" : "Reject"
                   tone: tones.bloodLight
                   strong: root.armed

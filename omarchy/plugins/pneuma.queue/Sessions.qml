@@ -168,6 +168,7 @@ Item {
   function send() {
     if (changed) { sayChanged(); return }
     var s = session, text = field.text
+    if (canSend(s) && queueOf(s).messaging !== "" && asked[queueOf(s).messaging] === undefined) { panel.say("A message from another panel is on its way to " + s.host + "; Return sends once it lands"); return }
     if (!canSend(s) || queueOf(s).messaging !== "" || text.trim() === "" || tooLong(text)) return
     var k = keyOf(s), d = drafts[k]
     var id = d && d.id !== "" ? d.id : uuid()

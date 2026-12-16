@@ -296,8 +296,8 @@ Item {
   readonly property string status: queue === null ? ""
     : error !== "" ? error
     : !usable ? "Can't reach the queue on pneuma (" + queue.reason + "); asking is off until it reconnects"
-    : queue.asking === "new" ? "Sending the ask to pneuma..."
-    : queue.asking !== "" ? "Asking " + queue.asking + " again..."
+    : posting && queue.asking === "new" ? "Sending the ask to pneuma..."
+    : posting && queue.asking !== "" ? "Asking " + queue.asking + " again..."
     : armed !== "" ? "r again asks " + armed + " again"
     : panel.note
 
