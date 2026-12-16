@@ -60,7 +60,7 @@ def expect(result: subprocess.CompletedProcess[str], text: str, event: str = 'Po
 
 
 def alert_text(lines: str) -> str:
-    return f'hq alerts open: {lines}. Resolve each (answer, stop or relay to the user) or put it in MORNING_BRIEF\'s YOUR QUEUE.'
+    return f'hq alerts open: {lines}. Resolve each: answer it, stop the session, or stage a card if the user must decide.'
 
 
 def test_new_alerts_and_reminder(home: Path) -> None:

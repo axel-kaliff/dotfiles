@@ -60,8 +60,8 @@ def alert_context(session_id: str, group: str | None) -> str:
             '(answer, stop or send a QUESTION to the super-O) or put it in DIGEST.md.'
         )
     return (
-        f'hq alerts open: {"; ".join(reversed(new_lines))}. Resolve each (answer, stop or relay to the user) '
-        'or put it in MORNING_BRIEF\'s YOUR QUEUE.'
+        f'hq alerts open: {"; ".join(reversed(new_lines))}. Resolve each: answer it, stop the session, '
+        'or stage a card if the user must decide.'
     )
 
 
