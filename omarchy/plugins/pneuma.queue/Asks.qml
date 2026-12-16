@@ -116,7 +116,7 @@ Item {
       list.positionViewAtIndex(sel, ListView.Contain)
       if (record !== null && visible) {
         var last = record.answers[record.answers.length - 1]
-        if (ask.answered !== (last ? last.at : "")) queue.fetchAsk(readingId)
+        if (ask.answered !== (last ? last.at : "")) queue.fetchAsk(readingId, String(root))
       }
       return
     }
@@ -202,7 +202,7 @@ Item {
     posting = false
     if (again !== "") {
       if (!ok) error = again + ": " + message
-      else if (readingId === again) queue.fetchAsk(again)
+      else if (readingId === again) queue.fetchAsk(again, String(root))
       return
     }
     if (ok) { if (field.text === sentText) field.text = ""; return }
@@ -252,7 +252,7 @@ Item {
       readingId = ask.id
     } else if (failure === "") return
     failure = ""
-    queue.fetchAsk(readingId)
+    queue.fetchAsk(readingId, String(root))
   }
   function fetched(id, ok, r) {
     if (id !== readingId) return

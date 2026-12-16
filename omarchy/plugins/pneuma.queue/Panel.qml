@@ -76,6 +76,8 @@ Panel {
   readonly property bool pending: queue !== null && queue.sending !== ""
   // The post in flight to the selected entry's host is this panel's own.
   readonly property bool ownPending: pending && sent[queue.host + "/" + queue.sending] === true
+  // The reply field and the option marks: on unless this panel's own post is in flight.
+  readonly property bool typing: queue !== null && !queue.stale && !ownPending
   // Every queue has answered once, fresh or stale.
   readonly property bool heard: queues.length > 0 && queues.every(function (q) { return q.stale || q.loaded })
   readonly property var staleQueues: Store.staleQueues
@@ -282,7 +284,7 @@ Panel {
   // --------------------------------------------------------------- actions
 
   function choose(i) {
-    if (!isQuestion || !live || i < 0 || i >= card.options.length) return
+    if (!isQuestion || !typing || i < 0 || i >= card.options.length) return
     chosen = i
     guard.chosenText = card.options[i]
     error = ""
@@ -476,7 +478,7 @@ Panel {
         else if (root.tab === 2 && asksView.readingId !== "") asksView.turn(1)
         else event.accepted = false
       }
-      onTabRequested: if (!root.legend && root.tab === 0 && root.isQuestion && root.live) replyField.forceActiveFocus()
+      onTabRequested: if (!root.legend && root.tab === 0 && root.isQuestion && root.typing) replyField.forceActiveFocus()
       // x (and Delete) cancels the selected session's queued message, on the sessions tab only.
       onDeleteRequested: { if (root.typedOff) root.lost = true; else if (root.legend || root.legendHeld || (root.swallowed && root.repeating)) root.swallowed = true; else { root.swallowed = false; if (root.tab === 1) sessionsView.cancel() } }
       onTextKey: function (text, modifiers) {
@@ -499,7 +501,7 @@ Panel {
         else if (text === "r") root.chooseRecommended()
         else if (text === "d") root.reject()
         else if (text === "w") { root.webQueue.web(); root.close() }
-        else if (text === "/" && root.isQuestion && root.live) replyField.forceActiveFocus()
+        else if (text === "/" && root.isQuestion && root.typing) replyField.forceActiveFocus()
         else if (text === "t") { if (!root.tHeld) { root.tHeld = true; root.hostWidget.toggleTheme() } }
       }
 
@@ -1275,7 +1277,7 @@ Panel {
                 id: replyField
                 visible: root.isQuestion
                 width: parent.width
-                enabled: root.queue !== null && !root.queue.stale && !root.ownPending
+                enabled: root.typing
                 placeholderText: "Your answer (optional)"
                 font.family: tones.serif
                 font.pixelSize: Style.font.title
@@ -1297,6 +1299,7 @@ Panel {
                 Keys.onPressed: function (event) {
                   if (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter) return
                   event.accepted = true
+                  if (root.pending && !root.ownPending) { root.accept(); return }
                   if (event.isAutoRepeat || !root.isQuestion || !visible) return
                   root.enterHeld = true
                   root.handBack()

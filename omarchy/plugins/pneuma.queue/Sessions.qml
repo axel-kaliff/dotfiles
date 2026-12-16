@@ -353,7 +353,7 @@ Item {
       markRead(session)
     } else if (failure === "") return
     failure = ""
-    panel.queues.filter(function (q) { return q.host === root.reading.host })[0].fetchAnswer(reading.key)
+    panel.queues.filter(function (q) { return q.host === root.reading.host })[0].fetchAnswer(reading.key, String(root))
   }
   function fetched(host, key, ok, r) {
     if (reading === null || reading.host !== host || reading.key !== key) return
