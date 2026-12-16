@@ -37,6 +37,22 @@ Singleton {
   // A server timestamp (2026-12-10T21:00:05.123456+01:00) in ms.
   function stamp(t) { return Date.parse(String(t).replace(/\.\d+/, "")) }
 
+  // A time in strict ISO 8601 form (2026-12-11T13:05:42Z,
+  // 2026-12-10T21:00:05.123456+01:00) in ms; NaN for anything else, an
+  // impossible date or hour included, whose fields do not read back the same.
+  function isoTime(t) {
+    var m = typeof t === "string" && /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(\.\d+)?(Z|([+-])(\d\d):(\d\d))$/.exec(t)
+    var ms = m ? stamp(t) : NaN
+    if (isNaN(ms)) return NaN
+    var offset = m[3] === "Z" ? 0 : (m[4] === "-" ? -1 : 1) * (Number(m[5]) * 60 + Number(m[6])) * 60000
+    return new Date(ms + offset).toISOString().slice(0, 19) === m[1] ? ms : NaN
+  }
+
+  // Whether a card has a recorded dry-run pass: its receipt from queue.sh is
+  // {at, none}, with none null and at a real time in strict ISO 8601 form at
+  // most 5 minutes ahead of this clock.
+  function dryPassed(card) { return Boolean(card && card.dry) && card.dry.none === null && isoTime(card.dry.at) <= Date.now() + 300000 }
+
   Queue {
     id: r2d2
     host: "r2d2"
