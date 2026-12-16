@@ -3,7 +3,9 @@ Description=hq dashboard and queue (local)
 
 [Service]
 Environment=HQ_CLAUDE_BIN=%h/.local/share/mise/installs/claude/latest/claude
-ExecStart=%h/.local/bin/hq dash serve --port 8766
+# Started at boot by linger, before login brings the session's PATH: cards run gh, uv and Homebrew tools from here.
+Environment=PATH=%h/.local/share/mise/shims:%h/.local/bin:/home/linuxbrew/.linuxbrew/bin:/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin
+ExecStart=%h/.local/bin/hq dash serve --port 8766 --tokens %h/.local/state/hq-dash/tokens.sqlite
 Restart=on-failure
 RestartSec=5
 

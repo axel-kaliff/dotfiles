@@ -1,0 +1,9 @@
+[Unit]
+Description=Run hq-local-o.service at login and 5 min after each run, so a dead local super-O starts again
+
+[Timer]
+OnActiveSec=0
+OnUnitInactiveSec=5min
+
+[Install]
+WantedBy=graphical-session.target
