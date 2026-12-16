@@ -1,9 +1,16 @@
 [Unit]
-Description=Offer the local super-O as a start card when none is alive
+Description=Start the local super-O when none is alive
+# No [Install]: hq-local-o.timer starts it. A target waits for the units it wants, so login would wait for start.sh.
 
 [Service]
 Type=oneshot
-ExecStart=%h/.local/share/hq-local/offer.sh
-
-[Install]
-WantedBy=graphical-session.target
+# The claude daemon a launch starts stays in this unit's cgroup and must outlive start.sh.
+KillMode=process
+ExecStart=%h/.local/share/hq-local/start.sh
+# A failed start tries again after 5, 11 and 26 min, then hourly. direct keeps the unit out of the failed state between
+# tries, so hq-local-o.timer, which reruns it 5 min after it ends, does not cut these waits short.
+Restart=on-failure
+RestartMode=direct
+RestartSec=5min
+RestartSteps=3
+RestartMaxDelaySec=1h
