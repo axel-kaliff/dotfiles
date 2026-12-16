@@ -58,10 +58,72 @@ pload fixture_asks.json
 for b in 2 1; do bar $b; openp; keys; k l; k l; sleep 0.3; $NEW askText "ask of bar $b"; done
 text2() { $NEW asks | jq -r .field.text; }
 check "both panels hold a typed ask" "[$(bar 1; text2)] [$(bar 2; text2)]" "[ask of bar 1] [ask of bar 2]"
-bar 1; [[ $($NEW focusItem) == TextField* ]] || k n; pmark; k -k Return; idle
+bar 1; [[ $($NEW focusItem) == TextField* ]] || k n; pmark; pmode slow-post; k -k Return; sleep 1
+sending() { $NEW asks | jq '.texts | index("Sending the ask to pneuma...") != null'; }
+check "store-other-ask: Sending the ask on the sender's panel only" "$(bar 1; sending) $(bar 2; sending)" "true false"
+idle; pmode ok
 check "one ask posted; the other panel keeps its text" "$(psince | grep -c /api/ask) [$(bar 1; text2)] [$(bar 2; text2)]" "1 [] [ask of bar 2]"
 check "the herald shows on the sender's panel only" "$(bar 1; shown 'Ask sent to pneuma') $(bar 2; shown 'Ask sent to pneuma')" "shown absent"
 bar 2; $NEW close; bar 1; $NEW close
+
+log "## 4. another panel's post to the same host leaves this panel's keys alone"
+load fixture_few.json; $NEW refresh; sleep 1.5
+bar 1; openp; keys; sel r2d2/u3002; bar 2; openp; keys; sel r2d2/u3001; sleep 0.6
+k -k Tab; k hello; mode slow-post; bar 1; $NEW acceptNow; sleep 0.8; bar 2; k " wxyz"
+got="$(hst r2d2 sending) [$(st draft)] $([[ $($NEW focusItem) == TextField* ]] && echo field || echo elsewhere) $(shown 'Sending...')"
+esc; k a; got="$got [$(st note)]"; idle; mode ok
+check "store-other-post: during the other panel's answer, the reply field keeps the keys and the words typed, no Sending..., and a says why" \
+  "$got" "u3002 [hello wxyz] field absent [A post from another panel is on its way to r2d2; send again once it lands]"
+bar 2; $NEW close; bar 1; $NEW close
+
+log "## 5. a post that may not have been sent is no refusal"
+load fixture_few.json; $NEW refresh; sleep 1.5
+bar 2; openp; keys; sel r2d2/u3003; bar 1; openp; keys; sel r2d2/u3003; sleep 0.6
+$NEW refresh; sleep 1; refake stop r2d2; $NEW acceptNow; idle
+got="[$(st error)]"
+refake fixture_few.json r2d2; $NEW refresh
+for _ in $(seq 40); do [[ $(hst r2d2 stale) == False ]] && break; sleep 0.25; done
+mode slow-post; bar 2; sleep 0.5; $NEW acceptNow
+curl -s -m 5 "http://127.0.0.1:18765/ctl/settle?id=u3003" >/dev/null; idle; mode ok; sleep 2.5
+check "store-unreached: the other panel's post refused on a card settled meanwhile is noted on that panel only" \
+  "$got [$(bar 1; st note)] [$(bar 2; st note)]" \
+  "[u3003: Couldn't reach r2d2, so this may not have been sent. Check the web page.] [] [u3003 was already settled elsewhere on r2d2]"
+bar 2; $NEW close; bar 1; $NEW close
+
+log "## 6. readers and messages in two panels"
+load fixture_send.json; $NEW refresh; sleep 1.5
+skey() { python3 -c 'import json,sys; print([s for s in json.load(open(sys.argv[1]))["sessions"] if s["name"] == sys.argv[2]][0]["key"])' $S/fake/fixture_send.json "$1"; }
+rd() { $NEW reader | python3 -c "import json,sys; d=json.load(sys.stdin); $1"; }
+KCOLD=$(skey sample-cold)
+bar 1; openp; keys; bar 2; openp; keys; k l
+mode slow; bar 1; $NEW readSession "r2d2/$(skey sample-warm)" >/dev/null; sleep 1
+bar 2; $NEW readSession "r2d2/$KCOLD" >/dev/null; bar 1; $NEW readSession "r2d2/$(skey sample-term)" >/dev/null; mode ok
+bar 2; for _ in $(seq 100); do [[ $(rd 'print(d["text"] != "" or any("Return retries" in t for t in d["texts"]))') == True ]] && break; sleep 0.25; done
+check "store-readers: a reader opened while the other panel's fetches wait gets its own answer" \
+  "$(rd 'print(d["open"], d["text"].split("\n")[0])')" "True $(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["text"].split("\n")[0])' $S/fake/answers/$KCOLD.json)"
+k -k Escape; k l
+pmode slow-ask; bar 1; $NEW readAsk q1 >/dev/null; sleep 0.5; bar 2; $NEW readAsk q2 >/dev/null; bar 1; $NEW readAsk q4 >/dev/null; pmode ok
+bar 2; for _ in $(seq 40); do [[ $($NEW asks | jq .version) != -1 ]] && break; sleep 0.25; done
+check "store-readers: the same for an ask" "$($NEW asks | jq -r '"\(.reading) \(.version)"')" "q2 1"
+for _ in $(seq 40); do [[ $(hst r2d2 stale) == False ]] && break; sleep 0.25; done
+k -k Escape; k h
+ses() { $NEW sessions | python3 -c "import json,sys; d=json.load(sys.stdin); $1"; }
+selname() { ses 'print([r["texts"][0] for r in d["rows"] if r["selected"]][0])'; }
+$H/key.sh $(printf -- '-k k %.0s' $(seq 9)); for _ in $(seq 9); do [[ $(selname) == sample-warm ]] && break; k j; done
+k m; k hello; mode slow-post; bar 1; $NEW messageNow "r2d2/$(skey sample-new)" "from bar 1" >/dev/null; sleep 0.5
+bar 2; k -k Return
+check "store-other-message: Return during the other panel's message says why, and keeps the text" \
+  "[$(st note)] [$($NEW field | jq -r .text)]" "[A message from another panel is on its way to r2d2; Return sends once it lands] [hello]"
+sleep 5; mode ok
+bar 2; $NEW close; bar 1; $NEW close
+
+log "## 7. a post to the other host leaves this panel's own post in flight"
+load fixture_few.json; pload fixture_pneuma.json; $NEW refresh; sleep 1.5
+bar 1; openp; keys; sel r2d2/u3001; sleep 0.6; mode slow-post; $NEW acceptNow
+sel pneuma/u3003; sleep 0.6; pmode slow-post; $NEW acceptNow; sel r2d2/u3001; sleep 0.3
+check "store-own-post: back on the card of its r2d2 post, sent before its pneuma post, the reply field is off and Send answer reads Sending..." \
+  "$(hst r2d2 sending) $(hst pneuma sending) $($NEW replyOn) $(shown 'Sending...')" "u3001 u3003 false shown"
+idle; mode ok; pmode ok; $NEW close
 
 check "harness log has no QML warnings" "$(qlog | grep -c .)" 0
 load fixture.json; pload fixture_pneuma.json

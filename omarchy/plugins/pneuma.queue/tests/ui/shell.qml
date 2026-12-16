@@ -506,6 +506,49 @@ ShellRoot {
     }
     // Puts text in the ask field, as a paste would, for texts too long to type.
     function askText(text: string): void { shell.askField(shell.asksView()).text = text }
+    // A panel without the keys acts as its user would: a on the card shown; Esc,
+    // a click on the session's (host/key) or the ask's row, then Return; Return
+    // in the session's message field holding that text.
+    function acceptNow(): void { var p = shell.panel(); if (p) p.accept() }
+    // Whether the card's reply field is on.
+    function replyOn(): string {
+      var f = null
+      function walk(item) {
+        if (f || !item) return
+        if (item.placeholderText === "Your answer (optional)") { f = item; return }
+        var kids = item.children || []
+        for (var i = 0; i < kids.length; i++) walk(kids[i])
+      }
+      walk(shell.topItem())
+      return f ? String(f.enabled) : "none"
+    }
+    function readSession(key: string): string {
+      var view = shell.sessionsView()
+      var i = view ? view.rows.map(function (s) { return view.keyOf(s) }).indexOf(key) : -1
+      if (i < 0) return "missing"
+      view.closeReader(); view.select(i); view.read()
+      return "ok"
+    }
+    function readAsk(id: string): string {
+      var view = shell.asksView()
+      var i = view ? view.rows.map(function (a) { return a.id }).indexOf(id) : -1
+      if (i < 0) return "missing"
+      view.closeReader(); view.select(i); view.read()
+      return "ok"
+    }
+    function messageNow(key: string, text: string): string {
+      var view = shell.sessionsView(), f = null
+      var i = view ? view.rows.map(function (s) { return view.keyOf(s) }).indexOf(key) : -1
+      if (i < 0) return "missing"
+      function walk(item) {
+        if (f || !item) return
+        if (item.placeholderText !== undefined && item.cursorPosition !== undefined) { f = item; return }
+        var kids = item.children || []
+        for (var k = 0; k < kids.length; k++) walk(kids[k])
+      }
+      view.select(i); walk(view); f.text = text; view.send()
+      return "ok"
+    }
     // From Return to the reader's text laid out (its height read), in ms: hookRead()
     // before the key, readMs() once the text shows.
     function hookRead(): void {
