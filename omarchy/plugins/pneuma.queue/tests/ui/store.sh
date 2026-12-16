@@ -125,6 +125,42 @@ check "store-own-post: back on the card of its r2d2 post, sent before its pneuma
   "$(hst r2d2 sending) $(hst pneuma sending) $($NEW replyOn) $(shown 'Sending...')" "u3001 u3003 false shown"
 idle; mode ok; pmode ok; $NEW close
 
+log "## 8. keys in the reply field and on the options during another panel's post"
+load fixture_few.json; $NEW refresh; sleep 1.5
+bar 1; openp; keys; sel r2d2/u3001; bar 2; openp; keys; sel r2d2/u3002; sleep 0.6
+k -k Tab; k hello; mode slow-post; bar 1; $NEW acceptNow; sleep 0.8
+bar 2; k -k Return; k " more"; got="[$(st note)] [$(st draft)] $(st lost)"
+esc; k 2; chosen=$(st chosen); idle; mode ok; sleep 1.5
+check "store-other-return: Return in the reply field during the other panel's post says why; the field keeps the keys, and nothing locks once it lands" \
+  "$got $(st lost)" "[A post from another panel is on its way to r2d2; send again once it lands] [hello more] False False"
+check "store-other-choose: an option key during the other panel's post marks the option" "$chosen" 1
+sel r2d2/u3003; bar 1; sel r2d2/u3002; sleep 0.6; mode slow-post; $NEW acceptNow; sleep 0.5
+bar 2; k d; got="[$(st note)] $(st armed)"; idle; mode ok
+check "store-other-reject: d during the other panel's post says why and arms nothing" "$got" "[A post from another panel is on its way to r2d2; send again once it lands] False"
+bar 2; $NEW close; bar 1; $NEW close
+
+log "## 9. a refusal while the card stays open is forgotten at the next good poll"
+load fixture_few.json; $NEW refresh; sleep 1.5
+bar 2; openp; keys; sel r2d2/u3003; bar 1; openp; keys; sel r2d2/u3003; sleep 0.6
+mode refuse-run; $NEW acceptNow; idle; mode ok; $NEW refresh; sleep 1.5
+got="$(hst r2d2 cards | tr , '\n' | grep -cx u3003)"
+mode slow-post; bar 2; $NEW acceptNow
+curl -s -m 5 "http://127.0.0.1:18765/ctl/settle?id=u3003" >/dev/null; idle; mode ok; sleep 2.5
+check "store-refused-open: after a refusal on a card that stayed open, the other panel's later refusal on it is noted on that panel only" \
+  "$got [$(bar 1; st note)] [$(bar 2; st note)]" "1 [] [u3003 was already settled elsewhere on r2d2]"
+bar 2; $NEW close; bar 1; $NEW close
+
+log "## 10. one panel skimming readers fetches the one in flight and the latest"
+load fixture_send.json; $NEW refresh; sleep 1.5
+bar 1; openp; keys; n=$(grep -c . $S/fake/gets.log)
+mode slow; $NEW readSession "r2d2/$(skey sample-warm)" >/dev/null; sleep 1
+$NEW readSession "r2d2/$KCOLD" >/dev/null; $NEW readSession "r2d2/$(skey sample-term)" >/dev/null; mode ok
+for _ in $(seq 100); do [[ $(rd 'print(d["text"] != "" or any("Return retries" in t for t in d["texts"]))') == True ]] && break; sleep 0.25; done
+check "store-skim: of three readers opened in turn while the first fetch waits, the second is never fetched" \
+  "$(tail -n +$((n + 1)) $S/fake/gets.log | grep -c "$KCOLD") $(tail -n +$((n + 1)) $S/fake/gets.log | grep -c "$(skey sample-term)")" "0 1"
+for _ in $(seq 40); do [[ $(hst r2d2 stale) == False ]] && break; sleep 0.25; done
+$NEW close
+
 check "harness log has no QML warnings" "$(qlog | grep -c .)" 0
 load fixture.json; pload fixture_pneuma.json
 restart; hyprctl -i "$NSIG" output remove QSECOND >/dev/null; openp
