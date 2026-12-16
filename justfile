@@ -150,6 +150,11 @@ setup-brew:
 # omarchy's skills beside ours without writing them into the repo as absolute
 # symlinks -- which stow refuses on every other machine. Per-file links leave
 # room for machine-local entries in skills/, agents/, hooks/ and rules/.
+#
+# Where ~/.claude is an absolute symlink (r2d2 keeps it on /space), stow refuses
+# to enter it, so the target is the folder that really holds .claude. Links made
+# there by hand are first rewritten to the form stow recognises as its own;
+# settings.json points at another file (settings.r2d2.json) and is left alone.
 stow-dotfiles:
   @echo "Stowing dotfiles to ~/.config..."
   @$HOME/dotfiles/scripts/stow-resolve-conflicts.sh -d ~ -t ~/.config dotfiles
@@ -158,8 +163,17 @@ stow-dotfiles:
   @$HOME/dotfiles/scripts/stow-resolve-conflicts.sh -d ~/dotfiles -t ~ bash
   @stow -d ~/dotfiles -t ~ --restow bash
   @echo "Stowing claude config to ~..."
-  @$HOME/dotfiles/scripts/stow-resolve-conflicts.sh -d ~/dotfiles -t ~ claude
-  @stow -d ~/dotfiles -t ~ --restow --no-folding claude
+  @target=~ ignore=(); \
+  if [[ $(readlink ~/.claude) == /* && $(realpath -e ~/.claude) == */.claude && ! ~/.claude -ef ~/dotfiles/claude/.claude ]]; then \
+    target=$(dirname "$(realpath ~/.claude)"); \
+    ignore=(--ignore='__pycache__|\.\w+_cache|\.bak[^/]*'); \
+    find ~/dotfiles/claude/.claude -type f -printf '%P\0' | while IFS= read -r -d '' rel; do \
+      src=~/dotfiles/claude/.claude/$rel dest=~/.claude/$rel; \
+      if [ -L "$dest" ] && [ "$dest" -ef "$src" ]; then ln -sfnr "$src" "$dest"; fi; \
+    done; \
+  fi; \
+  ~/dotfiles/scripts/stow-resolve-conflicts.sh -d ~/dotfiles -t "$target" claude && \
+  stow -d ~/dotfiles -t "$target" --restow --no-folding "${ignore[@]}" claude
   @just stow-codex
   @echo "Dotfiles stowed."
 
