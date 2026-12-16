@@ -161,10 +161,11 @@ Item {
     failures++
   }
 
-  // One fetch at a time: a key asked for meanwhile is fetched when it ends.
-  property string answerWanted: ""
-  function fetchAnswer(key) {
-    answerWanted = key
+  // One fetch at a time: each requester's latest key asked for meanwhile is
+  // fetched in turn; who names the requester.
+  property var answersWanted: ({})
+  function fetchAnswer(key, who) {
+    answersWanted[who] = key
     if (fetcher.running) return
     fetcher.command = [script, host, "answer", key]
     fetcher.running = true
@@ -176,13 +177,14 @@ Item {
     stderr: StdioCollector { id: fetchErr }
     onExited: function (code) {
       var key = command[3]
+      for (var w in root.answersWanted) if (root.answersWanted[w] === key) delete root.answersWanted[w]
       var reply = null
       try { reply = JSON.parse(fetchOut.text) } catch (e) {}
       if (code === 0 && reply)
         root.answerFetched(key, true, reply)
       else
         root.answerFetched(key, false, code === 10 && reply ? reply.error : fetchErr.text.trim().split("\n").pop() || "queue API error")
-      if (root.answerWanted !== key) root.fetchAnswer(root.answerWanted)
+      for (var next in root.answersWanted) { root.fetchAnswer(root.answersWanted[next], next); break }
     }
   }
 
@@ -225,10 +227,11 @@ Item {
   // The answer of fetchAsk(id): ok and the whole ask {text, asked, answers},
   // or not ok and the reason.
   signal askFetched(string id, bool ok, var reply)
-  // One fetch at a time: an ask asked for meanwhile is fetched when it ends.
-  property string askWanted: ""
-  function fetchAsk(id) {
-    askWanted = id
+  // One fetch at a time: each requester's latest ask asked for meanwhile is
+  // fetched in turn; who names the requester.
+  property var asksWanted: ({})
+  function fetchAsk(id, who) {
+    asksWanted[who] = id
     if (askFetcher.running) return
     askFetcher.command = [script, host, "asked", id]
     askFetcher.running = true
@@ -240,13 +243,14 @@ Item {
     stderr: StdioCollector { id: askFetchErr }
     onExited: function (code) {
       var id = command[3]
+      for (var w in root.asksWanted) if (root.asksWanted[w] === id) delete root.asksWanted[w]
       var reply = null
       try { reply = JSON.parse(askFetchOut.text) } catch (e) {}
       if (code === 0 && reply)
         root.askFetched(id, true, reply)
       else
         root.askFetched(id, false, code === 10 && reply ? reply.error : askFetchErr.text.trim().split("\n").pop() || "queue API error")
-      if (root.askWanted !== id) root.fetchAsk(root.askWanted)
+      for (var next in root.asksWanted) { root.fetchAsk(root.asksWanted[next], next); break }
     }
   }
 
