@@ -130,7 +130,7 @@ fi
 
 # Pull with rebase (our auto-commits rebase cleanly on top of remote)
 pull_status=0
-pull_output=$(git pull --rebase --autostash 2>&1) || pull_status=$?
+pull_output=$(git pull --rebase=merges --autostash 2>&1) || pull_status=$?
 printf '%s\n' "$pull_output" >> "$LOGFILE"
 
 if ((pull_status != 0)); then
