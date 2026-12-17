@@ -59,6 +59,7 @@ Panel {
   property alias armed: guard.armed
   property alias shownAt: guard.shownAt
   property alias changed: guard.changed
+  property alias early: guard.early
   property alias lost: guard.lost
   property alias typedOff: guard.typedOff
   property alias aHeld: guard.aHeld
@@ -352,7 +353,7 @@ Panel {
     if (!card || !live) return
     if (isQuestion) { say("Questions are answered, not rejected"); return }
     // accept()'s guards: the card shown 400 ms, and not changed since.
-    if (Date.now() - shownAt < 400) return
+    if (guard.tooEarly()) return
     if (changed) { say("The card changed. Read it again."); return }
     if (!armed) { armed = true; guard.armTimer.restart(); return }
     armed = false
@@ -366,7 +367,7 @@ Panel {
     // The status line already says why sending is off.
     if (queue.stale || heldElsewhere) { error = ""; shake.restart(); return }
     if (pending && !ownPending) { say("A post from another panel is on its way to " + queue.host + "; send again once it lands"); return }
-    if (!live || Date.now() - shownAt < 400) return
+    if (!live || guard.tooEarly()) return
     if (changed) { say("The card changed. Read it again."); return }
     if (isQuestion) { sendAnswer(); return }
     error = ""
@@ -1346,12 +1347,13 @@ Panel {
                 visible: text !== ""
                 width: parent.width
                 wrapMode: Text.Wrap
-                text: root.error !== "" ? root.error
+                text: root.early ? "Read the card first: nothing is sent in its first 0.4 s."
+                  : root.error !== "" ? root.error
                   : root.queue && root.queue.stale ? "Can't reach the queue on " + root.queue.host + " (" + root.queue.reason + "); sending is off until it reconnects"
                   : root.heldElsewhere ? "Being answered in " + root.holder.viewName()
                   : root.note
                 textFormat: Text.PlainText
-                color: root.error !== "" ? tones.bloodLight : root.queue && root.queue.stale || root.heldElsewhere ? tones.soapstone : tones.muted
+                color: root.early ? tones.soapstone : root.error !== "" ? tones.bloodLight : root.queue && root.queue.stale || root.heldElsewhere ? tones.soapstone : tones.muted
                 font.family: tones.serif
                 font.pixelSize: Style.font.body
                 transform: Translate { id: shakeShift }
