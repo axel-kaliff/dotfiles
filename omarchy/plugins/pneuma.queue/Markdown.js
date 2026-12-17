@@ -14,11 +14,12 @@ function escape(text) {
     .replace(/[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "\uFFFD")
 }
 
-// The http(s) or ftp address shown at `pos` of the reader's text, without the
-// spaces escape() put in it and any closing punctuation; "" for none.
+// The http(s) or ftp address that the character at `pos` of the reader's text
+// is part of, without the spaces escape() put in it and any closing
+// punctuation; "" for none. U+FDD0 and U+FDD1 are Qt's table cell marks.
 function urlAt(text, pos) {
-  var re = /(?:https?|ftp):\u200B?\/\/[^\s<>"'`()\[\]{}\uFFFD]+/g, m
+  var re = /(?:https?|ftp):\u200B?\/\/[^\s<>"'`()\[\]{}\uFFFD\uFDD0\uFDD1]+/g, m
   while ((m = re.exec(text)) !== null)
-    if (pos >= m.index && pos <= m.index + m[0].length) return m[0].replace(/\u200B/g, "").replace(/[.,;:!?]+$/, "")
+    if (pos >= m.index && pos < m.index + m[0].length) return m[0].replace(/\u200B/g, "").replace(/[.,;:!?]+$/, "")
   return ""
 }

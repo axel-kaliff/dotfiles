@@ -599,15 +599,19 @@ if want md-link-copies; then
   # copyat <text>: a click on the first place the reader shows it, and what the clipboard then holds.
   copyat() { sentinel; wclick $(wv $H/ipc.sh readerLink "$1" | jq -r .at); clip; }
   a="[$(href 'click me')] [$(href someone)] [$(href www)] [$(href example.org/path)]"
-  b="[$(copyat example.org/path)] [$(copyat example.net/canary-link)] [$(copyat 127.0.0.1:18765/canary-link)] [$(copyat 'here.')]"
-  check "md-link-copies: no text is a link (a titled link, an e-mail, a www or a bare address); a click on an address copies it as shown, one on a word nothing, opening and fetching nothing" \
-    "$a | $b $(plain '"https://example.org/path?q=1&r=2" in p') $(($(grep -c . $W/logs/xdg-open.log 2>/dev/null || echo 0) - webs)) $(gnew)" \
-    "[] [] [] [] | [https://example.org/path?q=1&r=2] [https://example.net/canary-link] [http://127.0.0.1:18765/canary-link] [sentinel] True 0 0"
+  b="[$(copyat example.org/path)] [$(copyat example.net/canary-link)] [$(copyat 127.0.0.1:18765/canary-link)] [$(copyat 'here.')] [$(copyat '2 here')]"
+  b="$b [$(copyat example.com/cell)] [$(copyat example.com/end)]"
+  # 300 px right of the last line, which ends in an address.
+  at=$(wv $H/ipc.sh readerLink 'org/x' | jq -r .at); sentinel; wclick $((${at% *} + 300)) ${at#* }; b="$b [$(clip)]"
+  wk R; sleep 0.5; c="[$(copyat example.org/path)]"; wk R; sleep 0.5
+  check "md-link-copies: no text is a link (a titled link, an e-mail, a www or a bare address); a click on an address, in a table cell or ending a sentence, copies it as shown; one on a word, the space after it, the blank past a line's end or in the R view copies nothing; nothing opens or fetches" \
+    "$a | $b $c $(plain '"https://example.org/path?q=1&r=2" in p') $(($(grep -c . $W/logs/xdg-open.log 2>/dev/null || echo 0) - webs)) $(gnew)" \
+    "[] [] [] [] | [https://example.org/path?q=1&r=2] [https://example.net/canary-link] [http://127.0.0.1:18765/canary-link] [sentinel] [sentinel] [https://example.com/cell] [https://example.com/end] [sentinel] [sentinel] True 0 0"
 fi
 
 if want md-bidi-shown; then
   rdmd
-  check "md-bidi-shown: a bidi control shows as a replacement mark, so it reorders no link; R shows it as written" \
+  check "md-bidi-shown: a bidi control shows as a replacement mark, so it reorders no address; R shows it as written" \
     "$(plain '"‮" not in p and "�" in p') $(wk R; sleep 0.5; plain '"‮" in p')" "True True"
 fi
 

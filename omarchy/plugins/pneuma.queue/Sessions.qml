@@ -1042,9 +1042,11 @@ Item {
           font.pixelSize: Style.font.body
           // In the window, a click on an address copies it as shown; nothing opens or fetches it.
           TapHandler {
-            enabled: root.markdown
+            enabled: root.markdown && !root.raw
             onTapped: function (point) {
-              var url = Markdown.urlAt(answerText.getText(0, answerText.length), answerText.positionAt(point.position.x, point.position.y))
+              var p = answerText.positionAt(point.position.x, point.position.y)
+              if (point.position.x < answerText.positionToRectangle(p).x) p--
+              var url = Markdown.urlAt(answerText.getText(0, answerText.length), p)
               if (url !== "") Quickshell.clipboardText = url
             }
           }
