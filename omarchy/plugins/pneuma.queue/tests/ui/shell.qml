@@ -214,12 +214,28 @@ ShellRoot {
     find(sessionsView())
     return edit
   }
-  // The panel's card view (QueueView.qml).
-  function view() { var p = panel(); return p ? p.queueView : null }
+  // Whether the card calls (state, select, acceptNow, the item walks) aim at the
+  // queue window rather than the panel (useWin).
+  property bool win: false
+  function host() { return win ? windowLoader.item : panel() }
+  // The shown view's card view (QueueView.qml).
+  function view() { var h = host(); return h && h.queueView ? h.queueView : null }
   function isPill(item) { return item.ink !== undefined && item.tint !== undefined && item.text !== undefined }
   function keyWindow() {
+    if (win) {
+      var fw = floating()
+      return fw ? { focusTarget: catcher(fw.contentItem) } : null
+    }
     var p = panel()
     return findChild(p, function (c) { return c.focusTarget !== undefined && c.contentItem !== undefined })
+  }
+  // The window's key catcher (PanelKeyCatcher.qml).
+  function catcher(item) {
+    if (!item) return null
+    if (item.returnRequested !== undefined && item.blocked !== undefined) return item
+    var kids = item.children || []
+    for (var i = 0; i < kids.length; i++) { var c = catcher(kids[i]); if (c) return c }
+    return null
   }
 
   // Each a the panel's key catcher passes on, logged after the panel handled it.
@@ -238,23 +254,24 @@ ShellRoot {
     target: "qtest"
 
     function hookKeys(): void {
-      var w = shell.keyWindow(); var c = w ? w.focusTarget : null
-      if (!c || shell.hooked === c) return
+      var w = shell.keyWindow(); var c = w ? w.focusTarget : null; var v = shell.view()
+      if (!c || !v || shell.hooked === c) return
       shell.hooked = c
+      var g = v.guard
       c.textKey.connect(function (text) {
         if (text !== "a") return
-        var p = shell.panel(); var q = shell.queue(); var t = Date.now()
+        var q = shell.queue(); var t = Date.now()
         var l = shell.aLog
-        l.push({ t: t, sinceShown: t - p.shownAt, sending: q.sending, sel: p.selectedId })
+        l.push({ t: t, sinceShown: t - g.shownAt, sending: q.sending, sel: g.selectedId })
         shell.aLog = l
       })
     }
     function aLog(): string { return JSON.stringify(shell.aLog) }
     // Each change of the panel's early-act line from now on (a fresh log per call).
     function hookEarly(): void {
-      var p = shell.panel()
+      var v = shell.view(); var p = v ? v.guard : null
       shell.earlyLog = []
-      if (!p || !p.earlyChanged || shell.hookedEarly === p) return
+      if (!p || shell.hookedEarly === p) return
       shell.hookedEarly = p
       p.earlyChanged.connect(function () { shell.earlyLog = shell.earlyLog.concat([p.early]) })
     }
@@ -671,7 +688,7 @@ ShellRoot {
     }
     // A colour token of the panel's current look (Tones.qml), e.g. ok, soapstone, bloodLight.
     function tone(name: string): string {
-      var p = shell.panel()
+      var p = shell.host()
       var t = p ? shell.findChild(p, function (c) { return c.serif !== undefined && c.alpha !== undefined }) : null
       return t ? String(t[name]) : "none"
     }
@@ -737,7 +754,7 @@ ShellRoot {
     // "true" only while the harness panel is open and its window holds keyboard focus.
     function focus(): string {
       var w = shell.keyWindow()
-      var p = shell.panel()
+      var p = shell.host()
       var top = w ? w.focusTarget : null
       while (top && top.parent) top = top.parent
       return String(!!(p && p.opened && top && top.activeFocus))
@@ -779,21 +796,26 @@ ShellRoot {
     // The queue window: loader status, summoned, open, shown, title, minimum and
     // current size, whether Qt holds it active, its section and legend, closed() count, the Store's open views, and each
     // visible text with whether it is cut (wider than its box, or past the
-    // window's right or bottom edge).
+    // window's right or bottom edge). Inside a scrolling view (a clipping
+    // Flickable: the list, the card) a text scrolled wholly out of view is
+    // skipped, and one partly in view is cut only across.
     function win(): string {
       var l = shell.windowLoader, fw = shell.floating(), item = l.item
       var qw = fw && fw.contentItem ? fw.contentItem.Window.window : null
       var texts = []
-      function walk(it) {
+      function walk(it, view) {
         if (!it || !it.visible) return
+        if (it.clip && it.contentY !== undefined) view = it
         if (typeof it.text === "string" && it.text !== "" && it.textFormat !== undefined) {
           var p = it.mapToItem(fw.contentItem, 0, 0)
-          texts.push({ text: it.text, cut: it.contentWidth > it.width + 1 || p.x + it.width > fw.width + 1 || p.y + it.height > fw.height + 1 || p.x < 0 })
+          var v = view ? it.mapToItem(view, 0, 0) : null
+          if (v && (v.y + it.height <= 0 || v.y >= view.height)) return
+          texts.push({ text: it.text, cut: it.contentWidth > it.width + 1 || p.x + it.width > fw.width + 1 || (!view && p.y + it.height > fw.height + 1) || p.x < 0 })
         }
         var kids = it.children || []
-        for (var i = 0; i < kids.length; i++) walk(kids[i])
+        for (var i = 0; i < kids.length; i++) walk(kids[i], view)
       }
-      if (fw && fw.visible) walk(fw.contentItem)
+      if (fw && fw.visible) walk(fw.contentItem, null)
       return JSON.stringify({ status: ["null", "ready", "loading", "error"][l.status], summoned: shell.openPanelIds[shell.windowId] === true,
         visible: fw ? fw.visible : null, title: fw ? fw.title : null,
         min: fw ? [fw.minimumSize.width, fw.minimumSize.height] : null, size: fw ? [fw.width, fw.height] : null,
@@ -809,6 +831,42 @@ ShellRoot {
     }
     // The Store's open views (panels and windows).
     function views(): int { return shell.store().viewsOpen }
+    // Aim the card calls at the queue window (true) or the panel (false).
+    function useWin(on: bool): void { shell.win = on }
+    // The Store's claims, each "host/id <view name>", sorted.
+    function claims(): string {
+      var c = shell.store().claims
+      return JSON.stringify(Object.keys(c).sort().map(function (k) { return k + " " + c[k].viewName() }))
+    }
+    // The text in the shown view's reply field, or "none" without one.
+    function replyText(): string {
+      var f = null
+      function walk(item) {
+        if (f || !item) return
+        if (item.placeholderText === "Your answer (optional)") { f = item; return }
+        var kids = item.children || []
+        for (var i = 0; i < kids.length; i++) walk(kids[i])
+      }
+      walk(shell.topItem())
+      return f ? f.text : "none"
+    }
+    // The card view's panes shown: the list's and the card's widths (0 when
+    // hidden), against the view's width.
+    function panes(): string {
+      var v = shell.view()
+      function shown(name) {
+        var found = null
+        function walk(item) {
+          if (found || !item || !item.visible) return
+          if (item.objectName === name) { found = item; return }
+          var kids = item.children || []
+          for (var i = 0; i < kids.length; i++) walk(kids[i])
+        }
+        walk(v)
+        return found ? Math.round(found.width) : 0
+      }
+      return JSON.stringify({ list: v ? shown("list") : 0, card: v ? shown("card") : 0, width: v ? Math.round(v.width) : 0 })
+    }
     // Centre of the bar's queue button, in output logical coordinates.
     function barButton(): string {
       var w = shell.widget()
@@ -816,22 +874,23 @@ ShellRoot {
       return Math.round(pt.x) + " " + Math.round(pt.y)
     }
     function state(): string {
-      var p = shell.panel()
+      var p = shell.host()
       var v = shell.view()
       var q = shell.queue()
       if (!p || !q || !v) return "{}"
+      var g = v.guard
       return JSON.stringify({
-        opened: p.opened, armed: p.armed, chosen: p.chosen, changed: p.changed, aHeld: p.aHeld, enterHeld: p.enterHeld, shownAt: p.shownAt, doing: p.doing, draft: v.drafts[p.selectedId] || "",
+        opened: p.opened, armed: g.armed, chosen: g.chosen, changed: g.changed, aHeld: g.aHeld, enterHeld: g.enterHeld, shownAt: g.shownAt, doing: p.doing, draft: v.drafts[g.selectedId] || "",
         runs: q.runs.length, run: v.run ? v.run.id : "", runStatus: v.run ? v.run.status : "", entries: v.entries.length,
         viewed: Object.keys(v.viewed).join(","),
         runIds: q.runs.map(function (r) { return r.id + ":" + r.status }).join(","),
         runLine: v.run ? v.runStatus(v.run) : "",
-        error: v.error, note: p.note, selectedId: p.selectedId, sel: v.sel,
-        cards: p.cards.length, host: v.entry ? v.entry.host || "" : "", title: v.entry ? v.entry.title : "",
+        error: v.error, note: v.note, selectedId: g.selectedId, sel: v.sel,
+        cards: v.cards.length, host: v.entry ? v.entry.host || "" : "", title: v.entry ? v.entry.title : "",
         keys: v.entries.map(function (e) { return v.keyOf(e) }).join(","),
         count: q.count, stale: q.stale, loaded: q.loaded, sending: q.sending, reason: q.reason,
-        emptyState: v.emptyState, live: v.live, focus: focus(), tab: ["queue", "sessions", "asks"][p.tab], lost: p.lost,
-        holder: v.holder ? v.holder.viewName() : "", early: p.early
+        emptyState: v.emptyState, live: v.live, focus: focus(), tab: ["queue", "sessions", "asks"][shell.win ? p.section : p.tab], lost: g.lost,
+        holder: v.holder ? v.holder.viewName() : "", early: g.early
       })
     }
   }
