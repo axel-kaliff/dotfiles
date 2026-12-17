@@ -129,6 +129,9 @@
     },
     {
       "id": "pneuma.overview"
+    },
+    {
+      "id": "pneuma.queue-window"
     }
   ],
   "version": 1

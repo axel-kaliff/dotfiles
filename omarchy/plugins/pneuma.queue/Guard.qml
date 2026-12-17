@@ -36,6 +36,9 @@ QtObject {
   property string shownSha: ""
   property double shownAt: 0
   property bool changed: false
+  // Set while an act came too early, so the status line says why nothing was
+  // sent; it goes when the 400 ms are over.
+  property bool early: false
   // The keys a reply field lost to a selection change (a poll swapped its card
   // out): the rest of the sentence being typed must not act as panel keys, so
   // the panel takes none but Esc until Esc, a row click or closing the panel
@@ -72,6 +75,16 @@ QtObject {
     shownSha = c ? c.sha256 || "" : ""
     shownAt = Date.now()
     changed = false
+  }
+
+  // Whether the card shown is still in its first 400 ms; if so, says so until they end.
+  function tooEarly() {
+    var wait = shownAt + 400 - Date.now()
+    if (wait <= 0) return false
+    early = true
+    earlyTimer.interval = wait
+    earlyTimer.restart()
+    return true
   }
 
   // Both queues number their cards alike (u1, u2...), so an entry is known by
@@ -131,6 +144,7 @@ QtObject {
   }
 
   readonly property Timer armTimer: Timer { interval: 2000; onTriggered: root.armed = false }
+  readonly property Timer earlyTimer: Timer { onTriggered: root.early = false }
   // Ends typedOff 1 s after the reply or ask field's Return, or after the send
   // it started settles (onPosted and onAskPosted restart it).
   readonly property Timer typedTimer: Timer { interval: 1000; onTriggered: if (!Store.queues.some(function (q) { return q.sending !== "" || q.asking !== "" })) root.typedOff = false }

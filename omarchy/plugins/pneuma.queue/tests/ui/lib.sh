@@ -3,7 +3,7 @@
 # quickshell runs in the nested compositor with both hosts pointed at them.
 S=${W:?run the suites through run.sh}
 H=$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-Q=$W/qs
+Q=$W/omarchy/shell
 R=$W/results.md
 P=$S/fake2
 # selectedId is host/id; an r2d2 key reads as its bare id, as the single-host tests expect.

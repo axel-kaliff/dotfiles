@@ -17,6 +17,75 @@ ShellRoot {
   // Set by dropSecond: the second bar, and its panel, are destroyed, as when a monitor goes away.
   property bool secondGone: false
 
+  // The queue window plugin, the bar plugin's sibling folder, loaded as the
+  // Omarchy shell loads a panel plugin (shell.qml summon/hide/toggle/
+  // isPluginOpen/deliverIfLoaded and its per-plugin Loader): active while
+  // summoned, loaded asynchronously, given `shell`, then open(payload) per summon.
+  readonly property string windowId: "pneuma.queue-window"
+  property var openPanelIds: ({})
+  property var pendingPayloads: []
+  // Each closed() of the window, for window-close-views.
+  property int windowClosed: 0
+  property Loader windowLoader: Loader {
+    source: "file://" + shell.pluginDir.replace(/\/[^\/]+\/?$/, "") + "/" + shell.windowId + "/Window.qml"
+    active: shell.openPanelIds[shell.windowId] === true
+    asynchronous: true
+    onLoaded: {
+      if ("shell" in item) item.shell = hostApi
+      var fw = shell.floating()
+      if (fw) fw.closed.connect(function () { shell.windowClosed++ })
+      shell.deliver()
+    }
+  }
+  function summonPanel(id, payloadJson) {
+    if (id !== windowId) return false
+    var next = {}
+    for (var k in openPanelIds) next[k] = openPanelIds[k]
+    next[id] = true
+    openPanelIds = next
+    pendingPayloads = pendingPayloads.concat([payloadJson || ""])
+    deliver()
+    return true
+  }
+  function deliver() {
+    var item = windowLoader.item
+    if (!item) return
+    var queue = pendingPayloads
+    pendingPayloads = []
+    queue.forEach(function (p) { item.open(p) })
+  }
+  function hidePanel(id) {
+    if (id !== windowId) return false
+    if (windowLoader.item) windowLoader.item.close(null)
+    var next = {}
+    for (var k in openPanelIds) if (k !== id) next[k] = openPanelIds[k]
+    openPanelIds = next
+    return true
+  }
+  function isPanelOpen(id) { return openPanelIds[id] === true }
+  // The FloatingWindow of the loaded window plugin.
+  function floating() { return findChild(windowLoader.item, function (c) { return c.minimumSize !== undefined && c.title !== undefined }) }
+  // What the window plugin's `shell` holds in the real shell (pluginShellFor), cut to the calls it makes.
+  QtObject {
+    id: hostApi
+    function hide(id) { return shell.hidePanel(id) }
+  }
+  // `omarchy-shell shell ...` (OMARCHY_PATH=$W/omarchy) reaches this target.
+  IpcHandler {
+    target: "shell"
+    function ping(): string { return "qtest-harness " + Quickshell.env("HOME") }
+    function summon(id: string, payloadJson: string): string { return shell.summonPanel(id, payloadJson) ? "ok" : "unknown" }
+    function hide(id: string): void { shell.hidePanel(id) }
+    function toggle(id: string, payloadJson: string): void { if (shell.isPanelOpen(id)) shell.hidePanel(id); else shell.summonPanel(id, payloadJson) }
+  }
+  // The Store singleton as the plugins see it: an object whose URL is in the
+  // bar plugin's folder resolves `Store` as BarWidget.qml does.
+  property var storeTap: null
+  function store() {
+    if (!storeTap) storeTap = Qt.createQmlObject("import QtQuick\nQtObject { readonly property var store: Store }", shell, "file://" + pluginDir + "/qtest-store-tap.qml")
+    return storeTap.store
+  }
+
   Variants {
     id: bars
     model: shell.outputs.filter(function (o, i) { return o && !(i === 1 && shell.secondGone) })
@@ -157,6 +226,8 @@ ShellRoot {
   property bool firstEva: false
   property var hookedRuns: null
   property var endedLog: []
+  property var hookedEarly: null
+  property var earlyLog: []
   property var hookedRead: null
   property double readT0: 0
   property int readMs: -1
@@ -177,6 +248,15 @@ ShellRoot {
       })
     }
     function aLog(): string { return JSON.stringify(shell.aLog) }
+    // Each change of the panel's early-act line from now on (a fresh log per call).
+    function hookEarly(): void {
+      var p = shell.panel()
+      shell.earlyLog = []
+      if (!p || !p.earlyChanged || shell.hookedEarly === p) return
+      shell.hookedEarly = p
+      p.earlyChanged.connect(function () { shell.earlyLog = shell.earlyLog.concat([p.early]) })
+    }
+    function earlyLog(): string { return JSON.stringify(shell.earlyLog) }
     // Each runsEnded the queue emits, by id and status.
     function hookRuns(): void {
       var q = shell.queue()
@@ -694,6 +774,45 @@ ShellRoot {
       var pt = found.mapToItem(null, found.width / 2, found.height / 2)
       return Math.round(pt.x) + " " + Math.round(pt.y)
     }
+    // The queue window: loader status, summoned, open, shown, title, minimum and
+    // current size, whether Qt holds it active, its section and legend, closed() count, the Store's open views, and each
+    // visible text with whether it is cut (wider than its box, or past the
+    // window's right or bottom edge).
+    function win(): string {
+      var l = shell.windowLoader, fw = shell.floating(), item = l.item
+      var qw = fw && fw.contentItem ? fw.contentItem.Window.window : null
+      var texts = []
+      function walk(it) {
+        if (!it || !it.visible) return
+        if (typeof it.text === "string" && it.text !== "" && it.textFormat !== undefined) {
+          var p = it.mapToItem(fw.contentItem, 0, 0)
+          texts.push({ text: it.text, cut: it.contentWidth > it.width + 1 || p.x + it.width > fw.width + 1 || p.y + it.height > fw.height + 1 || p.x < 0 })
+        }
+        var kids = it.children || []
+        for (var i = 0; i < kids.length; i++) walk(kids[i])
+      }
+      if (fw && fw.visible) walk(fw.contentItem)
+      return JSON.stringify({ status: ["null", "ready", "loading", "error"][l.status], summoned: shell.openPanelIds[shell.windowId] === true,
+        visible: fw ? fw.visible : null, title: fw ? fw.title : null,
+        min: fw ? [fw.minimumSize.width, fw.minimumSize.height] : null, size: fw ? [fw.width, fw.height] : null,
+        active: qw ? qw.active : null,
+        section: item ? item.section : null, legend: item ? item.legend : null,
+        closed: shell.windowClosed, views: shell.store().viewsOpen, texts: texts })
+    }
+    // "true" only while the window is active and an item in it has focus.
+    function winFocus(): string {
+      var fw = shell.floating()
+      var qw = fw && fw.contentItem ? fw.contentItem.Window.window : null
+      return String(!!(qw && qw.active && qw.activeFocusItem))
+    }
+    // The Store's open views (panels and windows).
+    function views(): int { return shell.store().viewsOpen }
+    // Centre of the bar's queue button, in output logical coordinates.
+    function barButton(): string {
+      var w = shell.widget()
+      var pt = w.mapToItem(null, w.width / 2, w.height / 2)
+      return Math.round(pt.x) + " " + Math.round(pt.y)
+    }
     function state(): string {
       var p = shell.panel()
       var q = shell.queue()
@@ -709,7 +828,7 @@ ShellRoot {
         keys: p.entries.map(function (e) { return p.keyOf ? p.keyOf(e) : e.id }).join(","),
         count: q.count, stale: q.stale, loaded: q.loaded, sending: q.sending, reason: q.reason,
         emptyState: p.emptyState, live: p.live, focus: focus(), tab: ["queue", "sessions", "asks"][p.tab], lost: p.lost,
-        holder: p.holder ? p.holder.viewName() : ""
+        holder: p.holder ? p.holder.viewName() : "", early: p.early
       })
     }
   }

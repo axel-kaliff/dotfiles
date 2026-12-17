@@ -1,0 +1,8 @@
+[Desktop Entry]
+Version=1.0
+Name=Queue
+Comment=The hq queue as a desktop window
+Exec=omarchy-shell -q shell summon pneuma.queue-window
+Terminal=false
+Type=Application
+StartupNotify=false
