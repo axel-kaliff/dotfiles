@@ -838,6 +838,8 @@ ShellRoot {
       var c = shell.store().claims
       return JSON.stringify(Object.keys(c).sort().map(function (k) { return k + " " + c[k].viewName() }))
     }
+    // Forget every half-typed answer, so an id starts with none typed by the ids before it.
+    function dropDrafts(): void { shell.store().drafts = {} }
     // The text in the shown view's reply field, or "none" without one.
     function replyText(): string {
       var f = null

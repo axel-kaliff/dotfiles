@@ -52,6 +52,8 @@ base=$($H/ipc.sh views)
 if want window-toggle; then
   shut
   osh shell toggle $ID; untilw 'd["status"] == "ready" and d["visible"] is True'
+  # The compositor maps the window a moment after the shell shows it.
+  for _ in $(seq 20); do [[ $(clients Queue) == 1 ]] && break; sleep 0.25; done
   a="$(clients Queue) $(wj 'd["title"], d["views"]')"
   osh shell toggle $ID; untilw 'd["status"] == "null"'; sleep 0.3
   check "window-toggle: toggle opens one window titled Queue that counts as an open view; a second toggle closes it" \
@@ -179,7 +181,7 @@ idle() { for _ in $(seq 80); do [[ $(hst r2d2 sending)$(hst pneuma sending) == "
 post1() { head -1 | python3 -c 'import json,sys; r=json.loads(sys.stdin.readline()); print(r["path"], r["status"], r["body"])'; }
 # sha <fixture> <id>
 sha() { jq -r --arg id "$2" '[(.items + .gates)[] | select(.id == $id)][0].sha256' "$S/fake/$1"; }
-few() { mode ok; pmode ok; load fixture_few.json; pload fixture_pneuma.json; $H/ipc.sh refresh; sleep 2; }
+few() { $H/ipc.sh dropDrafts; mode ok; pmode ok; load fixture_few.json; pload fixture_pneuma.json; $H/ipc.sh refresh; sleep 2; }
 # pick <host/id>: that card in the window, its 400 ms waited out.
 pick() { wv sel "$1"; sleep 0.6; }
 claims() { $H/ipc.sh claims; }
