@@ -219,7 +219,7 @@ Item {
     if (changed) { sayChanged(); return }
     if (heldElsewhere) return
     var s = session, text = field.text
-    if (canSend(s) && queueOf(s).messaging !== "" && !own(queueOf(s).messaging)) { cardView.say("A message from another panel is on its way to " + s.host + "; Return sends once it lands"); return }
+    if (canSend(s) && queueOf(s).messaging !== "" && !own(queueOf(s).messaging)) { cardView.say("Another message is on its way to " + s.host + "; Return sends once it lands"); return }
     if (!canSend(s) || queueOf(s).messaging !== "" || text.trim() === "" || tooLong(text)) return
     var k = keyOf(s), d = Store.messageDrafts[k]
     var id = d && d.id !== "" ? d.id : uuid()

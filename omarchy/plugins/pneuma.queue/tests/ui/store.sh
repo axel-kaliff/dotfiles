@@ -73,7 +73,7 @@ k -k Tab; k hello; mode slow-post; bar 1; $NEW acceptNow; sleep 0.8; bar 2; k " 
 got="$(hst r2d2 sending) [$(st draft)] $([[ $($NEW focusItem) == TextField* ]] && echo field || echo elsewhere) $(shown 'Sending...')"
 esc; k a; got="$got [$(st note)]"; idle; mode ok
 check "store-other-post: during the other panel's answer, the reply field keeps the keys and the words typed, no Sending..., and a says why" \
-  "$got" "u3002 [hello wxyz] field absent [A post from another panel is on its way to r2d2; send again once it lands]"
+  "$got" "u3002 [hello wxyz] field absent [Another post is on its way to r2d2; send again once it lands]"
 bar 2; $NEW close; bar 1; $NEW close
 
 log "## 5. a post that may not have been sent is no refusal"
@@ -113,7 +113,7 @@ $H/key.sh $(printf -- '-k k %.0s' $(seq 9)); for _ in $(seq 9); do [[ $(selname)
 k m; k hello; mode slow-post; bar 1; $NEW messageNow "r2d2/$(skey sample-new)" "from bar 1" >/dev/null; sleep 0.5
 bar 2; k -k Return
 check "store-other-message: Return during the other panel's message says why, and keeps the text" \
-  "[$(st note)] [$($NEW field | jq -r .text)]" "[A message from another panel is on its way to r2d2; Return sends once it lands] [hello]"
+  "[$(st note)] [$($NEW field | jq -r .text)]" "[Another message is on its way to r2d2; Return sends once it lands] [hello]"
 sleep 5; mode ok
 bar 2; $NEW close; bar 1; $NEW close
 
@@ -132,11 +132,11 @@ k -k Tab; k hello; mode slow-post; bar 1; $NEW acceptNow; sleep 0.8
 bar 2; k -k Return; k " more"; got="[$(st note)] [$(st draft)] $(st lost)"
 esc; k 2; chosen=$(st chosen); idle; mode ok; sleep 1.5
 check "store-other-return: Return in the reply field during the other panel's post says why; the field keeps the keys, and nothing locks once it lands" \
-  "$got $(st lost)" "[A post from another panel is on its way to r2d2; send again once it lands] [hello more] False False"
+  "$got $(st lost)" "[Another post is on its way to r2d2; send again once it lands] [hello more] False False"
 check "store-other-choose: an option key during the other panel's post marks the option" "$chosen" 1
 sel r2d2/u3003; bar 1; sel r2d2/u3002; sleep 0.6; mode slow-post; $NEW acceptNow; sleep 0.5
 bar 2; k d; got="[$(st note)] $(st armed)"; idle; mode ok
-check "store-other-reject: d during the other panel's post says why and arms nothing" "$got" "[A post from another panel is on its way to r2d2; send again once it lands] False"
+check "store-other-reject: d during the other panel's post says why and arms nothing" "$got" "[Another post is on its way to r2d2; send again once it lands] False"
 bar 2; $NEW close; bar 1; $NEW close
 
 log "## 9. a refusal while the card stays open is forgotten at the next good poll"

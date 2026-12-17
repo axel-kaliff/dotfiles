@@ -96,7 +96,7 @@ if want one-post-in-flight; then
   both u3002; bar 1; sel r2d2/u3003; sleep 0.6; mode slow-post; mark; k a; sleep 0.5
   bar 2; $NEW acceptNow; got="$(hst r2d2 sending) [$(bar 2; st note)]"; idle; mode ok
   check "one-post-in-flight: during one panel's post, the other's accept to the same host posts nothing and says why" \
-    "$(nnew) $got" "1 u3003 [A post from another panel is on its way to r2d2; send again once it lands]"
+    "$(nnew) $got" "1 u3003 [Another post is on its way to r2d2; send again once it lands]"
   closeall
 fi
 

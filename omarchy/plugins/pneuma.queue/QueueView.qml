@@ -293,7 +293,7 @@ Item {
   function reject() {
     // The status line already says where the card is being answered.
     if (heldElsewhere) { error = ""; shake.restart(); return }
-    if (card && pending && !ownPending) { say("A post from another panel is on its way to " + queue.host + "; send again once it lands"); return }
+    if (card && pending && !ownPending) { say("Another post is on its way to " + queue.host + "; send again once it lands"); return }
     if (!card || !live) return
     if (isQuestion) { say("Questions are answered, not rejected"); return }
     // accept()'s guards: the card shown 400 ms, and not changed since.
@@ -310,7 +310,7 @@ Item {
     if (!card) return
     // The status line already says why sending is off.
     if (queue.stale || heldElsewhere) { error = ""; shake.restart(); return }
-    if (pending && !ownPending) { say("A post from another panel is on its way to " + queue.host + "; send again once it lands"); return }
+    if (pending && !ownPending) { say("Another post is on its way to " + queue.host + "; send again once it lands"); return }
     if (!live || guard.tooEarly()) return
     if (guard.changed) { say("The card changed. Read it again."); return }
     if (isQuestion) { sendAnswer(); return }
