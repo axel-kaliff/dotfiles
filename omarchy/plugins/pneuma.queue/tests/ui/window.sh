@@ -111,7 +111,7 @@ if want window-raise; then
   osh shell summon $ID >/dev/null; untila Queue
   check "window-raise: a summon of the open window raises and focuses it, and leaves one window" \
     "$(active) $(wj 'd["active"]') $(clients Queue) $($H/ipc.sh views)" "Queue True 1 $((base + 1))"
-  hn eval 'hl.config({ misc = { focus_on_activate = false } })' >/dev/null
+  hn eval "hl.config({ misc = { focus_on_activate = $(jq -r .bool <<<"$foa") } })" >/dev/null
   undecoy
 fi
 
@@ -131,12 +131,13 @@ fi
 
 if want window-close-views; then
   fresh; n=$(wj 'd["closed"]')
+  a=$(polls)
   hn eval 'hl.dispatch(hl.dsp.window.close({ window = hl.get_window("title:^Queue$") }))' >/dev/null
   untilw 'd["status"] == "null"'; sleep 0.3
   check "window-close-views: the compositor's close fires closed(), unloads the window and gives its view back" \
     "$(wj 'd["closed"] > '"$n"', d["status"], d["summoned"]') $(clients Queue) $($H/ipc.sh views)" "True null False 0 $base"
   # The poll armed while the window was open (5 s) still comes; the next is 20 s after it.
-  a=$(polls); for _ in $(seq 28); do b=$(polls); [[ ${b% *} != "${a% *}" && ${b#* } != "${a#* }" ]] && break; sleep 0.25; done; sleep 1
+  for _ in $(seq 28); do b=$(polls); [[ ${b% *} != "${a% *}" && ${b#* } != "${a#* }" ]] && break; sleep 0.25; done; sleep 1
   check "window-close-views: after the poll already due, polling is back to each 20 s" "$(polled 12)" "0 0"
   osh shell toggle $ID; opened
   check "window-close-views: one toggle opens it again" "$(clients Queue) $(wj 'd["visible"]') $($H/ipc.sh views)" "1 True $((base + 1))"

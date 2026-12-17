@@ -62,20 +62,13 @@ ShellRoot {
     openPanelIds = next
     return true
   }
-  function isPanelOpen(id) {
-    var item = windowLoader.item
-    if (item && item.opened !== undefined) return item.opened === true
-    return openPanelIds[id] === true
-  }
+  function isPanelOpen(id) { return openPanelIds[id] === true }
   // The FloatingWindow of the loaded window plugin.
   function floating() { return findChild(windowLoader.item, function (c) { return c.minimumSize !== undefined && c.title !== undefined }) }
   // What the window plugin's `shell` holds in the real shell (pluginShellFor), cut to the calls it makes.
   QtObject {
     id: hostApi
-    function summon(id, payloadJson) { return shell.summonPanel(id, payloadJson) }
     function hide(id) { return shell.hidePanel(id) }
-    function toggle(id, payloadJson) { return shell.isPanelOpen(id) ? shell.hidePanel(id) : shell.summonPanel(id, payloadJson) }
-    function isPluginOpen(id) { return shell.isPanelOpen(id) }
   }
   // `omarchy-shell shell ...` (OMARCHY_PATH=$W/omarchy) reaches this target.
   IpcHandler {
@@ -782,14 +775,12 @@ ShellRoot {
       return Math.round(pt.x) + " " + Math.round(pt.y)
     }
     // The queue window: loader status, summoned, open, shown, title, minimum and
-    // current size, whether Qt holds it active, the item with focus, its
-    // section and legend, closed() count, the Store's open views, and each
+    // current size, whether Qt holds it active, its section and legend, closed() count, the Store's open views, and each
     // visible text with whether it is cut (wider than its box, or past the
     // window's right or bottom edge).
     function win(): string {
       var l = shell.windowLoader, fw = shell.floating(), item = l.item
       var qw = fw && fw.contentItem ? fw.contentItem.Window.window : null
-      var f = qw ? qw.activeFocusItem : null
       var texts = []
       function walk(it) {
         if (!it || !it.visible) return
@@ -804,7 +795,7 @@ ShellRoot {
       return JSON.stringify({ status: ["null", "ready", "loading", "error"][l.status], summoned: shell.openPanelIds[shell.windowId] === true,
         visible: fw ? fw.visible : null, title: fw ? fw.title : null,
         min: fw ? [fw.minimumSize.width, fw.minimumSize.height] : null, size: fw ? [fw.width, fw.height] : null,
-        active: qw ? qw.active : null, focus: f ? String(f).replace(/\(.*$/, "") : null,
+        active: qw ? qw.active : null,
         section: item ? item.section : null, legend: item ? item.legend : null,
         closed: shell.windowClosed, views: shell.store().viewsOpen, texts: texts })
     }

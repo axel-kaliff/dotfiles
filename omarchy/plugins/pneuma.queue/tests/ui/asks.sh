@@ -53,7 +53,7 @@ toqueue() { [[ $(st opened) == True ]] || openp; [[ $(keys) == field ]] && esc; 
 toasks() { [[ $(st opened) == True ]] || openp; [[ $(keys) == field ]] && esc; unlock; [[ $(shown KEYS) == shown ]] && esc; for _ in 1 2; do [[ $(tab) == asks ]] || k l; done; [[ $(reading) == - ]] || esc; sleep 0.3; }
 both() { mode ok; pmode ok; load "$1"; pload "$2"; $H/ipc.sh refresh; sleep 2; [[ $(st opened) == True ]] || openp; }
 # legend: the legend's key labels on screen, in this order; "none" without any.
-LABELS=(n a r 'r r' 1-9 'd d' '/  Tab' Return j/k '[  ]' Space/b g/G y h/l w t Esc)
+LABELS=(n a r 'r r' 1-9 'd d' '/  Tab' Return j/k '[  ]' Space/b g/G y h/l w t e Esc)
 legend() { local l out=(); for l in "${LABELS[@]}"; do [[ $(shown "$l") == shown ]] && out+=("$l"); done; local IFS=,; echo "${out[*]:-none}"; }
 # drop <ask id>: fixture_asks.json without that ask, as fixture_asks_no_<id>.json.
 drop() { jq --arg id "$1" '.asks |= map(select(.id != $id))' "$F" >"$P/fixture_asks_no_$1.json"; }
@@ -95,7 +95,7 @@ openp
 
 log "## 3. the legend"
 $H/key.sh '?'
-check "legend-asks: ? on the asks tab, the asks' keys" "$(shown KEYS) $(legend)" "shown n,r r,Return,j/k,[  ],Space/b,g/G,y,h/l,w,t,Esc"
+check "legend-asks: ? on the asks tab, the asks' keys" "$(shown KEYS) $(legend)" "shown n,r r,Return,j/k,[  ],Space/b,g/G,y,h/l,w,t,e,Esc"
 check "  n writes, r r asks again, [ ] step the answers" \
   "$(shown 'write an ask (Return sends it)') $(shown 'ask the selected ask again') $(shown "the reader's older/newer answer")" "shown shown shown"
 k n
