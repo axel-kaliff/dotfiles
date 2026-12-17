@@ -880,7 +880,7 @@ ShellRoot {
       if (!p || !q || !v) return "{}"
       var g = v.guard
       return JSON.stringify({
-        opened: p.opened, armed: g.armed, chosen: g.chosen, changed: g.changed, aHeld: g.aHeld, enterHeld: g.enterHeld, shownAt: g.shownAt, doing: p.doing, draft: v.drafts[g.selectedId] || "",
+        opened: p.opened, armed: g.armed, chosen: g.chosen, changed: g.changed, aHeld: g.aHeld, enterHeld: g.enterHeld, shownAt: g.shownAt, doing: p.doing, draft: shell.store().drafts[g.selectedId] || "",
         runs: q.runs.length, run: v.run ? v.run.id : "", runStatus: v.run ? v.run.status : "", entries: v.entries.length,
         viewed: Object.keys(v.viewed).join(","),
         runIds: q.runs.map(function (r) { return r.id + ":" + r.status }).join(","),

@@ -30,6 +30,13 @@ Item {
   property bool current: true
   // A line under the bonfire's keys, for keys only the view has.
   property string restHint: ""
+  // Too narrow for two panes: one at a time, the list or the card Return
+  // opened from it.
+  property bool narrow: false
+  // In the narrow layout, whether the card shows rather than the list.
+  property bool reading: false
+  // A switch of layout keeps the card open only under the reply field's keys.
+  onNarrowChanged: reading = fieldFocus
 
   // The Web button: the view goes, as w closes it.
   signal closeRequested()
@@ -95,7 +102,6 @@ Item {
 
   property string error: ""
   property string note: ""
-  property var drafts: ({})
   // This view's posts by card: true while in flight, "refused" until the card
   // is sent again or found settled. The other views hear the same outcomes,
   // and act on none that is not theirs.
@@ -154,7 +160,7 @@ Item {
       if (replyField.focus) { root.keys.forceActiveFocus(); root.guard.lost = true }
       root.markViewed()
       root.error = ""
-      replyField.text = root.drafts[root.guard.selectedId] || ""
+      replyField.text = Store.drafts[root.guard.selectedId] || ""
       list.positionViewAtIndex(Math.max(0, root.indexOfId(root.guard.selectedId)), ListView.Contain)
       // Each card shows from its top, the robot plate in view.
       flick.contentY = 0
@@ -318,18 +324,26 @@ Item {
   // The queue tab's own keys, after the view's (? and the legend, w, t).
 
   function key(text) {
-    if (text === "a") { if (!guard.aHeld) { guard.aHeld = true; accept() } }
+    // In the narrow list no key acts on a card; a held a still counts as held.
+    var shown = !narrow || reading
+    if (text === "a") { if (!guard.aHeld) { guard.aHeld = true; if (shown) accept() } }
+    else if (!shown) return
     else if (text >= "1" && text <= "9") choose(Number(text) - 1)
     else if (text === "r") chooseRecommended()
     else if (text === "d") reject()
     else if (text === "/") write()
   }
 
-  // Return on a question sends, once per press.
-  function returnKey() { if (isQuestion && !guard.enterHeld) { guard.enterHeld = true; accept() } }
+  // Return on a question sends, once per press. In the narrow list it only
+  // opens the entry selected, whose 400 ms start then, and the press held
+  // sends nothing in the card.
+  function returnKey() {
+    if (narrow && !reading) { if (entry !== null) { reading = true; guard.enterHeld = true; guard.shownAt = Date.now() } }
+    else if (isQuestion && !guard.enterHeld) { guard.enterHeld = true; accept() }
+  }
 
   // Tab and /: the reply field takes the keys.
-  function write() { if (isQuestion && typing) replyField.forceActiveFocus() }
+  function write() { if (isQuestion && typing && (!narrow || reading)) replyField.forceActiveFocus() }
 
   function released(event) {
     // Only d straight after d rejects: any other key, or a held d repeating, disarms.
@@ -359,7 +373,7 @@ Item {
         root.burnId = key
         root.guard.ownSettled = key
         root.heralded(route === "answer" ? "Answer sent to " + host : route === "run" ? "Running " + id + " on " + host + "  ·  " + modelData.runRisk : "Rejected on " + host)
-        if (route === "answer") delete root.drafts[key]
+        if (route === "answer") delete Store.drafts[key]
         if (route === "run") root.say("Started " + id + " on " + host + "; its output shows under RUNS when it ends")
         if (route === "reject") root.say("Rejected " + id + " on " + host)
       }
@@ -385,10 +399,12 @@ Item {
     // ---- list
     Item {
       id: listPane
+      objectName: "list"
+      visible: !root.narrow || !root.reading
       // Each pane is cached as a texture, so the embers moving behind do not
       // redraw it every frame, and a pulsing row redraws the list alone.
       layer.enabled: true
-      width: Math.round(parent.width * 0.31)
+      width: root.narrow ? parent.width : Math.round(parent.width * 0.31)
       height: parent.height
 
       Column {
@@ -601,12 +617,13 @@ Item {
           }
 
           HoverHandler { id: rowHover }
-          TapHandler { onTapped: root.select(root.indexOfId(row.key)) }
+          TapHandler { onTapped: { root.select(root.indexOfId(row.key)); if (root.narrow) root.reading = true } }
         }
       }
     }
 
     Rectangle {
+      visible: !root.narrow
       width: 1
       height: parent.height
       gradient: Gradient {
@@ -619,8 +636,10 @@ Item {
     // ---- detail
     Item {
       id: detail
+      objectName: "card"
+      visible: !root.narrow || root.reading
       layer.enabled: true
-      width: parent.width - listPane.width - 1
+      width: root.narrow ? parent.width : parent.width - listPane.width - 1
       height: parent.height
 
       Flickable {
@@ -944,7 +963,9 @@ Item {
             border.width: 1
             border.color: replyField.activeFocus ? root.ink.focus : root.ink.alpha(root.ink.border, 0.9)
           }
-          onTextChanged: root.drafts[root.guard.selectedId] = text
+          onTextChanged: Store.drafts[root.guard.selectedId] = text
+          // Another view may have written on the card's draft since.
+          onActiveFocusChanged: if (activeFocus) text = Store.drafts[root.guard.selectedId] || ""
           // Return sends only from the field shown on a question, never on a
           // command card. It gives the keys back to the view first, where its
           // release ends enterHeld, so the card that comes next is no swap
@@ -1035,10 +1056,10 @@ Item {
         Text {
           width: parent.width
           wrapMode: Text.Wrap
-          text: root.run !== null ? "w web  ·  j/k move  ·  Esc " + (root.cards.length === 0 ? "back" : "close") + "  ·  ? keys"
-            : root.isQuestion ? "a or Enter send  ·  1-9 or r mark  ·  / write  ·  w web  ·  Esc close  ·  ? keys"
-            : root.isRobot ? "a accept (moves the robot, runs on " + root.card.host + ")  ·  d d reject  ·  w web  ·  Esc close  ·  ? keys"
-            : root.card ? "a accept (runs it now on " + root.card.host + ")  ·  d d reject  ·  w web  ·  Esc close  ·  ? keys" : ""
+          text: root.run !== null ? "w web  ·  j/k move  ·  Esc " + (root.narrow || root.cards.length === 0 ? "back" : "close") + "  ·  ? keys"
+            : root.isQuestion ? "a or Enter send  ·  1-9 or r mark  ·  / write  ·  w web  ·  Esc " + (root.narrow ? "back" : "close") + "  ·  ? keys"
+            : root.isRobot ? "a accept (moves the robot, runs on " + root.card.host + ")  ·  d d reject  ·  w web  ·  Esc " + (root.narrow ? "back" : "close") + "  ·  ? keys"
+            : root.card ? "a accept (runs it now on " + root.card.host + ")  ·  d d reject  ·  w web  ·  Esc " + (root.narrow ? "back" : "close") + "  ·  ? keys" : ""
           color: root.ink.ash
           font.family: root.ink.mono
           font.pixelSize: Style.font.caption
@@ -1051,7 +1072,7 @@ Item {
   // over the whole body, or beside the runs while none is selected
   Column {
     id: rest
-    visible: root.current && root.entry === null && root.cards.length === 0 && root.heard
+    visible: root.current && root.entry === null && root.cards.length === 0 && root.heard && (!root.narrow || root.emptyState)
     x: root.emptyState ? (parent.width - width) / 2 : detail.x + (detail.width - width) / 2
     anchors.verticalCenter: parent.verticalCenter
     spacing: Style.space(12)

@@ -35,6 +35,10 @@ Singleton {
   // be read in every view and answered only in the one that holds it.
   property var claims: ({})
 
+  // Half-typed answers by "host/id", in memory only: they outlive a closed
+  // panel or window, not the shell.
+  property var drafts: ({})
+
   // Sets the cards `view` holds to `keys`, skipping any card another view holds.
   function hold(view, keys) {
     var next = {}
