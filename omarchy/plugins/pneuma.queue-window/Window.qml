@@ -5,10 +5,11 @@ import qs.Ui
 import "../pneuma.queue"
 
 // The queue as a desktop window, beside the bar panel (Panel.qml): the queue's
-// cards (QueueView.qml), read and answered here under the window's own
-// Guard.qml, with the panel's keys; the sessions and the asks are still read
-// in the bar panel. Narrower than 800 px (a half-width tile), one pane at a
-// time: the list, or the card Return opens from it.
+// cards (QueueView.qml) and the sessions (Sessions.qml, their answers' markdown
+// rendered), read, answered and messaged here under the window's own
+// Guard.qml, with the panel's keys; the asks are still read in the bar panel.
+// Narrower than 800 px (a half-width tile), one pane at a time: the list, or
+// the card or session Return opens from it.
 // The shell loads it as a panel plugin: `omarchy-shell shell summon|toggle
 // pneuma.queue-window` opens it (the bar's middle click, e in the bar panel,
 // the Queue launcher entry); a summon of the open window raises it; Esc, the
@@ -63,7 +64,7 @@ Item {
     entries: queueView.entries
     card: queueView.card
     onRevised: queueView.say("The card changed. Read it again.")
-    onLostChanged: if (lost) root.lostNote = queueView.lockNote()
+    onLostChanged: if (lost) root.lostNote = root.section === 1 ? "The session changed." : queueView.lockNote()
   }
 
   // Back on the queue section, or the legend put away: the card waits 400 ms again.
@@ -86,16 +87,19 @@ Item {
     PanelKeyCatcher {
       id: keys
       anchors.fill: parent
-      // The reply field has the keys, or they are locked until Esc.
-      blocked: queueView.fieldFocus || guard.lost
+      // The reply or message field has the keys, or they are locked until Esc.
+      blocked: queueView.fieldFocus || sessionsView.fieldFocus || guard.lost
       // The window taking the keys back from another: the card waits 400 ms again.
       Window.onActiveChanged: if (Window.active && root.opened) guard.shownAt = Date.now()
       Keys.onEscapePressed: function (event) {
         if (guard.lost) guard.lost = false
         else event.accepted = false
       }
+      // Esc goes back a step: the legend, the reader, the narrow session or card, then the window.
       onCloseRequested: {
         if (root.legend) root.legend = false
+        else if (root.section === 1 && sessionsView.reading !== null) sessionsView.closeReader()
+        else if (root.section === 1 && sessionsView.narrow && sessionsView.inSession) sessionsView.inSession = false
         else if (root.section === 0 && queueView.narrow && queueView.reading) queueView.reading = false
         else if (root.section === 0 && queueView.cards.length === 0 && guard.selectedId !== "") guard.selectedId = ""
         else root.requestClose()
@@ -105,8 +109,23 @@ Item {
         if (root.legend) return
         if (dx !== 0) root.section = Math.max(0, Math.min(2, root.section + dx))
         else if (root.section === 0) queueView.move(dy)
+        else if (root.section === 1) sessionsView.move(dy)
       }
-      onReturnRequested: if (!root.legend && root.section === 0) queueView.returnKey()
+      onReturnRequested: {
+        if (root.legend) return
+        if (root.section === 0) queueView.returnKey()
+        else if (root.section === 1 && guard.typedOff) guard.lost = true
+        else if (root.section === 1) sessionsView.returnKey()
+      }
+      // As in the bar panel: Space pages the reader down; x (and Delete) cancels the session's queued message.
+      Keys.onSpacePressed: function (event) {
+        if (!guard.lost && !guard.typedOff && !root.legend && root.section === 1 && sessionsView.reading !== null) sessionsView.turn(1)
+        else event.accepted = false
+      }
+      onDeleteRequested: {
+        if (guard.typedOff) guard.lost = true
+        else if (!root.legend && root.section === 1 && !sessionsView.listOnly) sessionsView.cancel()
+      }
       onTabRequested: if (!root.legend && root.section === 0) queueView.write()
       onTextKey: function (text, modifiers) {
         if (modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
@@ -114,13 +133,20 @@ Item {
         if (text === root.held) return
         if (text === "?") { root.held = text; root.legend = !root.legend }
         else if (root.legend) return
-        // As in the bar panel: the selected card's host's page, on the asks pneuma's, and the window goes.
-        else if (text === "w") { (root.section === 0 ? queueView.queue : Store.queues[root.section === 2 ? 1 : 0]).web(); root.requestClose() }
+        // As in the bar panel: the selected card's or session's host's page, on the asks pneuma's, and the window goes.
+        else if (text === "w") {
+          (root.section === 0 ? queueView.queue : root.section === 1 && sessionsView.session ? sessionsView.queueOf(sessionsView.session)
+            : Store.queues[root.section === 2 ? 1 : 0]).web()
+          root.requestClose()
+        }
         else if (text === "t") { root.held = text; Store.toggleTheme() }
         else if (root.section === 0) queueView.key(text)
+        else if (root.section === 1) sessionsView.key(text)
       }
       Keys.onReleased: function (event) {
         queueView.released(event)
+        // As d d, i i, which arms an interrupt in the sessions.
+        if (event.text !== "i" || event.isAutoRepeat) sessionsView.cutArmed = ""
         if (!event.isAutoRepeat && event.key !== Qt.Key_Shift) root.held = ""
       }
 
@@ -175,7 +201,7 @@ Item {
 
         // The lock on the keys, and how to lift it.
         Text {
-          visible: guard.lost && root.section === 0
+          visible: guard.lost && root.section !== 2
           width: parent.width
           wrapMode: Text.Wrap
           text: root.lostNote + " Esc gives the keys back."
@@ -185,10 +211,10 @@ Item {
         }
 
         Text {
-          visible: root.section !== 0
+          visible: root.section === 2
           width: parent.width
           wrapMode: Text.Wrap
-          text: ["", "The sessions", "The asks"][root.section] + " are still read in the bar panel."
+          text: "The asks are still read in the bar panel."
           color: tones.muted
           font.family: tones.serif
           font.pixelSize: Style.font.body
@@ -213,16 +239,36 @@ Item {
         onClaimExpired: root.lostNote = "The answer sat 120 s without a key."
       }
 
+      Sessions {
+        id: sessionsView
+        visible: root.section === 1
+        anchors.fill: queueView
+        cardView: queueView
+        ink: tones
+        markdown: true
+        narrow: window.width < 800
+        onClaimExpired: root.lostNote = "The message sat 120 s without a key."
+      }
+
       KeyLegend {
         anchors.fill: parent
         visible: root.legend
         ink: tones
-        table: root.section !== 0 ? [
-          ["h/l", "switch sections"],
-          ["w", "open the web page"],
-          ["t", "switch the look"],
-          ["Esc", "close"]
-        ] : (queueView.narrow && !queueView.reading ? [
+        table: (root.section === 2 ? [] : root.section === 1 ? (sessionsView.listOnly ? [
+          ["j/k", "move through the sessions"],
+          ["Return", "open the session"]
+        ] : [
+          ["Return", "read the full answer (after a failure: retry)"],
+          ["j/k", "move; in the reader, a line"],
+          ["Space/b", "a page down/up in the reader"],
+          ["g/G", "the reader's top/end"],
+          ["y", "copy the whole answer as written"],
+          ["R", "show the answer as written, or rendered"],
+          ["click a link", "copy its address"],
+          ["m", "write a message to the session"],
+          ["i i", "send its queued message now, cutting its turn"],
+          ["x", "cancel its queued message"]
+        ]) : (queueView.narrow && !queueView.reading ? [
           ["j/k", "move through the cards and runs"],
           ["Return", "open the card"]
         ] : [
@@ -233,11 +279,12 @@ Item {
           ["/  Tab", "write an answer"],
           ["Return", "send the answer"],
           ["j/k", "move through the cards and runs"]
-        ]).concat([
+        ])).concat([
           ["h/l", "switch sections"],
           ["w", "open the web page"],
           ["t", "switch the look"],
-          ["Esc", queueView.narrow && queueView.reading ? "back to the list" : "close"]
+          ["Esc", root.section === 1 ? (sessionsView.listOnly ? "close" : sessionsView.narrow ? "close the reader, else back to the list" : "close the reader, else the window")
+            : root.section === 0 && queueView.narrow && queueView.reading ? "back to the list" : "close"]
         ])
       }
     }

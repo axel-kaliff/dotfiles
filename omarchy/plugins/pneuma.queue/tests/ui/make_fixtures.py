@@ -603,6 +603,22 @@ def main() -> None:
         ],
         [account("default", (100.0, 2 * 3600), (63.0, 3 * 86400), 100)],
     )
+    # The same and one session whose answer is markdown, for the window's reader.
+    md = json.loads((OUT / "fixture_send.json").read_text())
+    md["sessions"].append(
+        fields(
+            session(
+                208,
+                "sample-md",
+                "lane",
+                "idle",
+                3600,
+                40000,
+                answer=(10 * m, MD_ANSWER, False),
+            )
+        )
+    )
+    (OUT / "fixture_md.json").write_text(json.dumps(md, ensure_ascii=False, indent=1))
     write_sessions(
         "fixture_send_pneuma.json",
         [],
@@ -669,6 +685,25 @@ MARKUP_ANSWER = (
     '<img src="http://127.0.0.1:18765/canary-img.png"> <b>not bold</b> &amp; <i>not italic</i>\n'
     "![sample image](http://127.0.0.1:18765/canary-md.png)\n"
     "# not a heading\n"
+)
+# Markdown with every way to a request or a hidden target: the canaries
+# would reach a fake's log, the links show where they go.
+MD_ANSWER = (
+    "# Heading one\n\n"
+    "A bare link: https://example.org/path?q=1&r=2 here.\n"
+    "A titled link: [click me](https://example.net/canary-link)\n"
+    "A port: [local](http://127.0.0.1:18765/canary-link)\n"
+    "An e-mail: someone@example.org, a site: www.example.org\n\n"
+    "Some **bold**, *italic* and `code` text.\n\n"
+    "- item one\n- item two\n\n"
+    "| a | b |\n|---|---|\n| 1 | 2 |\n\n"
+    "An inline image: ![inline](http://127.0.0.1:18765/canary-inline.png)\n"
+    "A reference image: ![ref][pic]\n\n"
+    "[pic]: http://127.0.0.1:18766/canary-ref.png\n\n"
+    'An HTML image: <img src="http://127.0.0.1:18766/canary-html.png">\n'
+    '<span style="background-image:url(http://127.0.0.1:18765/canary-css.png)">styled</span>\n'
+    "<b>not bold</b> &amp; &copy; <script>alert(1)</script>\n"
+    "<!-- a comment -->\n"
 )
 
 

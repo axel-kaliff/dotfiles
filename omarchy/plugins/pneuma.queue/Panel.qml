@@ -490,6 +490,7 @@ Panel {
           anchors.fill: parent
           cardView: queueView
           ink: tones
+          onClaimExpired: root.lostNote = "The message sat 120 s without a key."
         }
 
         Asks {

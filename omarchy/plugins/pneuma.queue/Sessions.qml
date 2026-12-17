@@ -2,13 +2,15 @@ import QtQuick
 import QtQuick.Controls as QQC
 import Quickshell
 import qs.Commons
+import "Markdown.js" as Markdown
 
-// The panel's sessions tab (Panel.qml): both hosts' Claude Code sessions in
-// one list, grouped by what they need from the user, the selected one's detail
-// beside it, and each host's plan usage per account on the bottom line. Return
-// opens the selected session's last answer in the reader; m gives the message
-// field the keys, and its own Return sends. A session's name, ask and answer
-// come from the session: plain text only.
+// The sessions of a view, the panel's tab (Panel.qml) or the window's section:
+// both hosts' Claude Code sessions in one list, grouped by what they need from
+// the user, the selected one's detail beside it, and each host's plan usage
+// per account on the bottom line. Return opens the selected session's last
+// answer in the reader; m gives the message field the keys, and its own Return
+// sends. A session's name, ask and answer come from the session: plain text,
+// but for the window's reader, which renders an answer's markdown inert.
 Item {
   id: root
 
@@ -17,6 +19,23 @@ Item {
   required property QueueView cardView
   property Tones ink
   readonly property Guard guard: cardView.guard
+  // The window's reader renders an answer's markdown (Markdown.js); R shows it as written.
+  property bool markdown: false
+  property bool raw: false
+  // R: the reader's text is empty while its format switches, as Qt parses the
+  // text it holds in the new format at once: an answer as written, parsed as
+  // markdown, would load its images.
+  property bool switching: false
+  function toggleRaw() { switching = true; raw = !raw; switching = false }
+  // Too narrow for two panes (the window in a half-width tile): one at a
+  // time, the list or the session Return opened from it.
+  property bool narrow: false
+  property bool inSession: false
+  readonly property bool listOnly: narrow && (!inSession || session === null)
+  // A switch of layout keeps the session open only under the field's keys or the reader.
+  onNarrowChanged: inSession = fieldFocus || reading !== null
+  // The message field's claim ran out (120 s without a key).
+  signal claimExpired()
   // A view opens on no changed session, and closes its reader and a first i.
   Connections {
     target: root.guard
@@ -33,16 +52,39 @@ Item {
       function onAnswerFetched(key, ok, reply) { root.fetched(modelData.host, key, ok, reply) }
     }
   }
-  // A post of this view's settled and its session's draft is now `text`: the
-  // field shows it, and gives the keys back once its message went.
+  // A post settled and its session's draft is now `text`: the field shows it,
+  // unless another view's post settled under this field's keys, and gives the
+  // keys back once this view's message went.
   Connections {
     target: Store
     function onMessageSettled(view, key, text) {
-      if (view !== root || key !== root.selectedKey) return
+      if (key !== root.selectedKey || (view !== root && field.activeFocus)) return
       field.text = text
-      if (text === "" && field.activeFocus) root.cardView.handBack()
+      if (view === root && text === "" && field.activeFocus) root.cardView.handBack()
     }
   }
+
+  // ---- claims: a session's message is written in one view at a time (Store.hold)
+  function viewName() { return cardView.name }
+  // Under "session:", so no claim of a session can be a card's ("host/id").
+  function claimOf(k) { return "session:" + k }
+  readonly property string typingKey: field.activeFocus && session !== null ? claimOf(keyOf(session)) : ""
+  // The sessions this view holds: none while closed; the field's session, and
+  // the sessions of this view's own message posts in flight.
+  readonly property var holding: !guard.opened ? [] : (typingKey !== "" ? [typingKey] : []).concat(Store.queues
+    .filter(function (q) { return q.messaging !== "" && root.own(q.messaging) })
+    .map(function (q) { return root.claimOf(Store.asked[q.messaging].key) }))
+  onHoldingChanged: Store.hold(root, holding)
+  Component.onDestruction: Store.hold(root, [])
+  // The view that holds the selected session, if any.
+  readonly property var holder: session !== null ? Store.claims[claimOf(keyOf(session))] || null : null
+  readonly property bool heldElsewhere: holder !== null && holder !== root
+  // The other view let the session go: its draft may have moved on.
+  onHeldElsewhereChanged: if (!heldElsewhere && !field.activeFocus) field.text = Store.messageDrafts[selectedKey] ? Store.messageDrafts[selectedKey].text : ""
+  // 120 s without a key in the field ends its claim: the keys go back to the
+  // view, locked, so a late key acts on nothing.
+  onTypingKeyChanged: if (typingKey !== "") claimTimer.restart(); else claimTimer.stop()
+  Timer { id: claimTimer; interval: 120000; onTriggered: { root.cardView.focusKeys(); root.guard.lost = true; root.claimExpired() } }
 
   // The collector's display states: the word a row shows, its group (an index
   // into `groups`) and its colour.
@@ -162,7 +204,7 @@ Item {
   // text is known.
   function focusField() {
     if (changed) { sayChanged(); return }
-    if (!canSend(session) || !fieldView.visible) return
+    if (!canSend(session) || !fieldView.visible || heldElsewhere) return
     var m = session.sent
     if (m && m.state === "failed" && field.text === "") {
       if (m.id in Store.texts) field.text = Store.texts[m.id]
@@ -171,10 +213,11 @@ Item {
     field.cursorPosition = field.length
     field.forceActiveFocus()
   }
-  // The field's Return: one message, unless the session changed, it is empty
-  // or too long, or one is in flight to that host.
+  // The field's Return: one message, unless the session changed, another view
+  // holds it, it is empty or too long, or one is in flight to that host.
   function send() {
     if (changed) { sayChanged(); return }
+    if (heldElsewhere) return
     var s = session, text = field.text
     if (canSend(s) && queueOf(s).messaging !== "" && !own(queueOf(s).messaging)) { cardView.say("A message from another panel is on its way to " + s.host + "; Return sends once it lands"); return }
     if (!canSend(s) || queueOf(s).messaging !== "" || text.trim() === "" || tooLong(text)) return
@@ -188,10 +231,10 @@ Item {
   // Whether the message post in flight under `id` is this view's.
   function own(id) { var p = Store.asked[id]; return p !== undefined && p.view === root }
   // The selected session's queued message: i, then i within 2 s, sends it now;
-  // x cancels it. Neither acts on anything else.
+  // x cancels it. Neither acts on anything else, nor while another view holds it.
   function queued() {
     var s = session
-    return s !== null && s.sent && s.sent.state === "queued" && !stale(s) && queueOf(s).messaging === "" ? s : null
+    return s !== null && s.sent && s.sent.state === "queued" && !stale(s) && queueOf(s).messaging === "" && !heldElsewhere ? s : null
   }
   function interrupt() {
     if (changed) { sayChanged(); return }
@@ -297,6 +340,8 @@ Item {
     }
   }
   onRowsChanged: Qt.callLater(keep)
+  // A view made over a list (the window) opens on its first session.
+  Component.onCompleted: if (rows.length > 0) place(0)
 
   // --------------------------------------------------------------- reader
 
@@ -306,6 +351,14 @@ Item {
   property var reply: null
   property string failure: ""
   readonly property real lineHeight: answerText.lineCount > 0 ? answerText.contentHeight / answerText.lineCount : 0
+  // The answer as written, what y copies.
+  readonly property string answer: reply ? reply.text + (reply.cut ? "\n[cut at 64 KiB; the full text is in the session]" : "") : ""
+
+  // Return: in the narrow list opens the selected session, else reads its answer.
+  function returnKey() {
+    if (!listOnly) read()
+    else if (session !== null) inSession = true
+  }
 
   // Return: opens the selected session's answer, or fetches it again after a failure.
   function read() {
@@ -328,15 +381,18 @@ Item {
   // Space and b: a page down or up, keeping one line.
   function turn(step) { scrollTo(answerView.contentY + step * (answerView.height - lineHeight)) }
   // m gives the message field the keys; the reader's letters: b, g and G the
-  // top and the end, y copies the whole text.
+  // top and the end, y copies the whole text as written, R (markdown) shows
+  // it as written or rendered. The narrow list takes none.
   function key(text) {
+    if (listOnly) return
     if (text === "m") focusField()
     else if (text === "i") interrupt()
     if (reading === null) return
     if (text === "b") turn(-1)
     else if (text === "g") scrollTo(0)
     else if (text === "G") scrollTo(answerView.contentHeight)
-    else if (text === "y") { answerText.selectAll(); answerText.copy(); answerText.deselect() }
+    else if (text === "y") Quickshell.clipboardText = answer
+    else if (text === "R" && markdown) toggleRaw()
   }
 
   // ----------------------------------------------------------------- view
@@ -349,10 +405,11 @@ Item {
     // ---- list
     Item {
       id: listPane
-      visible: root.rows.length > 0 && root.reading === null
+      objectName: "sessionList"
+      visible: root.rows.length > 0 && root.reading === null && (!root.narrow || root.listOnly)
       // Cached as a texture, as the card list is, so the embers do not redraw it.
       layer.enabled: true
-      width: Math.round(parent.width * 0.5)
+      width: root.narrow ? parent.width : Math.round(parent.width * 0.5)
       height: parent.height
 
       ListView {
@@ -374,7 +431,7 @@ Item {
           readonly property bool selected: rowKey === root.selectedKey
           // Selected with an answer: the chip that reads it stands in for the
           // cells, all of which the detail beside the list shows.
-          readonly property bool offers: selected && modelData.answer !== null
+          readonly property bool offers: selected && modelData.answer !== null && !root.narrow
           width: list.width - Style.space(10)
 
           // A group's name above its first row, so it scrolls with its rows.
@@ -393,7 +450,7 @@ Item {
             Text {
               x: row.width - width - Style.space(6)
               anchors.baseline: parent.baseline
-              text: "Return reads a session's full answer"
+              text: root.narrow ? "Return opens a session" : "Return reads a session's full answer"
               color: root.ink.muted
               font.family: root.ink.serif
               font.pixelSize: Style.font.caption
@@ -494,9 +551,10 @@ Item {
             HoverHandler { id: rowHover }
             // A tap on the chip reaches this handler too. On the row already
             // selected a click keeps a changed session changed: it may be aimed
-            // at the one that left. The second tap of a double click reads.
+            // at the one that left. The second tap of a double click reads. In
+            // the narrow list a click opens the session.
             TapHandler {
-              onSingleTapped: { var keep = row.selected && root.changed; root.select(row.index); root.changed = keep }
+              onSingleTapped: { var keep = row.selected && root.changed; root.select(row.index); root.changed = keep; if (root.narrow) root.inSession = true }
               onDoubleTapped: root.read()
             }
           }
@@ -505,7 +563,7 @@ Item {
     }
 
     Rectangle {
-      visible: listPane.visible
+      visible: listPane.visible && !root.narrow
       x: listPane.width
       width: 1
       height: parent.height
@@ -519,9 +577,10 @@ Item {
     // ---- detail
     Item {
       id: detail
-      visible: root.session !== null && root.reading === null
+      objectName: "sessionDetail"
+      visible: root.session !== null && root.reading === null && !root.listOnly
       layer.enabled: true
-      x: listPane.width + 1
+      x: root.narrow ? 0 : listPane.width + 1
       width: parent.width - x
       height: parent.height
 
@@ -713,6 +772,17 @@ Item {
           font.pixelSize: Style.font.body
           font.letterSpacing: 2
         }
+        // Where its message is being written, while another view's field has it.
+        Text {
+          visible: root.heldElsewhere
+          width: parent.width
+          text: visible ? "Being written in " + root.holder.viewName() : ""
+          textFormat: Text.PlainText
+          wrapMode: Text.Wrap
+          color: root.ink.soapstone
+          font.family: root.ink.serif
+          font.pixelSize: Style.font.body
+        }
         // One to four lines, then it scrolls.
         Flickable {
           id: fieldView
@@ -723,7 +793,7 @@ Item {
 
           QQC.TextArea.flickable: QQC.TextArea {
             id: field
-            enabled: root.canSend(root.session)
+            enabled: root.canSend(root.session) && !root.heldElsewhere
             textFormat: TextEdit.PlainText
             wrapMode: TextEdit.Wrap
             font.family: root.ink.serif
@@ -762,6 +832,7 @@ Item {
             // While its message is posted the field takes no key but Esc, so the
             // rest of the sentence acts on nothing.
             Keys.onPressed: function (event) {
+              claimTimer.restart()
               if (root.sending(root.session)) { event.accepted = true; return }
               if (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter) return
               event.accepted = true
@@ -835,7 +906,7 @@ Item {
         anchors.bottomMargin: Style.space(10)
         wrapMode: Text.Wrap
         text: root.fieldFocus ? "Return send  ·  Shift+Return new line  ·  Esc keys"
-          : (root.canSend(root.session) ? "m message  ·  " : "") + "j/k move  ·  h/l tabs  ·  w web  ·  t theme  ·  Esc close  ·  ? keys"
+          : (root.canSend(root.session) ? "m message  ·  " : "") + "j/k move  ·  h/l tabs  ·  w web  ·  t theme  ·  Esc " + (root.narrow ? "back" : "close") + "  ·  ? keys"
         color: root.ink.ash
         font.family: root.ink.mono
         font.pixelSize: Style.font.caption
@@ -963,9 +1034,11 @@ Item {
           width: answerView.width - Style.space(10)
           readOnly: true
           selectByMouse: true
-          textFormat: TextEdit.PlainText
+          textFormat: root.markdown && !root.raw ? TextEdit.MarkdownText : TextEdit.PlainText
           wrapMode: TextEdit.Wrap
-          text: root.reply ? root.reply.text + (root.reply.cut ? "\n[cut at 64 KiB; the full text is in the session]" : "") : ""
+          text: root.switching ? "" : root.markdown && !root.raw ? Markdown.escape(root.answer) : root.answer
+          // A click on a link copies its target; nothing opens or fetches it.
+          onLinkActivated: function (link) { Quickshell.clipboardText = Markdown.shown(link) }
           color: root.ink.text
           selectionColor: root.ink.alpha(root.ink.gold, 0.35)
           font.family: root.ink.mono
@@ -997,7 +1070,8 @@ Item {
         id: readFoot
         anchors.bottom: parent.bottom
         text: root.fieldFocus ? "Return send  ·  Shift+Return new line  ·  Esc keys"
-          : (root.canSend(root.session) ? "m message  ·  " : "") + "j/k line  ·  Space/b page  ·  g/G top/end  ·  y copy all  ·  Esc back  ·  ? keys"
+          : (root.canSend(root.session) ? "m message  ·  " : "") + "j/k line  ·  Space/b page  ·  g/G top/end  ·  y copy all  ·  "
+            + (root.markdown ? (root.raw ? "R rendered  ·  " : "R as written  ·  ") : "") + "Esc back  ·  ? keys"
         color: root.ink.ash
         font.family: root.ink.mono
         font.pixelSize: Style.font.caption

@@ -160,11 +160,12 @@ if want window-keys; then
   fresh
   wk l; a=$(wj 'd["section"]'); wk l; wk l; b=$(wj 'd["section"]'); wk h; c=$(wj 'd["section"]')
   check "window-keys: l and h move between the three sections, stopping at the ends" "$a $b $c" "1 2 1"
-  check "window-keys: each section says it is still read in the bar panel" "$(wj '[t["text"] for t in d["texts"] if "bar panel" in t["text"]]')" "['The sessions are still read in the bar panel.']"
+  a=$(wj '[t["text"] for t in d["texts"] if "bar panel" in t["text"]]'); wk l
+  check "window-keys: the asks section says it is still read in the bar panel; the sessions section sends nothing there" "$a $(wj '[t["text"] for t in d["texts"] if "bar panel" in t["text"]]')" "[] ['The asks are still read in the bar panel.']"
   wk '?'
   check "window-keys: ? shows only the window's keys" "$(wj '[t["text"] for t in d["texts"]][-8:]')" \
     "['h/l', 'switch sections', 'w', 'open the web page', 't', 'switch the look', 'Esc', 'close']"
-  wk '?'
+  wk '?'; wk h
   e0=$($H/ipc.sh theme | jq -r .widget); wk t; e1=$($H/ipc.sh theme | jq -r .widget); wk t
   check "window-keys: t switches the look for the bar too, and back" "$e0 $e1 $($H/ipc.sh theme | jq -r .widget)" "$e0 $([[ $e0 == true ]] && echo false || echo true) $e0"
   webs=$(grep -c . $W/logs/xdg-open.log 2>/dev/null || echo 0)
@@ -400,6 +401,231 @@ if want window-shots; then
   tile; log "    shot $($H/shot.sh window-narrow-list)"
   wk -k Return; sleep 0.5; log "    shot $($H/shot.sh window-narrow-card)"
   check "window-shots: three shots taken" "$(find "$W/shots" -name '*window-*.png' | grep -c .)" 3
+  undecoy
+fi
+
+# ---- The sessions section: the sessions read and messaged in the window (row 6).
+KWARM=00000000-0000-4000-8000-0000000000c9 KCOLD=00000000-0000-4000-8000-0000000000ca KTERM=00000000-0000-4000-8000-0000000000cc
+KLOCAL=00000000-0000-4000-8000-0000000000cf KMD=00000000-0000-4000-8000-0000000000d0 KBIG=00000000-0000-4000-8000-000000000006
+# unqueue: every message waiting on either fake cancelled there, so the next one is taken.
+unqueue() {
+  local d id
+  for d in "$S/fake:18765" "$P:18766"; do
+    for id in $(cat "${d%:*}"/sends/*.json 2>/dev/null | jq -r 'select(.state == "queued" or .state == "delivering") | .id'); do
+      curl -fsS -m 5 -o /dev/null "http://127.0.0.1:${d##*:}/ctl/send?id=$id&state=cancelled"
+    done
+  done
+}
+# sfix [<r2d2 fixture>]: the message fixtures, no message waiting and no draft left by an earlier id.
+sfix() { unqueue; $H/ipc.sh dropDrafts; mode ok; pmode ok; load "${1:-fixture_send.json}"; pload fixture_send_pneuma.json; $H/ipc.sh refresh; sleep 2; }
+# ssel <host/key>: that session selected in the shown view's sessions (wv ssel: the window's), as j/k would.
+ssel() { [[ $($H/ipc.sh selectSession "$1") == ok ]] || log "  FAIL  select session $1: not on the list"; sleep 0.3; }
+# sact <m|i|x|Return>: the view's sessions act as that key would on the selected session (Return: its field's).
+sact() { $H/ipc.sh sessionAct "$1" >/dev/null; sleep 0.3; }
+ses() { $H/ipc.sh sessions | python3 -c "import json,sys; d=json.load(sys.stdin); $1"; }
+rd() { $H/ipc.sh reader | python3 -c "import json,sys; d=json.load(sys.stdin); $1"; }
+sfld() { $H/ipc.sh field | python3 -c "import json,sys; d=json.load(sys.stdin); $1"; }
+skeys() { [[ $($H/ipc.sh focusItem) == *TextArea* ]] && echo field || echo keys; }
+dot() { ses 'print([r["dot"] for r in d["rows"] if r["texts"][:1] == ["'"$1"'"]][0])'; }
+# snew: posts to r2d2's message routes since mark; sbody: the first one's route and key|text.
+snew() { since | grep -c '"path": "/api/send'; }
+sbody() { since | grep '"path": "/api/send' | head -1 | python3 -c 'import json,sys; r=json.loads(sys.stdin.readline()); b=json.loads(r["body"]); print(r["path"], b.get("key", "") + "|" + b.get("text", ""))'; }
+sid() { since | grep '"path": "/api/send"' | head -1 | python3 -c 'import json,sys; print(json.loads(json.loads(sys.stdin.readline())["body"])["id"])'; }
+waitread() { for _ in $(seq 40); do [[ $(wv rd 'print(d.get("text", "") != "")') == True ]] && return 0; sleep 0.25; done; return 1; }
+# spane: what the window's sessions section shows: the list and the detail, one of them, or the reader.
+spane() { wv $H/ipc.sh sessionPanes | jq -r 'if .reader then "reader" elif .list > 0 and .detail > 0 then "both" elif .list > 0 then "list" elif .detail > 0 then "detail" else "none" end'; }
+# wclick <x> <y>: a click at those coordinates of the window's scene.
+wclick() { local at; at=$(hn clients -j | jq -r '[.[] | select(.title == "Queue")][0].at | "\(.[0]) \(.[1])"'); vclick $((${at% *} + $1)) $((${at#* } + $2)) click; sleep 0.5; }
+# gmark / gnew: GETs on both fakes since gmark, but the polls and the answer fetches; canaries: GETs of a canary URL ever.
+gmark() { GMARK=$(grep -c . $S/fake/gets.log) PGMARK=$(grep -c . $P/gets.log); }
+gnew() { { tail -n +$((GMARK + 1)) $S/fake/gets.log; tail -n +$((PGMARK + 1)) $P/gets.log; } | jq -r .path | grep -cv '^/api/widget\|^/api/answer'; }
+canaries() { cat $S/fake/gets.log $P/gets.log | grep -c canary; }
+# sentinel / clip: the nested clipboard set to a marker, and what it holds.
+sentinel() { printf sentinel | WAYLAND_DISPLAY=$NEST timeout 10 wl-copy --paste-once & sleep 0.5; }
+clip() { WAYLAND_DISPLAY=$NEST timeout 5 wl-paste -n; }
+raw() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["text"], end="")' "$S/fake/answers/$1.json"; }
+# rdmd: sample-md's answer open in the window's reader.
+rdmd() { mode ok; pmode ok; load fixture_md.json; pload fixture_send_pneuma.json; $H/ipc.sh refresh; sleep 2; fresh; wk l; wv ssel r2d2/$KMD; wk -k Return; waitread; sleep 1; }
+# plain <python expr on p>: the window reader's text as shown, its zero-width spaces dropped.
+plain() { wv $H/ipc.sh readerShown | python3 -c 'import sys; p=sys.stdin.read().replace("​", ""); print('"$1"')'; }
+openps() { openp; [[ $(st tab) == sessions ]] || k l; sleep 0.3; }
+
+if want sessions-in-window; then
+  sfix; fresh; wk l
+  a="$(wj 'd["section"]') $(wv ses 'print(d["shown"], sorted(d["names"]))') $(wj '[t["text"] for t in d["texts"] if "bar panel" in t["text"]]')"
+  wv ssel r2d2/$KWARM; wk -k Return; waitread
+  b="$(wv rd 'print(d["open"])') $(plain 'p.startswith("Warm sample answer")')"; wk -k Escape; sleep 0.3
+  check "sessions-in-window: l shows both hosts' sessions in the window, no line sends them to the bar panel; Return reads the selected one's answer there; Esc closes the reader, not the window" \
+    "$a | $b $(wv rd 'print(d["open"])') $(wj 'd["visible"]')" \
+    "1 True ['sample-cold', 'sample-limit', 'sample-local', 'sample-new', 'sample-term', 'sample-wait', 'sample-warm'] [] | True True False True"
+fi
+
+if want session-message-in-window; then
+  sfix; fresh; wk l; wv ssel r2d2/$KWARM; mark
+  wk m; a=$(wv skeys); wk 'from the window'; wk -k Return; sleep 1.5
+  a="$a $(snew) $(sbody) $(wv skeys)"; M=$(sid); $H/ipc.sh refresh; sleep 2
+  b="[$(wv text QUEUED)]"; mark; wk i; wk i; sleep 1.5; b="$b $(snew) $(sbody)"
+  mark; wk x; sleep 1.5; $H/ipc.sh refresh; sleep 2
+  check "session-message-in-window: m gives the window's field the keys, Return sends the typed text to that session once and gives them back" \
+    "$a" "field 1 /api/send $KWARM|from the window keys"
+  check "session-message-in-window: queued, i i sends it now; x cancels it and gives its text back to the field" \
+    "$b | $(snew) $(since | grep -c "/api/send/cancel.*$M") [$(wv sfld 'print(d["text"])')]" \
+    "[QUEUED · i i interrupt · x cancel] 1 /api/send/now | | 1 1 [from the window]"
+fi
+
+if want same-session-both-views; then
+  # The panel's field has sample-warm, a message to it queued and the window's field holding a draft:
+  # the window shows where, and none of its four send keys sends.
+  sfix; fresh; wk l; wv ssel r2d2/$KWARM; wk m; wk 'queued one'; wk -k Return; sleep 1.5; $H/ipc.sh refresh; sleep 2
+  wk m; wk 'window text'; wk -k Escape
+  openps; ssel r2d2/$KWARM; k m; k ' from the panel'
+  a="$(claims) [$(wv text 'Being written in')] $(wv sfld 'print(d["on"])')"
+  mark; wv sact m; wv sact i; wv sact i; wv sact x; wv sact Return
+  a="$a $(snew) $(wv skeys) [$(sfld 'print(d["text"])')]"
+  k -k Escape; $H/ipc.sh close; sleep 0.3
+  # The window's field has it: the shut panel's view names it and sends nothing; the window's post in flight shows in the panel.
+  fresh; wk l; wv ssel r2d2/$KWARM; wk m; wk ' and the window'; ssel r2d2/$KWARM
+  b="[$($H/ipc.sh sessionHolder)]"; mark; sact m; sact i; sact i; sact x; sact Return; b="$b $(snew)"
+  mode slow-post; wk -k Return; sleep 0.3; openps; ssel r2d2/$KWARM; sleep 0.3
+  b="$b [$(text 'Being written in')]"; sact Return; sact x; for _ in $(seq 40); do [[ $(hst r2d2 messaging) == "" ]] && break; sleep 0.25; done; mode ok; b="$b $(snew)"
+  $H/ipc.sh close
+  check "same-session-both-views: while the panel's message field has a session, the window shows where, its field off, and its m, i i, x and Return send nothing; the panel's text is kept" \
+    "$a" "[\"session:r2d2/$KWARM the panel on QLAPTOP\"] [Being written in the panel on QLAPTOP] False 0 keys [window text from the panel]"
+  check "same-session-both-views: while the window's field has it, the panel names the window and its m, i i, x and Return send nothing; while the window's message is posted the open panel says so and adds no post" \
+    "$b" "[the window] 0 [Being written in the window] 1"
+fi
+
+if want interrupt-not-split; then
+  # A first i in one view and one in the other: no interrupt; two in one view: one.
+  sfix; fresh; wk l; wv ssel r2d2/$KWARM; wk m; wk 'cut me'; wk -k Return; sleep 1.5; $H/ipc.sh refresh; sleep 2
+  ssel r2d2/$KWARM; mark
+  wk i; sact i; sleep 0.5; a=$(snew)
+  sleep 2.2; sact i; wk i; sleep 0.5; a="$a $(snew)"
+  wk i; sleep 1.5
+  check "interrupt-not-split: an i in the window then one in the panel, or the other way round, cuts nothing; i i in the window sends it now, once" \
+    "$a $(snew) $(sbody | cut -d' ' -f1)" "0 0 1 /api/send/now"
+fi
+
+if want session-claim-ends; then
+  grab() { sfix; fresh; wk l; wv ssel r2d2/$KWARM; wk m; wk x; claims; }
+  C="[\"session:r2d2/$KWARM the window\"]"
+  # Esc closes only from the keys: the claim it must end is the window's message in flight.
+  a=$(grab); mode slow-post; wk -k Return; a="$a $(claims)"; wk -k Escape; wk -k Escape; untilw 'd["status"] == "null"'; a="$a $(claims)"
+  for _ in $(seq 40); do [[ $(hst r2d2 messaging) == "" ]] && break; sleep 0.25; done; mode ok
+  b=$(grab); hn eval 'hl.dispatch(hl.dsp.window.close({ window = hl.get_window("title:^Queue$") }))' >/dev/null; untilw 'd["status"] == "null"'; b="$b $(claims)"
+  c=$(grab); osh -q shell hide $ID; untilw 'd["status"] == "null"'; c="$c $(claims)"
+  check "session-claim-ends: the session the window's message field holds is let go when Esc closes the window, when the compositor closes it, and when the shell unloads it" \
+    "$a | $b | $c" "$C $C [] | $C [] | $C []"
+  d=$(grab); sleep 125
+  check "session-claim-ends: 120 s without a key in the field lets the session go, and the keys go back to the window, locked, saying why" \
+    "$d $(claims) $(wv skeys) $(wv st lost) [$(wv text 'The message sat')]" "$C [] keys True [The message sat 120 s without a key. Esc gives the keys back.]"
+fi
+
+if want session-draft-crosses-views; then
+  # Written in the window, shown in the panel; added to in the panel over the open window, the window's m shows it all.
+  sfix; fresh; wk l; wv ssel r2d2/$KCOLD; wk m; wk 'half a note'; wk -k Escape
+  openps; ssel r2d2/$KCOLD; a=$(sfld 'print(d["text"])'); k m; k ' more'; k -k Escape; $H/ipc.sh close; untila Queue; sleep 0.5
+  wk m; b=$(wv sfld 'print(d["text"])'); wk -k Escape
+  check "session-draft-crosses-views: the window's draft shows in the panel's field; the panel's addition shows in the window's field, open beside it, at m" \
+    "[$a] [$b] $(grep -rl 'half a note' "$W/home" | grep -c .)" "[half a note] [half a note more] 0"
+fi
+
+if want read-mark-crosses-views; then
+  sfix; fresh; wk l; a=$(wv dot sample-local); wv ssel pneuma/$KLOCAL; wk -k Return; waitread; wk -k Escape
+  openps; a="$a $(dot sample-local) $(dot sample-term)"; ssel r2d2/$KTERM; k -k Return; sleep 1.5; k -k Escape; $H/ipc.sh close; sleep 0.3
+  fresh; wk l
+  check "read-mark-crosses-views: an answer read in the window loses its dot in the panel, and one read in the panel in the window" \
+    "$a $(wv dot sample-term)" "True False True False"
+fi
+
+if want sessions-narrow; then
+  sfix; fresh; tile; wk l; wv ssel r2d2/$KWARM
+  a="$(client | jq -c '.size[0] < 800') $(spane) $(wv $H/ipc.sh sessionPanes | jq -c '.list >= 0.9 * .width')"
+  # The list's keys: m gives no field the keys.
+  wk m; a="$a $(wv skeys)"
+  wk -k Return; a="$a | $(spane) $(wv sfld 'print(d["shown"])')"
+  wk -k Return; waitread; a="$a $(spane)"
+  wk -k Escape; a="$a | $(spane)"; wk -k Escape; a="$a $(spane)"
+  wk -k Escape; untilw 'd["status"] == "null"'; a="$a $(wj 'd["status"]')"
+  check "sessions-narrow: in a half-width tile the list fills the window and m does nothing; Return opens the session, Return again its answer; Esc goes back a step, reader, session, list, then closes the window" \
+    "$a" "true list true keys | detail True reader | detail list null"
+  undecoy
+  fresh; tile; wk l; wclick $(wv $H/ipc.sh where sample-cold)
+  check "sessions-narrow: a click on a row opens that session" "$(spane) $(wv ses 'print(d["sel"])') $(clipped)" "detail r2d2/$KCOLD []"
+  undecoy
+fi
+
+if want sessions-legend; then
+  sfix; fresh; wk l; wk '?'; a=$(legend 28); wk '?'
+  tile; wk '?'; b=$(legend 12); wk '?'; wk -k Return; wk '?'; c=$(legend 2); wk '?'
+  check "sessions-legend: ? on the sessions section lists its keys, wide" "$a" \
+    "['Return', 'read the full answer (after a failure: retry)', 'j/k', 'move; in the reader, a line', 'Space/b', 'a page down/up in the reader', 'g/G', \"the reader's top/end\", 'y', 'copy the whole answer as written', 'R', 'show the answer as written, or rendered', 'click a link', 'copy its address', 'm', 'write a message to the session', 'i i', 'send its queued message now, cutting its turn', 'x', 'cancel its queued message', 'h/l', 'switch sections', 'w', 'open the web page', 't', 'switch the look', 'Esc', 'close the reader, else the window']"
+  check "sessions-legend: narrow, the list's keys, and in a session Esc goes back" "$b | $c" \
+    "['j/k', 'move through the sessions', 'Return', 'open the session', 'h/l', 'switch sections', 'w', 'open the web page', 't', 'switch the look', 'Esc', 'close'] | ['Esc', 'close the reader, else back to the list']"
+  undecoy
+fi
+
+if want md-renders; then
+  rdmd
+  a="$(wv rd 'print(d["format"])') $(plain '"Heading one" in p and "# Heading" not in p, "bold" in p and "**" not in p, "item one" in p and "- item one" not in p')"
+  wk -k Escape; openps; ssel r2d2/$KMD; k -k Return; sleep 1.5
+  check "md-renders: the window's reader shows the answer's markdown rendered (heading, bold, list); the panel's shows it as written" \
+    "$a | $(rd 'print(d["format"], "**bold**" in d["text"])')" "markdown True True True | plain True"
+  k -k Escape; $H/ipc.sh close
+fi
+
+if want md-image-no-fetch; then
+  gmark; c=$(canaries); rdmd
+  wk R; sleep 0.5; wk R; sleep 1.5
+  check "md-image-no-fetch: an inline image, a reference image, an HTML img and a CSS background show as their source and fetch nothing, rendered or switched by R and back: no GET on either fake but the polls and the answer" \
+    "$(plain 'all(s in p for s in ["![inline](http://127.0.0.1:18765/canary-inline.png)", "![ref][pic]", "[pic]: http://127.0.0.1:18766/canary-ref.png", "<img src=\"http://127.0.0.1:18766/canary-html.png\">", "background-image:url(http://127.0.0.1:18765/canary-css.png)"])') $(($(canaries) - c)) $(gnew)" "True 0 0"
+fi
+
+if want md-link-copies; then
+  rdmd; gmark; webs=$(grep -c . $W/logs/xdg-open.log 2>/dev/null || echo 0)
+  href() { wv $H/ipc.sh readerLink "$1" | jq -r .href; }
+  a="[$(href 'click me')] [$(href someone)] [$(href www)]"
+  sentinel; wclick $(wv $H/ipc.sh readerLink 'https://example.org/path' | jq -r .at); b="[$(href 'https://example.org/path')] [$(clip)]"
+  sentinel; wclick $(wv $H/ipc.sh readerLink 'https://example.net/canary-link' | jq -r .at); b="$b [$(href 'https://example.net/canary-link')] [$(clip)]"
+  # md4c links no URL with a port (its host takes only ".-_"): it shows as text, and a click copies nothing.
+  sentinel; wclick $(wv $H/ipc.sh readerLink 'http://127.0.0.1:18765/canary-link' | jq -r .at); b="$b [$(href 'http://127.0.0.1:18765/canary-link')] [$(clip)]"
+  check "md-link-copies: a link's text is not a link, nor an e-mail or www address; a bare URL is a link to itself, and a click on it copies it as shown, opening and fetching nothing" \
+    "$a | $b $(plain '"https://example.org/path?q=1&r=2" in p') $(($(grep -c . $W/logs/xdg-open.log 2>/dev/null || echo 0) - webs)) $(gnew)" \
+    "[] [] [] | [https://example.org/path?q=1&r=2] [https://example.org/path?q=1&r=2] [https://example.net/canary-link] [https://example.net/canary-link] [] [sentinel] True 0 0"
+fi
+
+if want md-html-inert; then
+  rdmd
+  check "md-html-inert: every HTML tag, comment and entity shows as written" \
+    "$(plain 'all(s in p for s in ["<b>not bold</b>", "&amp;", "&copy;", "<script>alert(1)</script>", "<!-- a comment -->", "<span style="])')" True
+fi
+
+if want raw-toggle; then
+  rdmd; a=$(wv rd 'print(d["format"])')
+  raw $KMD >$W/raw.txt
+  wk R; sleep 0.5; b="$(wv rd 'print(d["format"], d["text"] == open("'"$W/raw.txt"'").read())')"
+  wk R; sleep 0.5; c=$(wv rd 'print(d["format"])')
+  sentinel; wk y; sleep 0.5; clip >$W/clip.txt
+  check "raw-toggle: R shows the answer as written, R again rendered; y copies it as written" \
+    "$a | $b | $c | $(cmp -s $W/clip.txt <(raw $KMD) && echo same || echo differs)" "markdown | plain True | markdown | same"
+fi
+
+if want reader-64k-under-500ms; then
+  mode ok; pmode ok; load fixture_sessions.json; pload fixture_sessions_pneuma.json; $H/ipc.sh refresh; sleep 2
+  fresh; wk l; wv ssel r2d2/$KBIG; wv $H/ipc.sh hookRead; wk -k Return; waitread; sleep 0.5
+  ms=$($H/ipc.sh readMs)
+  check "reader-64k-under-500ms: a 64 KiB answer opens rendered in the window in under 500 ms (Return to the text laid out: ${ms} ms)" \
+    "$(wv rd 'print(d["format"])') $(( ms >= 0 && ms < 500 ))" "markdown 1"
+fi
+
+if want sessions-shots; then
+  # The sessions section in each layout: wide, the reader rendered, and in a half-width tile the list, the session and the reader.
+  sfix fixture_md.json; fresh; wv ssel r2d2/$KMD; wk l; log "    shot $($H/shot.sh sessions-wide)"
+  wk -k Return; waitread; sleep 0.5; log "    shot $($H/shot.sh sessions-reader)"
+  wk -k Escape; tile; log "    shot $($H/shot.sh sessions-narrow-list)"
+  wk -k Return; sleep 0.5; log "    shot $($H/shot.sh sessions-narrow-session)"
+  wk -k Return; waitread; sleep 0.5; log "    shot $($H/shot.sh sessions-narrow-reader)"
+  check "sessions-shots: five shots taken, nothing cut in the last" "$(find "$W/shots" -name '*sessions-*.png' | grep -c .) $(clipped)" "5 []"
   undecoy
 fi
 

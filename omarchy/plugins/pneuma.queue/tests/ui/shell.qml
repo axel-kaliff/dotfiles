@@ -448,7 +448,7 @@ ShellRoot {
     function hostState(host: string): string {
       var q = shell.queue(host)
       if (!q) return "{}"
-      return JSON.stringify({ count: q.count, stale: q.stale, loaded: q.loaded, sending: q.sending, asking: q.asking, reason: q.reason, lastGoodAt: q.lastGoodAt,
+      return JSON.stringify({ count: q.count, stale: q.stale, loaded: q.loaded, sending: q.sending, asking: q.asking, messaging: q.messaging, reason: q.reason, lastGoodAt: q.lastGoodAt,
         doing: q.doing, cards: q.cards.map(function (c) { return c.id }).join(","), runs: q.runs.map(function (r) { return r.id + ":" + r.status }).join(",") })
     }
     // Every list row now made: its key, host, the text of its pill, selected, dot, opacity.
@@ -563,6 +563,7 @@ ShellRoot {
         return out
       }
       return JSON.stringify({ open: view.reading !== null, texts: texts(flick.parent, []), text: edit.text, selected: edit.selectedText,
+        format: edit.textFormat === TextEdit.MarkdownText ? "markdown" : "plain",
         top: Math.round(flick.contentY), end: Math.round(Math.max(0, flick.contentHeight - flick.height)), page: Math.round(flick.height),
         line: edit.lineCount > 0 ? edit.contentHeight / edit.lineCount : 0, lines: edit.lineCount, opacity: Math.round(flick.opacity * 100) / 100 })
     }
@@ -630,6 +631,52 @@ ShellRoot {
       if (i < 0) return "missing"
       view.closeReader(); view.select(i); view.read()
       return "ok"
+    }
+    // As j/k onto the session (host/key) does; one not on the list is refused.
+    function selectSession(key: string): string {
+      var view = shell.sessionsView()
+      var i = view ? view.rows.map(function (s) { return view.keyOf(s) }).indexOf(key) : -1
+      if (i >= 0) view.select(i)
+      return i >= 0 ? "ok" : "missing"
+    }
+    // The sessions act as m or i would, x, or the message field's Return, on the selected session.
+    function sessionAct(what: string): string {
+      var view = shell.sessionsView()
+      if (!view) return "none"
+      if (what === "x") view.cancel()
+      else if (what === "Return") view.send()
+      else view.key(what)
+      return "ok"
+    }
+    // The view whose message field holds the selected session, "" when none or this one.
+    function sessionHolder(): string { var v = shell.sessionsView(); return v && v.heldElsewhere ? v.holder.viewName() : "" }
+    // The sessions' panes shown: the list's and the detail's widths (0 when hidden), the reader open, the width.
+    function sessionPanes(): string {
+      var v = shell.sessionsView()
+      if (!v) return "{}"
+      function shown(name) {
+        var found = null
+        function walk(item) {
+          if (found || !item || !item.visible) return
+          if (item.objectName === name) { found = item; return }
+          var kids = item.children || []
+          for (var i = 0; i < kids.length; i++) walk(kids[i])
+        }
+        walk(v)
+        return found ? Math.round(found.width) : 0
+      }
+      return JSON.stringify({ list: shown("sessionList"), detail: shown("sessionDetail"), reader: v.reading !== null, width: Math.round(v.width) })
+    }
+    // The reader's text as shown (a markdown answer's `text` is Qt's markdown of it, not what shows).
+    function readerShown(): string { var e = shell.answerEdit(); return e ? e.getText(0, e.length) : "" }
+    // In the reader, the first place its text shows `sub`: there, the scene point and the link (href, "" for none).
+    function readerLink(sub: string): string {
+      var e = shell.answerEdit()
+      var i = e ? e.getText(0, e.length).indexOf(sub) : -1
+      if (i < 0) return "none"
+      var r = e.positionToRectangle(i + 1), x = r.x + 2, y = r.y + r.height / 2
+      var p = e.mapToItem(null, x, y)
+      return JSON.stringify({ at: Math.round(p.x) + " " + Math.round(p.y), href: e.linkAt(x, y) })
     }
     function readAsk(id: string): string {
       var view = shell.asksView()
@@ -838,8 +885,8 @@ ShellRoot {
       var c = shell.store().claims
       return JSON.stringify(Object.keys(c).sort().map(function (k) { return k + " " + c[k].viewName() }))
     }
-    // Forget every half-typed answer, so an id starts with none typed by the ids before it.
-    function dropDrafts(): void { shell.store().drafts = {} }
+    // Forget every half-typed answer and message, so an id starts with none typed by the ids before it.
+    function dropDrafts(): void { shell.store().drafts = {}; shell.store().messageDrafts = {} }
     // The text in the shown view's reply field, or "none" without one.
     function replyText(): string {
       var f = null
