@@ -239,6 +239,8 @@ o.bind("SUPER + ALT + E", "Easy mode", os.getenv("HOME") .. "/.config/hypr/bin/e
 
 -- The hq queue panel (omarchy/plugins/pneuma.queue), on the monitor with the cursor.
 o.bind("SUPER + CTRL + Q", "Queue", "omarchy-shell -q shell toggle pneuma.queue")
+-- The queue window (omarchy/plugins/pneuma.queue-window).
+o.bind("SUPER + CTRL + SHIFT + Q", "Queue window", "omarchy-shell -q shell toggle pneuma.queue-window")
 
 -- SUPER + right-click opens a menu for the window under the pointer; SUPER +
 -- right-drag still resizes. One button doing both needs a drag threshold:
