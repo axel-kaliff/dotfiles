@@ -97,12 +97,11 @@ Panel {
       if (cards.length > 0) tab = 0
       if (cards.length === 0) selectedId = ""
       guard.show()
-      sessionsView.changed = false
       asksView.changed = false
       asksView.show()
       announce(unheralded.filter(function (r) { return Date.now() - root.stamp(r.result.at) < 60000 }))
       unheralded = []
-    } else { armed = false; aHeld = false; tHeld = false; rHeld = false; nHeld = false; enterHeld = false; legend = false; legendHeld = false; swallowed = false; sessionsView.cutArmed = ""; sessionsView.closeReader(); asksView.closeReader(); focusKeys() }
+    } else { armed = false; aHeld = false; tHeld = false; rHeld = false; nHeld = false; enterHeld = false; legend = false; legendHeld = false; swallowed = false; asksView.closeReader(); focusKeys() }
   }
   // A switch gives the keys back to the panel, so a hidden field cannot keep
   // them; back on the queue tab the card waits 400 ms again, and a changed
@@ -137,8 +136,6 @@ Panel {
     delegate: Connections {
       required property var modelData
       target: modelData
-      function onAnswerFetched(key, ok, reply) { sessionsView.fetched(modelData.host, key, ok, reply) }
-      function onMessagePosted(id, ok, message) { sessionsView.posted(id, ok, message) }
       function onAskPosted(again, ok, unsure, message) {
         if (root.typedOff) guard.typedTimer.restart()
         if (!asksView.posting) return
@@ -491,7 +488,7 @@ Panel {
           id: sessionsView
           visible: root.tab === 1
           anchors.fill: parent
-          panel: root
+          cardView: queueView
           ink: tones
         }
 

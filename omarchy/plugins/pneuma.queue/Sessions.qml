@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Controls as QQC
 import Quickshell
-import Quickshell.Io
 import qs.Commons
 
 // The panel's sessions tab (Panel.qml): both hosts' Claude Code sessions in
@@ -13,9 +12,37 @@ import qs.Commons
 Item {
   id: root
 
-  // Panel.qml, for its queues, clock, look state and time helpers.
-  property var panel
+  // The view's card view (QueueView.qml), for its clock, notice, keys and
+  // Guard.qml; the messages' state is the Store's, shared with every view.
+  required property QueueView cardView
   property Tones ink
+  readonly property Guard guard: cardView.guard
+  // A view opens on no changed session, and closes its reader and a first i.
+  Connections {
+    target: root.guard
+    function onOpenedChanged() {
+      if (root.guard.opened) root.changed = false
+      else { root.cutArmed = ""; root.closeReader() }
+    }
+  }
+  Instantiator {
+    model: Store.queues
+    delegate: Connections {
+      required property var modelData
+      target: modelData
+      function onAnswerFetched(key, ok, reply) { root.fetched(modelData.host, key, ok, reply) }
+    }
+  }
+  // A post of this view's settled and its session's draft is now `text`: the
+  // field shows it, and gives the keys back once its message went.
+  Connections {
+    target: Store
+    function onMessageSettled(view, key, text) {
+      if (view !== root || key !== root.selectedKey) return
+      field.text = text
+      if (text === "" && field.activeFocus) root.cardView.handBack()
+    }
+  }
 
   // The collector's display states: the word a row shows, its group (an index
   // into `groups`) and its colour.
@@ -34,34 +61,34 @@ Item {
 
   // Both hosts' sessions by group: NEEDS YOU waiting longest first, WORKING and
   // IDLE by name, FINISHED unread first, then newest answer first.
-  readonly property var rows: panel.queues.reduce(function (all, q) { return all.concat(q.sessions) }, []).sort(function (a, b) {
+  readonly property var rows: Store.sessions().sort(function (a, b) {
     var g = root.states[a.state].group, h = root.states[b.state].group
     if (g !== h) return g - h
-    if (g === 0) return root.panel.stamp(a.since) - root.panel.stamp(b.since)
+    if (g === 0) return Store.stamp(a.since) - Store.stamp(b.since)
     if (g === 3) return (root.unread(b) - root.unread(a)) || (root.answerTime(b) - root.answerTime(a))
     return root.label(a).localeCompare(root.label(b))
   })
   readonly property int needYou: rows.filter(function (s) { return root.states[s.state].group === 0 }).length
   // Each host's accounts, r2d2's first, each with its host.
-  readonly property var quota: panel.queues.reduce(function (all, q) {
+  readonly property var quota: Store.queues.reduce(function (all, q) {
     return all.concat(q.quota.map(function (a) { return Object.assign({ host: q.host }, a) }))
   }, [])
   // Why a host's dashboard could not list its sessions, one line per host.
-  readonly property string listErrors: panel.queues.filter(function (q) { return q.sessionsError !== "" })
+  readonly property string listErrors: Store.queues.filter(function (q) { return q.sessionsError !== "" })
     .map(function (q) { return q.host + ": sessions not listed (" + q.sessionsError + "); these are the last listed" }).join("     ")
 
   function label(s) { return s.name || s.id }
   function keyOf(s) { return s.host + "/" + s.key }
-  function answerTime(s) { return s.answer ? panel.stamp(s.answer.at) : 0 }
-  function stale(s) { return panel.staleQueues.some(function (q) { return q.host === s.host }) }
+  function answerTime(s) { return s.answer ? Store.stamp(s.answer.at) : 0 }
+  function stale(s) { return Store.staleQueues.some(function (q) { return q.host === s.host }) }
   // Tokens of the last request in thousands, — before the first captured turn.
   function context(s) { return s.context === null ? "—" : Math.round(s.context / 1000) + "k" }
   // An answer's size: bytes under 1 KB, else KB to a tenth.
   function size(bytes) { return bytes < 1024 ? bytes + " B" : (bytes / 1024).toFixed(1) + " KB" }
   // A reset time: its clock today, else its weekday and clock.
   function resets(t) {
-    var d = new Date(panel.stamp(t))
-    var day = d.toDateString() === new Date(panel.now).toDateString()
+    var d = new Date(Store.stamp(t))
+    var day = d.toDateString() === new Date(cardView.now).toDateString()
     return (day ? "" : ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getDay()] + " ") + Qt.formatTime(d, "HH:mm")
   }
 
@@ -71,7 +98,7 @@ Item {
   function waitLine(s) {
     if (s.state !== "limited" || s.terminal !== false) return ""
     if (!s.waitUntil) return "At the usage limit. No reset time known: it will not resume by itself."
-    return "At the usage limit" + (s.since ? " since " + panel.clock(s.since) : "") + ". Resumes by itself after " + resets(s.waitUntil) + "."
+    return "At the usage limit" + (s.since ? " since " + cardView.clock(s.since) : "") + ". Resumes by itself after " + resets(s.waitUntil) + "."
   }
 
   // -------------------------------------------------------------- message
@@ -82,29 +109,10 @@ Item {
   // sends, so no key of the panel can.
   function hasField(s) { return s !== null && s.terminal === false && s.state !== "limited" }
   function canSend(s) { return hasField(s) && !stale(s) }
-  function queueOf(s) { return panel.queues.filter(function (q) { return q.host === s.host })[0] }
+  function queueOf(s) { return Store.queues.filter(function (q) { return q.host === s.host })[0] }
   readonly property bool fieldFocus: field.activeFocus
-  // The drafts by host/key, {text, id}, in memory only. The id is made at the
-  // first send and kept while the text stays the same, so a send that may not
-  // have arrived goes again under it and makes no second message.
-  property var drafts: ({})
-  // The message posts in flight, by message id: {key: host/key, route, text}.
-  property var asked: ({})
-  // Each sent message's text by id, to give back on x or after a failure; memory only.
-  property var texts: ({})
-  // Why a session's last message post failed, by host/key, {text, sent}: shown
-  // while a poll shows its message as `sent` (its id and state) was when the
-  // note was made, or as given.
-  property var notes: ({})
-  function sentOf(s) { return s && s.sent ? s.sent.id + " " + s.sent.state : "" }
-  function note(k, text, sent) {
-    var next = Object.assign({}, notes)
-    next[k] = { text: text, sent: sent !== undefined ? sent : sentOf(rows.filter(function (r) { return root.keyOf(r) === k })[0]) }
-    notes = next
-  }
-  function noteOf(s) { var n = notes[keyOf(s)]; return n && n.sent === sentOf(s) ? n.text : "" }
-  // Said when a message's whole text is not known here, only its title.
-  readonly property string titleOnly: "only the first 200 characters are known; write it again"
+  // The drafts, posts in flight, sent texts and notes are the Store's (Store.qml).
+  function noteOf(s) { var n = Store.notes[keyOf(s)]; return n && n.sent === Store.sentOf(s) ? n.text : "" }
   // The message a first i armed, for 2 s: a second i cuts the session's turn.
   property string cutArmed: ""
   Timer { id: cutTimer; interval: 2000; onTriggered: root.cutArmed = "" }
@@ -112,7 +120,7 @@ Item {
   // Return send nothing to it until j/k, a click on another row or reopening
   // the panel.
   property bool changed: false
-  function sayChanged() { panel.say("The session changed. Read it again.") }
+  function sayChanged() { cardView.say("The session changed. Read it again.") }
 
   // The dashboard refuses a text over 6000 bytes in UTF-8, and a body over 8192
   // bytes: the text JSON-escaped, as queue.sh's jq writes it, and 100 bytes of
@@ -138,12 +146,12 @@ Item {
     return h.slice(0, 8) + "-" + h.slice(8, 12) + "-4" + h.slice(13, 16) + "-" + "89ab"[Math.floor(Math.random() * 4)] + h.slice(17, 20) + "-" + h.slice(20)
   }
   // Whether the session's prompt cache has likely expired: its last turn over an hour ago.
-  function cold(s) { return s.answer !== null && panel.now - panel.stamp(s.answer.at) > 3600000 }
+  function cold(s) { return s.answer !== null && cardView.now - Store.stamp(s.answer.at) > 3600000 }
   // What a message would cost: whom it wakes, and the cache it reads or writes again.
   function cost(s) {
     var head = "wakes " + label(s) + " only · "
     if (s.answer === null) return head + "no turn captured yet · cost unknown"
-    var m = Math.max(0, Math.floor((panel.now - panel.stamp(s.answer.at)) / 60000))
+    var m = Math.max(0, Math.floor((cardView.now - Store.stamp(s.answer.at)) / 60000))
     var ago = (m < 60 ? m + " m" : m < 1440 ? Math.floor(m / 60) + " h" : Math.floor(m / 1440) + " d") + " ago"
     if (!cold(s)) return head + "WARM, last turn " + ago + " · " + context(s) + " tokens read from cache"
     return head + "COLD, last turn " + ago + " · rewrites " + context(s) + " tokens" + (s.coldUsd !== null ? " ≈ $" + s.coldUsd.toFixed(2) + " at list price" : "")
@@ -157,8 +165,8 @@ Item {
     if (!canSend(session) || !fieldView.visible) return
     var m = session.sent
     if (m && m.state === "failed" && field.text === "") {
-      if (m.id in texts) field.text = texts[m.id]
-      else note(keyOf(session), titleOnly)
+      if (m.id in Store.texts) field.text = Store.texts[m.id]
+      else Store.note(keyOf(session), Store.titleOnly)
     }
     field.cursorPosition = field.length
     field.forceActiveFocus()
@@ -168,15 +176,17 @@ Item {
   function send() {
     if (changed) { sayChanged(); return }
     var s = session, text = field.text
-    if (canSend(s) && queueOf(s).messaging !== "" && asked[queueOf(s).messaging] === undefined) { panel.say("A message from another panel is on its way to " + s.host + "; Return sends once it lands"); return }
+    if (canSend(s) && queueOf(s).messaging !== "" && !own(queueOf(s).messaging)) { cardView.say("A message from another panel is on its way to " + s.host + "; Return sends once it lands"); return }
     if (!canSend(s) || queueOf(s).messaging !== "" || text.trim() === "" || tooLong(text)) return
-    var k = keyOf(s), d = drafts[k]
+    var k = keyOf(s), d = Store.messageDrafts[k]
     var id = d && d.id !== "" ? d.id : uuid()
-    drafts[k] = { text: text, id: id }
-    note(k, "")
-    asked[id] = { key: k, route: "send", text: text }
+    Store.messageDrafts[k] = { text: text, id: id }
+    Store.note(k, "")
+    Store.asked[id] = { key: k, route: "send", text: text, view: root }
     queueOf(s).sendMessage(s.key, id, text)
   }
+  // Whether the message post in flight under `id` is this view's.
+  function own(id) { var p = Store.asked[id]; return p !== undefined && p.view === root }
   // The selected session's queued message: i, then i within 2 s, sends it now;
   // x cancels it. Neither acts on anything else.
   function queued() {
@@ -189,44 +199,22 @@ Item {
     if (!s) return
     if (cutArmed !== s.sent.id) { cutArmed = s.sent.id; cutTimer.restart(); return }
     cutArmed = ""
-    note(keyOf(s), "")
-    asked[s.sent.id] = { key: keyOf(s), route: "now" }
+    Store.note(keyOf(s), "")
+    Store.asked[s.sent.id] = { key: keyOf(s), route: "now", view: root }
     queueOf(s).sendNow(s.sent.id)
   }
   function cancel() {
     if (changed) { sayChanged(); return }
     var s = queued()
     if (!s) return
-    note(keyOf(s), "")
-    asked[s.sent.id] = { key: keyOf(s), route: "cancel", text: texts[s.sent.id] }
+    Store.note(keyOf(s), "")
+    Store.asked[s.sent.id] = { key: keyOf(s), route: "cancel", text: Store.texts[s.sent.id], view: root }
     queueOf(s).sendCancel(s.sent.id)
-  }
-  // A message post's outcome (Panel.qml): why it failed; a sent draft goes and
-  // the field gives the keys back (handBack); a cancelled message's text goes
-  // back to its field, when its whole text is known.
-  function posted(id, ok, message) {
-    var p = asked[id]
-    if (p === undefined) return
-    delete asked[id]
-    note(p.key, ok ? "" : message)
-    if (!ok) return
-    if (p.route === "send") {
-      texts[id] = p.text
-      if (!drafts[p.key] || drafts[p.key].id !== id) return
-      delete drafts[p.key]
-      if (p.key === selectedKey) { field.text = ""; if (field.activeFocus) panel.handBack() }
-    } else if (p.route === "cancel") {
-      if (p.text === undefined) { note(p.key, titleOnly, id + " cancelled"); return }
-      var d = drafts[p.key]
-      var text = d ? p.text + "\n" + d.text : p.text
-      if (p.key === selectedKey) field.text = text
-      else drafts[p.key] = { text: text, id: "" }
-    }
   }
   // Whether the session's message is being posted.
   function sending(s) {
-    var q = queueOf(s), p = asked[q.messaging]
-    return q.messaging !== "" && p !== undefined && p.route === "send" && p.key === keyOf(s)
+    var q = queueOf(s), p = Store.asked[q.messaging]
+    return q.messaging !== "" && own(q.messaging) && p.route === "send" && p.key === keyOf(s)
   }
   // The row's mark where the unread dot goes: the message in flight, waiting, delivered or failed.
   function glyph(s) {
@@ -245,7 +233,7 @@ Item {
     if (m.state === "queued") return "QUEUED · " + (m.detail ? m.detail + " · " : "") + "i i interrupt · x cancel"
     if (m.state === "delivering") return "DELIVERING"
     if (m.state === "delivered") return "DELIVERED · waiting for the answer"
-    if (m.state === "answered") return "ANSWERED " + panel.dayClock(panel.stamp(s.answer.at))
+    if (m.state === "answered") return "ANSWERED " + cardView.dayClock(Store.stamp(s.answer.at))
     if (m.state === "failed") return "NOT DELIVERED: " + m.detail + " · m to edit and resend"
     return ""
   }
@@ -254,7 +242,7 @@ Item {
     return s.sent && cutArmed === s.sent.id ? root.ink.soapstone : root.ink.muted
   }
   // The question as sent: YOU, its time and its first 200 characters.
-  function you(s) { return s.sent && s.sent.state !== "cancelled" ? "YOU " + panel.clock(s.sent.at) + "  " + s.sent.title : "" }
+  function you(s) { return s.sent && s.sent.state !== "cancelled" ? "YOU " + cardView.clock(s.sent.at) + "  " + s.sent.title : "" }
   // The reader shows the answer to the session's message: answered, and the
   // answer fetched is its newest.
   readonly property bool answerShown: session !== null && reply !== null && !!session.sent && session.sent.state === "answered"
@@ -262,33 +250,8 @@ Item {
 
   // --------------------------------------------------------------- unread
 
-  // The answers read, {"<host>/<key>": "<answer at>"}, beside the look file and
-  // shared with the other monitors' panels. Session ids and times only.
-  FileView {
-    id: readFile
-    path: Quickshell.env("HOME") + "/.local/state/pneuma/queue-read.json"
-    watchChanges: true
-    printErrors: false
-    onFileChanged: reload()
-  }
-  // A file that does not hold an object counts as nothing read; the next read writes it anew.
-  readonly property var seen: {
-    try { var read = JSON.parse(readFile.text()) } catch (e) { return {} }
-    return read !== null && typeof read === "object" && !Array.isArray(read) ? read : {}
-  }
-  function unread(s) { return s.answer !== null && seen[keyOf(s)] !== s.answer.at }
-  // Stores the answer's time, dropping the sessions neither host lists any more;
-  // a host not heard from yet (no good poll, no cache) keeps its marks.
-  function markRead(s) {
-    var next = {}
-    var listed = rows.map(function (r) { return root.keyOf(r) })
-    Object.keys(seen).forEach(function (k) {
-      var unheard = panel.queues.some(function (q) { return q.lastGoodAt === 0 && k.indexOf(q.host + "/") === 0 })
-      if (unheard || listed.indexOf(k) >= 0) next[k] = root.seen[k]
-    })
-    next[keyOf(s)] = s.answer.at
-    readFile.setText(JSON.stringify(next))
-  }
+  // The answers read are the Store's (Store.qml).
+  function unread(s) { return s.answer !== null && Store.seen[keyOf(s)] !== s.answer.at }
 
   // ------------------------------------------------------------ selection
 
@@ -296,7 +259,7 @@ Item {
   // The field shows the selected session's own draft; a first i is disarmed.
   onSelectedKeyChanged: {
     cutArmed = ""
-    field.text = drafts[selectedKey] ? drafts[selectedKey].text : ""
+    field.text = Store.messageDrafts[selectedKey] ? Store.messageDrafts[selectedKey].text : ""
   }
   property int lastIndex: 0
   readonly property int sel: rows.map(function (s) { return root.keyOf(s) }).indexOf(selectedKey)
@@ -305,9 +268,9 @@ Item {
   // A user's selection (j/k, a click): the keys are the panel's, unlocked,
   // and the session is no changed one.
   function select(i) {
-    panel.focusKeys()
-    panel.lost = false
-    panel.typedOff = false
+    cardView.focusKeys()
+    guard.lost = false
+    guard.typedOff = false
     changed = false
     place(i)
   }
@@ -330,7 +293,7 @@ Item {
       place(Math.min(lastIndex, rows.length - 1))
       changed = true
       closeReader()
-      if (panel.opened && panel.tab === 1) sayChanged()
+      if (guard.opened && visible) sayChanged()
     }
   }
   onRowsChanged: Qt.callLater(keep)
@@ -350,10 +313,10 @@ Item {
       if (changed) { sayChanged(); return }
       if (!session || !session.answer) return
       reading = session
-      markRead(session)
+      Store.markRead(session)
     } else if (failure === "") return
     failure = ""
-    panel.queues.filter(function (q) { return q.host === root.reading.host })[0].fetchAnswer(reading.key, String(root))
+    Store.queues.filter(function (q) { return q.host === root.reading.host })[0].fetchAnswer(reading.key, String(root))
   }
   function fetched(host, key, ok, r) {
     if (reading === null || reading.host !== host || reading.key !== key) return
@@ -491,7 +454,7 @@ Item {
                 visible: !row.offers
                 width: Style.space(28)
                 horizontalAlignment: Text.AlignRight
-                text: root.panel.age(row.look.group === 0 ? row.modelData.since : row.modelData.started)
+                text: root.cardView.age(row.look.group === 0 ? row.modelData.since : row.modelData.started)
               }
               Cell { visible: !row.offers; width: Style.space(32); horizontalAlignment: Text.AlignRight; text: root.context(row.modelData) }
               Cell {
@@ -610,7 +573,7 @@ Item {
           spacing: Style.space(16)
           Text {
             text: root.session ? root.word(root.session) + (root.stale(root.session) ? "?" : "")
-              + (root.states[root.session.state].group === 0 ? " " + root.panel.age(root.session.since) : "") : ""
+              + (root.states[root.session.state].group === 0 ? " " + root.cardView.age(root.session.since) : "") : ""
             color: root.session ? root.ink[root.states[root.session.state].tone] : root.ink.ash
             font.family: root.ink.serif
             font.pixelSize: Style.font.body
@@ -625,7 +588,7 @@ Item {
             font.pixelSize: Style.font.body
           }
           Text {
-            text: root.session ? "started " + root.panel.age(root.session.started) + " ago" : ""
+            text: root.session ? "started " + root.cardView.age(root.session.started) + " ago" : ""
             color: root.ink.muted
             font.family: root.ink.serif
             font.pixelSize: Style.font.body
@@ -687,7 +650,7 @@ Item {
         Text {
           visible: text !== ""
           width: parent.width
-          text: root.panel.note
+          text: root.cardView.note
           textFormat: Text.PlainText
           wrapMode: Text.Wrap
           color: root.ink.muted
@@ -701,7 +664,7 @@ Item {
           visible: root.session !== null && root.session.answer !== null
           spacing: Style.space(10)
           Text {
-            text: root.session && root.session.answer ? "LAST ANSWER  " + root.panel.dayClock(root.panel.stamp(root.session.answer.at)) : ""
+            text: root.session && root.session.answer ? "LAST ANSWER  " + root.cardView.dayClock(Store.stamp(root.session.answer.at)) : ""
             color: root.ink.ash
             font.family: root.ink.serif
             font.pixelSize: Style.font.caption
@@ -791,9 +754,9 @@ Item {
             }
             // A changed text is a new message: its draft drops the id.
             onTextChanged: {
-              var k = root.selectedKey, d = root.drafts[k]
-              if (text === "") delete root.drafts[k]
-              else root.drafts[k] = { text: text, id: d && d.text === text ? d.id : "" }
+              var k = root.selectedKey, d = Store.messageDrafts[k]
+              if (text === "") delete Store.messageDrafts[k]
+              else Store.messageDrafts[k] = { text: text, id: d && d.text === text ? d.id : "" }
             }
             // Return sends, Shift+Return starts a line; neither reaches the panel.
             // While its message is posted the field takes no key but Esc, so the
@@ -805,7 +768,7 @@ Item {
               if (event.modifiers & Qt.ShiftModifier) insert(cursorPosition, "\n")
               else if (!event.isAutoRepeat) root.send()
             }
-            Keys.onEscapePressed: root.panel.focusKeys()
+            Keys.onEscapePressed: root.cardView.focusKeys()
             // Whatever takes the keys from the field (a tab, a closed panel, the
             // field hidden or off) gives them to the panel. Turned off under the
             // user's typing (its session gone, at the limit or its host out of
@@ -814,8 +777,8 @@ Item {
             // panel takes them locked instead (lost), and the rest of the typing
             // acts on nothing.
             onActiveFocusChanged: if (!activeFocus) {
-              if (focus) root.panel.lost = true
-              Qt.callLater(function () { if (!field.activeFocus || root.panel.lost) root.panel.focusKeys() })
+              if (focus) root.guard.lost = true
+              Qt.callLater(function () { if (!field.activeFocus || root.guard.lost) root.cardView.focusKeys() })
             }
           }
         }
@@ -928,7 +891,7 @@ Item {
           id: readMeta
           anchors.right: parent.right
           anchors.verticalCenter: parent.verticalCenter
-          text: root.reply ? root.panel.dayClock(root.panel.stamp(root.reply.at)) + " · " + (root.reply.text.length / 1024).toFixed(1) + " KB · line "
+          text: root.reply ? root.cardView.dayClock(Store.stamp(root.reply.at)) + " · " + (root.reply.text.length / 1024).toFixed(1) + " KB · line "
             + (Math.round(answerView.contentY / root.lineHeight) + 1) + "-"
             + Math.min(answerText.lineCount, Math.round((answerView.contentY + answerView.height) / root.lineHeight)) + " of " + answerText.lineCount : ""
           color: root.ink.ash
@@ -966,7 +929,7 @@ Item {
         Text {
           visible: text !== ""
           width: parent.width
-          text: !root.session ? "" : root.answerShown ? "ANSWER " + root.panel.dayClock(root.panel.stamp(root.reply.at)) : root.stateLine(root.session)
+          text: !root.session ? "" : root.answerShown ? "ANSWER " + root.cardView.dayClock(Store.stamp(root.reply.at)) : root.stateLine(root.session)
           textFormat: Text.PlainText
           wrapMode: Text.Wrap
           color: root.answerShown || !root.session ? root.ink.ash : root.lineTone(root.session)
@@ -976,7 +939,7 @@ Item {
         }
         Text {
           visible: !root.answerShown && root.reply !== null
-          text: root.reply ? "EARLIER ANSWER " + root.panel.dayClock(root.panel.stamp(root.reply.at)) : ""
+          text: root.reply ? "EARLIER ANSWER " + root.cardView.dayClock(Store.stamp(root.reply.at)) : ""
           color: root.ink.ash
           font.family: root.ink.serif
           font.pixelSize: Style.font.caption
@@ -1043,7 +1006,7 @@ Item {
 
     // ---- no session on either host: the bonfire, above the quota strip
     Column {
-      visible: root.panel.heard && root.rows.length === 0 && root.reading === null
+      visible: root.cardView.heard && root.rows.length === 0 && root.reading === null
       anchors.centerIn: parent
       spacing: Style.space(12)
 
@@ -1051,15 +1014,15 @@ Item {
         visible: !root.ink.eva
         anchors.horizontalCenter: parent.horizontalCenter
         implicitHeight: Math.min(Style.space(380), top.height - Style.space(110))
-        lit: root.panel.staleQueues.length === 0
-        running: root.panel.opened && root.visible && parent.visible && !root.ink.eva
+        lit: Store.staleQueues.length === 0
+        running: root.guard.opened && root.visible && parent.visible && !root.ink.eva
       }
       HexField {
         visible: root.ink.eva
         anchors.horizontalCenter: parent.horizontalCenter
         implicitHeight: Math.min(Style.space(380), top.height - Style.space(110))
-        lit: root.panel.staleQueues.length === 0
-        running: root.panel.opened && root.visible && parent.visible && root.ink.eva
+        lit: Store.staleQueues.length === 0
+        running: root.guard.opened && root.visible && parent.visible && root.ink.eva
       }
       Row {
         anchors.horizontalCenter: parent.horizontalCenter
@@ -1134,7 +1097,7 @@ Item {
         Meter { label: "7d"; use: account.modelData.sevenDay; failing: account.modelData.error !== null }
         Cell {
           visible: account.modelData.error !== null
-          text: [account.modelData.at ? "as of " + root.panel.dayClock(root.panel.stamp(account.modelData.at)) : "", account.modelData.error].filter(Boolean).join(" · ")
+          text: [account.modelData.at ? "as of " + root.cardView.dayClock(Store.stamp(account.modelData.at)) : "", account.modelData.error].filter(Boolean).join(" · ")
           color: root.ink.ash
         }
       }
@@ -1166,7 +1129,7 @@ Item {
     property string label
     property var use
     property bool failing
-    readonly property bool due: use !== null && root.panel.stamp(use.resetsAt) <= root.panel.now
+    readonly property bool due: use !== null && Store.stamp(use.resetsAt) <= root.cardView.now
     readonly property bool shown: use !== null && !due
     readonly property color tint: failing ? root.ink.ash : use !== null && use.used >= 90 ? root.ink.bloodLight : root.ink.gold
     // Fixed, so the lines' meters stand in columns.

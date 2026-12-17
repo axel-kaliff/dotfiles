@@ -47,6 +47,82 @@ Singleton {
     claims = next
   }
 
+  // ---- the sessions' messages (Sessions.qml), one state for every view
+
+  // The drafts by "host/key", {text, id}, in memory only. The id is made at the
+  // first send and kept while the text stays the same, so a send that may not
+  // have arrived goes again under it and makes no second message.
+  property var messageDrafts: ({})
+  // The message posts in flight, by message id: {key: host/key, route, text, view}.
+  property var asked: ({})
+  // Each sent message's text by id, to give back on x or after a failure; memory only.
+  property var texts: ({})
+  // Why a session's last message post failed, by host/key, {text, sent}: shown
+  // while a poll shows its message as `sent` (its id and state) was when the
+  // note was made, or as given.
+  property var notes: ({})
+  function sentOf(s) { return s && s.sent ? s.sent.id + " " + s.sent.state : "" }
+  function note(k, text, sent) {
+    var next = Object.assign({}, notes)
+    next[k] = { text: text, sent: sent !== undefined ? sent : sentOf(sessions().filter(function (r) { return r.host + "/" + r.key === k })[0]) }
+    notes = next
+  }
+  // Said when a message's whole text is not known here, only its title.
+  readonly property string titleOnly: "only the first 200 characters are known; write it again"
+  function sessions() { return queues.reduce(function (all, q) { return all.concat(q.sessions) }, []) }
+
+  // A post of `view`'s settled and the session `key`'s draft is now `text`.
+  signal messageSettled(var view, string key, string text)
+  // A message post's outcome: why it failed; a sent draft goes; a cancelled
+  // message's text goes back to its draft, when its whole text is known.
+  function posted(id, ok, message) {
+    var p = asked[id]
+    if (p === undefined) return
+    delete asked[id]
+    note(p.key, ok ? "" : message)
+    if (!ok) return
+    if (p.route === "send") {
+      texts[id] = p.text
+      if (!messageDrafts[p.key] || messageDrafts[p.key].id !== id) return
+      delete messageDrafts[p.key]
+      messageSettled(p.view, p.key, "")
+    } else if (p.route === "cancel") {
+      if (p.text === undefined) { note(p.key, titleOnly, id + " cancelled"); return }
+      var d = messageDrafts[p.key]
+      messageDrafts[p.key] = { text: d ? p.text + "\n" + d.text : p.text, id: "" }
+      messageSettled(p.view, p.key, messageDrafts[p.key].text)
+    }
+  }
+  Connections { target: r2d2; function onMessagePosted(id, ok, message) { root.posted(id, ok, message) } }
+  Connections { target: pneuma; function onMessagePosted(id, ok, message) { root.posted(id, ok, message) } }
+
+  // The answers read, {"<host>/<key>": "<answer at>"}, beside the look file and
+  // shared with every view. Session ids and times only.
+  FileView {
+    id: readFile
+    path: Quickshell.env("HOME") + "/.local/state/pneuma/queue-read.json"
+    watchChanges: true
+    printErrors: false
+    onFileChanged: reload()
+  }
+  // A file that does not hold an object counts as nothing read; the next read writes it anew.
+  readonly property var seen: {
+    try { var read = JSON.parse(readFile.text()) } catch (e) { return {} }
+    return read !== null && typeof read === "object" && !Array.isArray(read) ? read : {}
+  }
+  // Stores the answer's time, dropping the sessions neither host lists any more;
+  // a host not heard from yet (no good poll, no cache) keeps its marks.
+  function markRead(s) {
+    var next = {}
+    var listed = sessions().map(function (r) { return r.host + "/" + r.key })
+    Object.keys(seen).forEach(function (k) {
+      var unheard = root.queues.some(function (q) { return q.lastGoodAt === 0 && k.indexOf(q.host + "/") === 0 })
+      if (unheard || listed.indexOf(k) >= 0) next[k] = root.seen[k]
+    })
+    next[s.host + "/" + s.key] = s.answer.at
+    readFile.setText(JSON.stringify(next))
+  }
+
   readonly property var queues: [r2d2, pneuma]
   readonly property int count: r2d2.count + pneuma.count
   readonly property var staleQueues: queues.filter(function (q) { return q.stale })
