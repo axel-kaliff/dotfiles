@@ -90,7 +90,7 @@ Item {
       // The reply or message field has the keys, or they are locked until Esc.
       blocked: queueView.fieldFocus || sessionsView.fieldFocus || guard.lost
       // The window taking the keys back from another: the card waits 400 ms again.
-      Window.onActiveChanged: if (Window.active && root.opened) guard.shownAt = Date.now()
+      Window.onActiveChanged: { if (Window.active && root.opened) guard.shownAt = Date.now(); if (!Window.active) sessionsView.cutArmed = "" }
       Keys.onEscapePressed: function (event) {
         if (guard.lost) guard.lost = false
         else event.accepted = false
@@ -124,7 +124,7 @@ Item {
       }
       onDeleteRequested: {
         if (guard.typedOff) guard.lost = true
-        else if (!root.legend && root.section === 1 && !sessionsView.listOnly) sessionsView.cancel()
+        else if (!root.legend && root.held !== "?" && root.section === 1 && !sessionsView.listOnly) sessionsView.cancel()
       }
       onTabRequested: if (!root.legend && root.section === 0) queueView.write()
       onTextKey: function (text, modifiers) {
@@ -248,6 +248,8 @@ Item {
         markdown: true
         narrow: window.width < 800
         onClaimExpired: root.lostNote = "The message sat 120 s without a key."
+        // Made over a list, it opens on its first session.
+        Component.onCompleted: if (rows.length > 0) place(0)
       }
 
       KeyLegend {

@@ -521,6 +521,18 @@ if want session-claim-ends; then
     "$d $(claims) $(wv skeys) $(wv st lost) [$(wv text 'The message sat')]" "$C [] keys True [The message sat 120 s without a key. Esc gives the keys back.]"
 fi
 
+if want session-settle-crosses-views; then
+  # The window's message posted and the window closed before it lands: the panel's field shows it, and once it
+  # lands the field is empty under its keys, so Return sends nothing more.
+  sfix; fresh; wk l; wv ssel r2d2/$KWARM; mark; mode slow-post; wk m; wk 'only once'; wk -k Return; wk -k Escape; wk -k Escape; untilw 'd["status"] == "null"'
+  openps; ssel r2d2/$KWARM; k m; a="[$(sfld 'print(d["text"])')]"
+  for _ in $(seq 40); do [[ $(hst r2d2 messaging) == "" ]] && break; sleep 0.25; done; mode ok; sleep 0.5
+  a="$a [$(sfld 'print(d["text"])')] $(skeys)"; k -k Return; sleep 1.5
+  check "session-settle-crosses-views: a message the closed window posted shows in the panel's field until it lands, then the field empties and Return sends it no second time" \
+    "$a $(snew)" "[only once] [] field 1"
+  k -k Escape; $H/ipc.sh close
+fi
+
 if want session-draft-crosses-views; then
   # Written in the window, shown in the panel; added to in the panel over the open window, the window's m shows it all.
   sfix; fresh; wk l; wv ssel r2d2/$KCOLD; wk m; wk 'half a note'; wk -k Escape
@@ -592,6 +604,12 @@ if want md-link-copies; then
   check "md-link-copies: a link's text is not a link, nor an e-mail or www address; a bare URL is a link to itself, and a click on it copies it as shown, opening and fetching nothing" \
     "$a | $b $(plain '"https://example.org/path?q=1&r=2" in p') $(($(grep -c . $W/logs/xdg-open.log 2>/dev/null || echo 0) - webs)) $(gnew)" \
     "[] [] [] | [https://example.org/path?q=1&r=2] [https://example.org/path?q=1&r=2] [https://example.net/canary-link] [https://example.net/canary-link] [] [sentinel] True 0 0"
+fi
+
+if want md-bidi-shown; then
+  rdmd
+  check "md-bidi-shown: a bidi control shows as a replacement mark, so it reorders no link; R shows it as written" \
+    "$(plain '"‮" not in p and "�" in p') $(wk R; sleep 0.5; plain '"‮" in p')" "True True"
 fi
 
 if want md-html-inert; then

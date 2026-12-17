@@ -53,14 +53,15 @@ Item {
     }
   }
   // A post settled and its session's draft is now `text`: the field shows it,
-  // unless another view's post settled under this field's keys, and gives the
-  // keys back once this view's message went.
+  // and gives the keys back once this view's message went.
   Connections {
     target: Store
     function onMessageSettled(view, key, text) {
-      if (key !== root.selectedKey || (view !== root && field.activeFocus)) return
+      if (key !== root.selectedKey) return
+      var focused = field.activeFocus
       field.text = text
-      if (view === root && text === "" && field.activeFocus) root.cardView.handBack()
+      if (focused) field.cursorPosition = field.length
+      if (view === root && text === "" && focused) root.cardView.handBack()
     }
   }
 
@@ -340,8 +341,6 @@ Item {
     }
   }
   onRowsChanged: Qt.callLater(keep)
-  // A view made over a list (the window) opens on its first session.
-  Component.onCompleted: if (rows.length > 0) place(0)
 
   // --------------------------------------------------------------- reader
 
@@ -391,7 +390,7 @@ Item {
     if (text === "b") turn(-1)
     else if (text === "g") scrollTo(0)
     else if (text === "G") scrollTo(answerView.contentHeight)
-    else if (text === "y") Quickshell.clipboardText = answer
+    else if (text === "y" && root.reply !== null) Quickshell.clipboardText = answer
     else if (text === "R" && markdown) toggleRaw()
   }
 
@@ -906,7 +905,7 @@ Item {
         anchors.bottomMargin: Style.space(10)
         wrapMode: Text.Wrap
         text: root.fieldFocus ? "Return send  ·  Shift+Return new line  ·  Esc keys"
-          : (root.canSend(root.session) ? "m message  ·  " : "") + "j/k move  ·  h/l tabs  ·  w web  ·  t theme  ·  Esc " + (root.narrow ? "back" : "close") + "  ·  ? keys"
+          : (root.canSend(root.session) && !root.heldElsewhere ? "m message  ·  " : "") + "j/k move  ·  h/l tabs  ·  w web  ·  t theme  ·  Esc " + (root.narrow ? "back" : "close") + "  ·  ? keys"
         color: root.ink.ash
         font.family: root.ink.mono
         font.pixelSize: Style.font.caption
@@ -1070,7 +1069,7 @@ Item {
         id: readFoot
         anchors.bottom: parent.bottom
         text: root.fieldFocus ? "Return send  ·  Shift+Return new line  ·  Esc keys"
-          : (root.canSend(root.session) ? "m message  ·  " : "") + "j/k line  ·  Space/b page  ·  g/G top/end  ·  y copy all  ·  "
+          : (root.canSend(root.session) && !root.heldElsewhere ? "m message  ·  " : "") + "j/k line  ·  Space/b page  ·  g/G top/end  ·  y copy all  ·  "
             + (root.markdown ? (root.raw ? "R rendered  ·  " : "R as written  ·  ") : "") + "Esc back  ·  ? keys"
         color: root.ink.ash
         font.family: root.ink.mono

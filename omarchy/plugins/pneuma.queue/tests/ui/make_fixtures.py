@@ -703,7 +703,8 @@ MD_ANSWER = (
     'An HTML image: <img src="http://127.0.0.1:18766/canary-html.png">\n'
     '<span style="background-image:url(http://127.0.0.1:18765/canary-css.png)">styled</span>\n'
     "<b>not bold</b> &amp; &copy; <script>alert(1)</script>\n"
-    "<!-- a comment -->\n"
+    "<!-- a comment -->\n\n"
+    "Reversed: \u202egnp.https://example.org/x\n"
 )
 
 
