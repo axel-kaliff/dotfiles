@@ -1,5 +1,5 @@
 #!/bin/bash
-# usage: run.sh <suite>...   (rest accept runs twohost store sendq review rows strip theme dry link tabs sessions reader hint message asks stale twoview shots)
+# usage: run.sh <suite>...   (rest accept runs twohost store sendq review rows strip theme dry link tabs sessions reader hint message asks stale twoview early window shots)
 # Runs panel suites against two fakes (r2d2 on 18765, pneuma on 18766) in a
 # nested Hyprland that this desktop's Hyprland starts on the hidden special
 # workspace qtest. PLUGIN picks the plugin dir (default: this one), THEME=eva
@@ -31,15 +31,19 @@ for port in 18765 18766; do
   (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null && { echo "ABORT: port $port is in use"; exit 1; }
 done
 
-mkdir -p "$W"/{logs,shots,build,fake,fake2,qs,home/.local/bin,home/.local/state/pneuma}
+mkdir -p "$W"/{logs,shots,build,fake,fake2,omarchy/shell,home/.local/bin,home/.local/state/pneuma}
 # The harness's HOME: the user's config, fonts and Omarchy theme, its own look file.
 for d in .config .local/share .local/state/omarchy; do ln -sfn "$HOME/$d" "$W/home/$d"; done
 echo "{\"eva\": $([[ ${THEME:-} == eva ]] && echo true || echo false)}" >"$W/home/.local/state/pneuma/queue.json"
 printf '#!/bin/sh\necho "$(date +%%T.%%N) xdg-open $*" >>"%s/logs/xdg-open.log"\n' "$W" >"$W/home/.local/bin/xdg-open"
 chmod +x "$W/home/.local/bin/xdg-open"
-cp "$UI/shell.qml" "$W/qs/"
-ln -sfn /usr/share/omarchy/shell/Commons "$W/qs/Commons"
-ln -sfn /usr/share/omarchy/shell/Ui "$W/qs/Ui"
+# The plugins' omarchy-shell calls reach this harness's stub shell only: its
+# folder is $W/omarchy/shell, and the harness's display is the nested one.
+printf '#!/bin/sh\necho "$(date +%%T.%%N) omarchy-shell $*" >>"%s/logs/omarchy-shell.log"\nOMARCHY_PATH="%s/omarchy" exec /usr/bin/omarchy-shell "$@"\n' "$W" "$W" >"$W/home/.local/bin/omarchy-shell"
+chmod +x "$W/home/.local/bin/omarchy-shell"
+cp "$UI/shell.qml" "$W/omarchy/shell/"
+ln -sfn /usr/share/omarchy/shell/Commons "$W/omarchy/shell/Commons"
+ln -sfn /usr/share/omarchy/shell/Ui "$W/omarchy/shell/Ui"
 for f in make_fixtures.py make_pneuma_fixture.py make_dry_fixture.py; do python3 -I "$UI/$f" "$W/fake" || exit 1; done
 cp "$W"/fake/fixture_*.json "$W/fake2/"
 cp -r "$W/fake/answers" "$W/fake2/"
