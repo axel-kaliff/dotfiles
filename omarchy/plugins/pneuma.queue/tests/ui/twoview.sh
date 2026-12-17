@@ -104,7 +104,8 @@ if want claim-expires; then
   log "## claim-expires (full length: 120 s)"
   both u3001; bar 1; k -k Tab; k hel; got="[$(bar 2; held)]"
   sleep 60; bar 1; k lo; sleep 100; got="$got [$(bar 2; held)]"
-  sleep 25; got="$got [$(bar 2; held)] $(bar 2; $NEW replyOn) $(bar 1; field) $(bar 1; st lost) [$(bar 1; st draft)]"
+  # The draft keeps what earlier ids typed into u3001's field: only its end is this id's.
+  sleep 25; got="$got [$(bar 2; held)] $(bar 2; $NEW replyOn) $(bar 1; field) $(bar 1; st lost) [$(bar 1; st draft | grep -o 'hello$')]"
   check "claim-expires: a key keeps the card held; 120 s without one frees it, and the field gives the keys back, locked" \
     "$got" "[$LINE1] [$LINE1] [none] true panel True [hello]"
   check "claim-expires: the lock's note says why" "$(bar 1; text 'The answer sat')" "The answer sat 120 s without a key."
