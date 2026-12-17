@@ -214,6 +214,8 @@ ShellRoot {
     find(sessionsView())
     return edit
   }
+  // The panel's card view (QueueView.qml).
+  function view() { var p = panel(); return p ? p.queueView : null }
   function isPill(item) { return item.ink !== undefined && item.tint !== undefined && item.text !== undefined }
   function keyWindow() {
     var p = panel()
@@ -271,8 +273,8 @@ ShellRoot {
     function endedLog(): string { return JSON.stringify(shell.endedLog) }
     // The output box of the selected run: its scroll and wrap.
     function outBox(top: string): string {
-      var p = shell.panel()
-      var out = p && p.run && p.run.result ? (p.run.result.output || "(no output)") : null
+      var v = shell.view()
+      var out = v && v.run && v.run.result ? (v.run.result.output || "(no output)") : null
       var w = shell.keyWindow()
       var root = w ? w.focusTarget : null
       while (root && root.parent) root = root.parent
@@ -401,10 +403,10 @@ ShellRoot {
       }
       walk(shell.topItem())
       walk(shell.widget())
-      var p = shell.panel()
-      if (p) {
-        (p.data || []).forEach(function (o) { if (o && o.interval === 100 && o.repeat !== undefined) { o.running = false; n++ } })
-        p.pulse = 1
+      var v = shell.view()
+      if (v) {
+        (v.data || []).forEach(function (o) { if (o && o.interval === 100 && o.repeat !== undefined) { o.running = false; n++ } })
+        v.pulse = 1
       }
       return String(n)
     }
@@ -592,7 +594,7 @@ ShellRoot {
     // A panel without the keys acts as its user would: a on the card shown; Esc,
     // a click on the session's (host/key) or the ask's row, then Return; Return
     // in the session's message field holding that text.
-    function acceptNow(): void { var p = shell.panel(); if (p) p.accept() }
+    function acceptNow(): void { var v = shell.view(); if (v) v.accept() }
     // Whether the card's reply field is on.
     function replyOn(): string {
       var f = null
@@ -756,7 +758,7 @@ ShellRoot {
       return String(deepest)
     }
     // As a click on the row does; an id not on the list is refused.
-    function select(id: string): string { var p = shell.panel(); var i = p ? p.indexOfId(id) : -1; if (i >= 0) p.select(i); return i >= 0 ? "ok" : "missing" }
+    function select(id: string): string { var v = shell.view(); var i = v ? v.indexOfId(id) : -1; if (i >= 0) v.select(i); return i >= 0 ? "ok" : "missing" }
     // Centre of the first visible item whose `text` equals `label`, in output logical coordinates.
     function where(label: string): string {
       var w = shell.keyWindow()
@@ -815,20 +817,21 @@ ShellRoot {
     }
     function state(): string {
       var p = shell.panel()
+      var v = shell.view()
       var q = shell.queue()
-      if (!p || !q) return "{}"
+      if (!p || !q || !v) return "{}"
       return JSON.stringify({
-        opened: p.opened, armed: p.armed, chosen: p.chosen, changed: p.changed, aHeld: p.aHeld, enterHeld: p.enterHeld, shownAt: p.shownAt, doing: p.doing, draft: p.drafts[p.selectedId] || "",
-        runs: q.runs.length, run: p.run ? p.run.id : "", runStatus: p.run ? p.run.status : "", entries: p.entries.length,
-        viewed: Object.keys(p.viewed).join(","),
+        opened: p.opened, armed: p.armed, chosen: p.chosen, changed: p.changed, aHeld: p.aHeld, enterHeld: p.enterHeld, shownAt: p.shownAt, doing: p.doing, draft: v.drafts[p.selectedId] || "",
+        runs: q.runs.length, run: v.run ? v.run.id : "", runStatus: v.run ? v.run.status : "", entries: v.entries.length,
+        viewed: Object.keys(v.viewed).join(","),
         runIds: q.runs.map(function (r) { return r.id + ":" + r.status }).join(","),
-        runLine: p.run ? p.runStatus(p.run) : "",
-        error: p.error, note: p.note, selectedId: p.selectedId, sel: p.sel,
-        cards: p.cards.length, host: p.entry ? p.entry.host || "" : "", title: p.entry ? p.entry.title : "",
-        keys: p.entries.map(function (e) { return p.keyOf ? p.keyOf(e) : e.id }).join(","),
+        runLine: v.run ? v.runStatus(v.run) : "",
+        error: v.error, note: p.note, selectedId: p.selectedId, sel: v.sel,
+        cards: p.cards.length, host: v.entry ? v.entry.host || "" : "", title: v.entry ? v.entry.title : "",
+        keys: v.entries.map(function (e) { return v.keyOf(e) }).join(","),
         count: q.count, stale: q.stale, loaded: q.loaded, sending: q.sending, reason: q.reason,
-        emptyState: p.emptyState, live: p.live, focus: focus(), tab: ["queue", "sessions", "asks"][p.tab], lost: p.lost,
-        holder: p.holder ? p.holder.viewName() : "", early: p.early
+        emptyState: v.emptyState, live: v.live, focus: focus(), tab: ["queue", "sessions", "asks"][p.tab], lost: p.lost,
+        holder: v.holder ? v.holder.viewName() : "", early: p.early
       })
     }
   }

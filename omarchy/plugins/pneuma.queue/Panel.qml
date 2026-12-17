@@ -1,19 +1,12 @@
 import QtQuick
-import QtQuick.Controls as QQC
-import QtQuick.Effects
 import QtQuick.Shapes
 import Quickshell
 import qs.Commons
 import qs.Ui
 
 // The open cards of the hq queues on r2d2 and on this machine (pneuma), as
-// one list, oldest first, answered from the keyboard.
-// One key, a, settles the selected card: a question sends its marked option,
-// or with none marked and no answer written its recommended one, as Send answer
-// and Enter do; a command, gate or robot command runs, as its Accept button
-// does. r or a digit marks an option; marking alone sends nothing.
-// Under the cards, RUNS lists the commands running and those ended in the
-// last 24 h, with their output; a run takes no keys but j/k, w and Esc.
+// one list, oldest first, answered from the keyboard (QueueView.qml), with
+// the sessions (Sessions.qml) and the asks (Asks.qml) on their own tabs.
 // Store.qml owns the data (Queue.qml), Guard.qml what may act on the selected
 // card, BarWidget.qml the button to anchor against.
 // The look is the web page's bonfire (Tones.qml): embers rise from a warm glow
@@ -31,9 +24,6 @@ Panel {
   readonly property var barIdentity: hostWidget || root
 
   readonly property var cards: Store.cards
-  readonly property var runs: Store.runs
-  // Open cards, then runs: one list for the view and for j/k.
-  readonly property var entries: cards.concat(runs)
 
   Tones { id: tones; eva: root.hostWidget ? root.hostWidget.eva : false }
 
@@ -43,18 +33,11 @@ Panel {
   Guard {
     id: guard
     opened: root.opened
-    entries: root.entries
-    card: root.card
+    entries: queueView.entries
+    card: queueView.card
     onRevised: root.say("The card changed. Read it again.")
   }
   property alias selectedId: guard.selectedId
-  readonly property int sel: indexOfId(selectedId)
-  readonly property var entry: sel >= 0 ? entries[sel] : null
-  // Told apart by their own fields, not by index, which can lag a poll by a binding.
-  readonly property var card: entry !== null && entry.result === undefined ? entry : null
-  readonly property var run: entry !== null && entry.result !== undefined ? entry : null
-  readonly property bool isQuestion: card !== null && card.kind === "question"
-  readonly property bool isRobot: card !== null && card.risk === "robot"
   property alias chosen: guard.chosen
   property alias armed: guard.armed
   property alias shownAt: guard.shownAt
@@ -70,47 +53,14 @@ Panel {
   property alias legendHeld: guard.legendHeld
   property alias swallowed: guard.swallowed
   property alias repeating: guard.repeating
-  // The selected entry's own queue, r2d2's while nothing is selected: it
-  // sends, goes stale and opens its web page apart from the other.
-  readonly property var queue: queues.filter(function (q) { return q.host === (root.entry ? root.entry.host : "r2d2") })[0] || null
-  readonly property bool live: queue !== null && !queue.stale && queue.sending === ""
-  readonly property bool pending: queue !== null && queue.sending !== ""
-  // The post in flight to the selected entry's host is this panel's own.
-  readonly property bool ownPending: pending && sent[queue.host + "/" + queue.sending] === true
-  // The reply field and the option marks: on unless this panel's own post is in
-  // flight or another view holds the card.
-  readonly property bool typing: queue !== null && !queue.stale && !ownPending && !heldElsewhere
 
-  // ------------------------------------------------------------- claims
-  // This view, in the other views' line: one panel per bar, so per monitor.
-  function viewName() { return "the panel on " + (panel.screen ? panel.screen.name : "") }
-  // The card the reply field has the keys on; its active focus ends when the
-  // window loses the keys.
-  readonly property string typingKey: replyField.activeFocus && card !== null ? keyOf(card) : ""
-  // The cards this view holds: none while closed; the reply field's card, and
-  // the cards of this panel's own posts in flight.
-  readonly property var holding: !opened ? [] : (typingKey !== "" ? [typingKey] : []).concat(queues
-    .filter(function (q) { return q.sending !== "" && sent[q.host + "/" + q.sending] === true })
-    .map(function (q) { return q.host + "/" + q.sending }))
-  onHoldingChanged: Store.hold(root, holding)
-  // The view that holds the selected card, if any.
-  readonly property var holder: card !== null ? Store.claims[keyOf(card)] || null : null
-  readonly property bool heldElsewhere: holder !== null && holder !== root
-  // The card shown on the queue tab being taken in another view locks this
-  // view's keys, as lost does; Esc lifts the lock, not the claim.
-  onHeldElsewhereChanged: if (heldElsewhere && opened && tab === 0) lost = true
-  // 120 s without a key in the reply field ends its claim: the keys go back to
-  // the panel, locked, so a late key acts on nothing.
-  onTypingKeyChanged: if (typingKey !== "") claimTimer.restart(); else claimTimer.stop()
-  Timer { id: claimTimer; interval: 120000; onTriggered: { root.focusKeys(); root.lost = true; root.lostNote = "The answer sat 120 s without a key." } }
+  // The queue tab's cards (QueueView.qml), for the tests in tests/ui.
+  property alias queueView: queueView
   // Every queue has answered once, fresh or stale.
-  readonly property bool heard: queues.length > 0 && queues.every(function (q) { return q.stale || q.loaded })
+  readonly property bool heard: queueView.heard
   readonly property var staleQueues: Store.staleQueues
   // The queues the header has words for: not reached, or never heard from yet.
   readonly property var linkQueues: queues.filter(function (q) { return q.stale || q.lastGoodAt === 0 })
-
-  readonly property bool emptyState: entries.length === 0 && heard
-  readonly property bool anyRunning: runs.some(function (r) { return r.status === "approved" })
 
   // The tab shown: 0 the cards, 1 the sessions (Sessions.qml), 2 the asks
   // (Asks.qml). h/l switch it.
@@ -119,78 +69,22 @@ Panel {
   readonly property int needYou: sessionsView.needYou
   // The queue whose web page w opens: on the sessions tab the selected session's host, on the asks tab pneuma.
   readonly property var webQueue: tab === 1 && sessionsView.session
-    ? queues.filter(function (q) { return q.host === sessionsView.session.host })[0] : tab === 2 ? asksView.queue : queue
+    ? queues.filter(function (q) { return q.host === sessionsView.session.host })[0] : tab === 2 ? asksView.queue : queueView.queue
 
-  property string error: ""
-  property string note: ""
-  property var drafts: ({})
-  // This panel's posts by card: true while in flight, "refused" until the card
-  // is sent again or found settled. The other monitors' panels hear the same
-  // outcomes, and act on none that is not theirs.
-  property var sent: ({})
-  property double now: Date.now()
-  // The card a send just settled, so its row burns away rather than fades.
-  property string burnId: ""
+  property alias note: queueView.note
+  property alias now: queueView.now
 
   // The lock's notice, for the tab whose field lost the keys.
   property string lostNote: ""
-  onLostChanged: if (lost) lostNote = tab === 1 ? "The session changed." : tab === 0 && queue && queue.stale ? "Can't reach " + queue.host + "." : tab === 0 && heldElsewhere ? "The card is being answered elsewhere." : (tab === 2 ? "The ask" : "The card") + " changed. Read it again."
+  onLostChanged: if (lost) lostNote = tab === 1 ? "The session changed." : tab === 2 ? "The ask changed. Read it again." : queueView.lockNote()
   // The key legend (KeyLegend.qml) over the body, toggled by ?: while it shows,
   // the panel takes no key but ? and Esc, which put it away.
   property bool legend: false
 
-  // Failed runs the user has selected, which lose their dot.
-  property var viewed: ({})
   // Ended runs announced while the panel was closed, for the next open.
   property var unheralded: []
-  // The opacity of a running row's mark, stepped by a slow timer.
-  property real pulse: 1
 
-  function keyOf(e) { return guard.keyOf(e) }
-  function indexOfId(id) { return guard.indexOfId(id) }
-  function select(i) { guard.select(i) }
-
-  function move(step) { select(sel < 0 ? 0 : Math.max(0, Math.min(entries.length - 1, sel + step))) }
-
-  // The list draws from `rows`, kept in step with `entries` by id, so a new card
-  // rises in, an accepted one moves down into RUNS, and a settled one leaves
-  // through the view's transitions.
-  ListModel { id: rows }
-
-  function syncRows() {
-    var keys = entries.map(keyOf)
-    for (var i = rows.count - 1; i >= 0; i--) if (keys.indexOf(rows.get(i).key) < 0) rows.remove(i)
-    for (var j = 0; j < entries.length; j++) {
-      var c = entries[j]
-      // The live queue sends created: null for gates; a ListModel cannot hold null.
-      var row = { key: keys[j], host: c.host, cid: c.id, title: c.title, kind: c.kind, risk: c.risk, created: c.created || "", origin: c.origin || "",
-                  section: j < cards.length ? "" : "runs", status: j < cards.length ? "" : c.status,
-                  since: c.result ? c.result.at : c.approved || "",
-                  rc: c.result && c.result.rc !== null ? String(c.result.rc) : "" }
-      var at = -1
-      for (var k = j; k < rows.count; k++) if (rows.get(k).key === row.key) { at = k; break }
-      if (at < 0) rows.insert(j, row)
-      else { if (at !== j) rows.move(at, j, 1); rows.set(j, row) }
-    }
-  }
-
-  // A poll or a send sets cards and runs one after the other: sync once for both.
-  function resync() { syncRows(); guard.reselect(); markViewed() }
-  onEntriesChanged: Qt.callLater(resync)
-  Component.onCompleted: resync()
-  Component.onDestruction: { if (opened) Store.viewsOpen -= 1; Store.hold(root, []) }
-  onSelectedIdChanged: {
-    // Whatever moved the selection while the reply field had the keys (a poll,
-    // a click), the field, hidden or on another card, must not keep them, and
-    // the panel takes none until the lock is lifted (lost).
-    if (replyField.focus) { keyCatcher.forceActiveFocus(); lost = true }
-    markViewed()
-    error = ""
-    replyField.text = drafts[selectedId] || ""
-    list.positionViewAtIndex(Math.max(0, indexOfId(selectedId)), ListView.Contain)
-    // Each card shows from its top, the robot plate in view.
-    flick.contentY = 0
-  }
+  Component.onDestruction: if (opened) Store.viewsOpen -= 1
   onOpenedChanged: {
     Store.viewsOpen += opened ? 1 : -1
     // The rate changes only with the first panel to open; each opens on a fresh list.
@@ -221,200 +115,28 @@ Panel {
   // The legend hid the card: put away, it waits 400 ms again, as after a switch.
   onLegendChanged: if (!legend) { shownAt = Date.now(); asksView.show() }
 
-  function markViewed() {
-    var e = entries[indexOfId(selectedId)]
-    if (!e || e.status !== "failed" || viewed[keyOf(e)]) return
-    var next = Object.assign({}, viewed)
-    next[keyOf(e)] = true
-    viewed = next
-  }
-
   function announce(ended) {
     if (ended.length === 0) return
     herald.show(ended.map(function (r) {
-      return r.status === "done" ? "Done " + r.id + " on " + r.host : "Failed " + r.id + " on " + r.host + "  ·  " + root.rcText(r.result.rc)
+      return r.status === "done" ? "Done " + r.id + " on " + r.host : "Failed " + r.id + " on " + r.host + "  ·  " + queueView.rcText(r.result.rc)
     }).join("     "), ended.some(function (r) { return r.status === "failed" }) ? tones.bloodLight : tones.brightGold)
   }
 
-  function say(text) { note = text; noteTimer.restart() }
-
-  Timer { id: noteTimer; interval: 6000; onTriggered: root.note = "" }
-  // The reply field gives the keys back before its answer goes, by Return or
-  // by Send answer, so the card that comes next is no swap under it; the
-  // ask field does the same, and the message field gives them back once its
-  // message is posted.
-  function handBack() { typedOff = true; guard.typedTimer.restart(); keyCatcher.forceActiveFocus() }
-  // The keys to the panel, from a field that must not keep them.
-  function focusKeys() { keyCatcher.forceActiveFocus() }
-  // Each second while a queue is unreachable, for the countdown to its next try.
-  Timer { interval: root.staleQueues.length > 0 ? 1000 : 30000; running: root.opened; repeat: true; onTriggered: root.now = Date.now() }
-  // A selected running command counts its seconds.
-  Timer {
-    interval: 1000; repeat: true; triggeredOnStart: true
-    running: root.opened && root.run !== null && root.run.status === "approved"
-    onTriggered: root.now = Date.now()
-  }
-  // Running rows pulse like a pending button, stepped rather than at the display rate.
-  Timer {
-    interval: 100; repeat: true
-    running: root.opened && root.anyRunning
-    onTriggered: root.pulse = 0.45 + 0.2 * (1 + Math.cos(Date.now() / 1100 * Math.PI))
-  }
+  function say(text) { queueView.say(text) }
+  function handBack() { queueView.handBack() }
+  function focusKeys() { queueView.focusKeys() }
 
   // A server timestamp (2026-12-10T21:00:05.123456+01:00) in ms.
   function stamp(t) { return Store.stamp(t) }
-
-  function clock(t) { return Qt.formatTime(new Date(stamp(t)), "HH:mm") }
-
-  // A time in ms as HH:mm, with its date (12-10 14:05) when it is not from today,
-  // and its year (2025-12-10 14:05) when not from this year.
-  function dayClock(ms) {
-    var day = new Date(ms).toDateString() === new Date(now).toDateString()
-    var year = new Date(ms).getFullYear() === new Date(now).getFullYear()
-    return (day ? "" : Qt.formatDate(new Date(ms), year ? "MM-dd" : "yyyy-MM-dd") + " ") + Qt.formatTime(new Date(ms), "HH:mm")
-  }
-
-  function rcText(rc) { return rc === null ? "did not start" : "rc " + rc }
-
-  function runCaption(status, rc, since) {
-    if (status === "approved") return ["running " + age(since)]
-    return [status === "failed" && rc === "" ? "did not start" : "rc " + rc, age(since)]
-  }
-
-  function runStatus(r) {
-    if (r.status === "approved") {
-      var s = Math.max(0, Math.floor((now - stamp(r.approved)) / 1000))
-      var took = s < 60 ? s + "s" : s < 3600 ? Math.floor(s / 60) + "m " + s % 60 + "s" : Math.floor(s / 3600) + "h " + Math.floor(s % 3600 / 60) + "m"
-      return "Running since " + clock(r.approved) + "  ·  " + took
-    }
-    if (r.result.rc === null) return "FAILED  ·  did not start"
-    return r.status.toUpperCase() + "  ·  rc " + r.result.rc + "  ·  " + clock(r.result.at)
-  }
-
-  function age(created) {
-    if (!created) return ""
-    var minutes = Math.max(0, Math.floor((now - stamp(created)) / 60000))
-    return minutes < 60 ? minutes + "m" : minutes < 1440 ? Math.floor(minutes / 60) + "h" : Math.floor(minutes / 1440) + "d"
-  }
-
-  // A host's link in words: CONNECTING until it is first heard from, then, while
-  // it cannot be reached, when it last was and the seconds to the next try.
-  function linkPhrase(q) {
-    if (q.stale && q.reason === "dashboard too old") return q.host.toUpperCase() + " DASHBOARD TOO OLD"
-    var wait = Math.ceil((q.nextTryAt - now) / 1000)
-    return q.host.toUpperCase() + (q.lastGoodAt === 0 ? " CONNECTING" : " LAST SEEN " + dayClock(q.lastGoodAt))
-      + (!q.stale ? "" : wait > 0 ? " · RETRYING IN " + wait + " S" : " · RETRYING NOW")
-  }
-
-  // --------------------------------------------------------------- actions
-
-  function choose(i) {
-    if (!isQuestion || !typing || i < 0 || i >= card.options.length) return
-    chosen = i
-    guard.chosenText = card.options[i]
-    error = ""
-    var item = optionRepeater.itemAt(i)
-    if (item) {
-      var y = item.mapToItem(column, 0, 0).y
-      if (y < flick.contentY) flick.contentY = y
-      else if (y + item.height > flick.contentY + flick.height) flick.contentY = y + item.height - flick.height
-    }
-  }
-
-  function chooseRecommended() {
-    if (!isQuestion) return
-    var r = queue.recIndex(card)
-    if (r < 0) say("No recommended option")
-    else choose(r)
-  }
-
-  // The option a question's send carries: the marked one, else, with no answer
-  // written, the recommended one; -1 for none.
-  readonly property int sendIndex: !isQuestion ? -1 : chosen >= 0 ? chosen : replyField.text === "" ? queue.recIndex(card) : -1
-
-  function sendAnswer() {
-    var text = replyField.text
-    if (sendIndex < 0 && text === "") {
-      error = "choose an option or write an answer"
-      shake.restart()
-      return
-    }
-    error = ""
-    if (replyField.focus) handBack()
-    queue.doing = "answer"
-    sent[keyOf(card)] = true
-    queue.send("answer", card.id, JSON.stringify({ option: sendIndex >= 0 ? card.options[sendIndex] : "", text: text }), "")
-  }
-
-  function reject() {
-    // The status line already says where the card is being answered.
-    if (heldElsewhere) { error = ""; shake.restart(); return }
-    if (card && pending && !ownPending) { say("A post from another panel is on its way to " + queue.host + "; send again once it lands"); return }
-    if (!card || !live) return
-    if (isQuestion) { say("Questions are answered, not rejected"); return }
-    // accept()'s guards: the card shown 400 ms, and not changed since.
-    if (guard.tooEarly()) return
-    if (changed) { say("The card changed. Read it again."); return }
-    if (!armed) { armed = true; guard.armTimer.restart(); return }
-    armed = false
-    queue.doing = "reject"
-    sent[keyOf(card)] = true
-    queue.send("reject", card.id, "", "")
-  }
-
-  function accept() {
-    if (!card) return
-    // The status line already says why sending is off.
-    if (queue.stale || heldElsewhere) { error = ""; shake.restart(); return }
-    if (pending && !ownPending) { say("A post from another panel is on its way to " + queue.host + "; send again once it lands"); return }
-    if (!live || guard.tooEarly()) return
-    if (changed) { say("The card changed. Read it again."); return }
-    if (isQuestion) { sendAnswer(); return }
-    error = ""
-    queue.doing = "accept"
-    queue.runRisk = card.risk
-    sent[keyOf(card)] = true
-    queue.send("run", card.id, "", guard.shownSha)
-  }
-
-  function openLink(link) {
-    if (/^https:\/\//.test(link)) Quickshell.execDetached(["xdg-open", link])
-  }
+  function clock(t) { return queueView.clock(t) }
+  function dayClock(ms) { return queueView.dayClock(ms) }
+  function age(created) { return queueView.age(created) }
 
   Instantiator {
     model: root.queues
     delegate: Connections {
       required property var modelData
       target: modelData
-      function onPosted(ok, id, route, message) {
-        if (root.typedOff) guard.typedTimer.restart()
-        var host = modelData.host
-        var key = root.keyOf({ host: host, id: id })
-        if (root.sent[key] !== true) return
-        delete root.sent[key]
-        if (!ok) {
-          if (modelData.refused === id) root.sent[key] = "refused"
-          root.error = (message.indexOf(modelData.host) < 0 ? modelData.host + " " : "") + id + ": " + message
-          shake.restart()
-          return
-        }
-        root.error = ""
-        root.burnId = key
-        guard.ownSettled = key
-        herald.show(route === "answer" ? "Answer sent to " + host : route === "run" ? "Running " + id + " on " + host + "  ·  " + modelData.runRisk : "Rejected on " + host)
-        if (route === "answer") delete root.drafts[key]
-        if (route === "run") root.say("Started " + id + " on " + host + "; its output shows under RUNS when it ends")
-        if (route === "reject") root.say("Rejected " + id + " on " + host)
-      }
-      function onSettledElsewhere(id) {
-        var key = root.keyOf({ host: modelData.host, id: id })
-        if (root.sent[key] !== "refused") return
-        delete root.sent[key]
-        root.say(id + " was already settled elsewhere on " + modelData.host)
-      }
-      function onLastGoodAtChanged() { for (var k in root.sent) if (root.sent[k] === "refused" && k.indexOf(modelData.host + "/") === 0) delete root.sent[k] }
-      // A try that starts or is scheduled restarts the countdown from now.
-      function onNextTryAtChanged() { root.now = Date.now() }
       function onAnswerFetched(key, ok, reply) { sessionsView.fetched(modelData.host, key, ok, reply) }
       function onMessagePosted(id, ok, message) { sessionsView.posted(id, ok, message) }
       function onAskPosted(again, ok, unsure, message) {
@@ -448,25 +170,23 @@ Panel {
     PanelKeyCatcher {
       id: keyCatcher
       anchors.fill: parent
-      blocked: replyField.activeFocus || sessionsView.fieldFocus || asksView.fieldFocus || root.lost
+      blocked: queueView.fieldFocus || sessionsView.fieldFocus || asksView.fieldFocus || root.lost
       // The panel taking the keys back from another window: the card waits 400 ms
       // again, as after a tab switch, and a changed card stays changed.
       Window.onActiveChanged: if (Window.active && root.opened) root.shownAt = Date.now()
       Keys.onReleased: function (event) {
-        // Only d straight after d rejects: any other key, or a held d repeating, disarms.
-        if (event.text !== "d" || event.isAutoRepeat) root.armed = false
-        // The same for i, which arms an interrupt on the sessions tab.
+        // d d, a and Return (QueueView.qml).
+        queueView.released(event)
+        // As d d, i i, which arms an interrupt on the sessions tab.
         if (event.text !== "i" || event.isAutoRepeat) sessionsView.cutArmed = ""
         // Only r straight after r asks again: any other key disarms.
         if (event.text !== "r") asksView.armed = ""
-        if (event.text === "a" && !event.isAutoRepeat) root.aHeld = false
         if (event.text === "t" && !event.isAutoRepeat) root.tHeld = false
         if (event.text === "r" && !event.isAutoRepeat) root.rHeld = false
         if (event.text === "n" && !event.isAutoRepeat) root.nHeld = false
         // Any real release but Shift's ends a held ?: its Shift can come up first, and then the key's release reads as / or +.
         if (!event.isAutoRepeat && event.key !== Qt.Key_Shift) root.legendHeld = false
         root.repeating = event.isAutoRepeat
-        if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !event.isAutoRepeat) root.enterHeld = false
       }
       // Esc first puts the key legend away, then closes the tab's reader; with
       // no card open it first puts a selected run away for the bonfire.
@@ -484,7 +204,7 @@ Panel {
         if (dx !== 0) root.tab = Math.max(0, Math.min(2, root.tab + dx))
         else if (root.tab === 1) sessionsView.move(dy)
         else if (root.tab === 2) asksView.move(dy)
-        else root.move(dy)
+        else queueView.move(dy)
       }
       // On the asks tab Return reads, once per press, and not straight after the field's send.
       onReturnRequested: {
@@ -493,7 +213,7 @@ Panel {
         root.swallowed = false
         if (root.tab === 1) sessionsView.read()
         else if (root.tab === 2) { if (!root.enterHeld && !root.typedOff) { root.enterHeld = true; asksView.read() } }
-        else if (root.isQuestion && !root.enterHeld) { root.enterHeld = true; root.accept() }
+        else queueView.returnKey()
       }
       // While the keys are locked, Esc only lifts the lock.
       Keys.onEscapePressed: function (event) {
@@ -508,7 +228,7 @@ Panel {
         else if (root.tab === 2 && asksView.readingId !== "") asksView.turn(1)
         else event.accepted = false
       }
-      onTabRequested: if (!root.legend && root.tab === 0 && root.isQuestion && root.typing) replyField.forceActiveFocus()
+      onTabRequested: if (!root.legend && root.tab === 0) queueView.write()
       // x (and Delete) cancels the selected session's queued message, on the sessions tab only.
       onDeleteRequested: { if (root.typedOff) root.lost = true; else if (root.legend || root.legendHeld || (root.swallowed && root.repeating)) root.swallowed = true; else { root.swallowed = false; if (root.tab === 1) sessionsView.cancel() } }
       onTextKey: function (text, modifiers) {
@@ -528,13 +248,9 @@ Panel {
           else if (!root.rHeld) { root.rHeld = true; asksView.reask() }
           return
         }
-        if (text === "a") { if (!root.aHeld) { root.aHeld = true; root.accept() } }
-        else if (text >= "1" && text <= "9") root.choose(Number(text) - 1)
-        else if (text === "r") root.chooseRecommended()
-        else if (text === "d") root.reject()
-        else if (text === "w") { root.webQueue.web(); root.close() }
-        else if (text === "/" && root.isQuestion && root.typing) replyField.forceActiveFocus()
+        if (text === "w") { root.webQueue.web(); root.close() }
         else if (text === "t") { if (!root.tHeld) { root.tHeld = true; Store.toggleTheme() } }
+        else queueView.key(text)
       }
 
       // ---- smoulder: a warm glow from below and embers drifting up, behind everything
@@ -597,7 +313,7 @@ Panel {
           anchors.verticalCenter: parent.verticalCenter
           spacing: Style.space(10)
 
-          Diamond { anchors.verticalCenter: parent.verticalCenter; tint: tones.gold; size: Style.space(7) }
+          Diamond { ink: tones; anchors.verticalCenter: parent.verticalCenter; tint: tones.gold; size: Style.space(7) }
           // Three tabs, the shown one in gold: the queue and its open cards, the
           // sessions and those that need the user (! when a host could not list
           // them), the asks and a dot while one has an answer not read.
@@ -610,7 +326,7 @@ Panel {
             font.letterSpacing: 4
             TapHandler { onTapped: root.tab = 0 }
           }
-          Kanji { visible: tones.eva && root.tab === 0; anchors.verticalCenter: parent.verticalCenter; text: "待ち行列"; color: tones.live }
+          Kanji { ink: tones; visible: tones.eva && root.tab === 0; anchors.verticalCenter: parent.verticalCenter; text: "待ち行列"; color: tones.live }
           Text {
             anchors.verticalCenter: parent.verticalCenter
             text: tones.eva ? String(root.cards.length).padStart(2, "0") : root.cards.length
@@ -628,7 +344,7 @@ Panel {
             font.letterSpacing: 4
             TapHandler { onTapped: root.tab = 1 }
           }
-          Kanji { visible: tones.eva && root.tab === 1; anchors.verticalCenter: parent.verticalCenter; text: "セッション"; color: tones.live }
+          Kanji { ink: tones; visible: tones.eva && root.tab === 1; anchors.verticalCenter: parent.verticalCenter; text: "セッション"; color: tones.live }
           Text {
             anchors.verticalCenter: parent.verticalCenter
             text: (tones.eva ? String(root.needYou).padStart(2, "0") : root.needYou)
@@ -647,7 +363,7 @@ Panel {
             font.letterSpacing: 4
             TapHandler { onTapped: root.tab = 2 }
           }
-          Kanji { visible: tones.eva && root.tab === 2; anchors.verticalCenter: parent.verticalCenter; text: "問い"; color: tones.live }
+          Kanji { ink: tones; visible: tones.eva && root.tab === 2; anchors.verticalCenter: parent.verticalCenter; text: "問い"; color: tones.live }
           Text {
             visible: asksView.anyUnread
             anchors.verticalCenter: parent.verticalCenter
@@ -658,7 +374,7 @@ Panel {
           Text {
             visible: text !== ""
             anchors.verticalCenter: parent.verticalCenter
-            text: root.linkQueues.map(function (q) { return "·  " + root.linkPhrase(q) }).join("  ")
+            text: root.linkQueues.map(function (q) { return "·  " + queueView.linkPhrase(q) }).join("  ")
             color: tones.bloodLight
             font.family: tones.serif
             font.pixelSize: Style.font.caption
@@ -757,734 +473,18 @@ Panel {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
 
-        Row {
-          visible: root.tab === 0 && !root.emptyState
+        QueueView {
+          id: queueView
           anchors.fill: parent
-          spacing: 0
-
-          // ---- list
-          Item {
-            id: listPane
-            // Each pane is cached as a texture, so the embers moving behind do not
-            // redraw it every frame, and a pulsing row redraws the list alone.
-            layer.enabled: true
-            width: Math.round(parent.width * 0.31)
-            height: parent.height
-
-            Column {
-              x: Style.space(12)
-              y: Style.space(12)
-              spacing: Style.space(6)
-              Repeater {
-                model: !root.heard && root.entries.length === 0 ? 3 : 0
-                Rectangle {
-                  width: listPane.width - Style.space(20)
-                  height: Style.space(50)
-                  radius: tones.radius
-                  color: tones.alpha(tones.surface, 0.8)
-                  border.width: 1
-                  border.color: tones.alpha(tones.border, 0.35)
-                }
-              }
-            }
-
-            ListView {
-              id: list
-              anchors.fill: parent
-              anchors.margins: Style.space(10)
-              anchors.leftMargin: Style.space(12)
-              clip: true
-              model: rows
-              spacing: Style.space(6)
-              boundsBehavior: Flickable.StopAtBounds
-              QQC.ScrollBar.vertical: Scroll { ink: tones }
-
-              section.property: "section"
-              section.delegate: Item {
-                required property string section
-                width: list.width - Style.space(10)
-                height: section === "" ? 0 : Style.space(34)
-                Text {
-                  visible: parent.section !== ""
-                  anchors.left: parent.left
-                  anchors.bottom: parent.bottom
-                  anchors.bottomMargin: Style.space(8)
-                  text: "RUNS"
-                  color: tones.ash
-                  font.family: tones.serif
-                  font.pixelSize: Style.font.caption
-                  font.letterSpacing: 4
-                  Kanji { anchors.left: parent.right; anchors.leftMargin: Style.space(4); anchors.baseline: parent.baseline; text: "実行"; color: tones.ash }
-                }
-              }
-
-              add: Transition {
-                NumberAnimation { property: "rise"; from: 0; to: 1; duration: 360; easing.type: Easing.OutCubic }
-                NumberAnimation { property: "shown"; from: 0; to: 1; duration: 360 }
-              }
-              // A settled card burns on top while its neighbours wait, then they close the gap.
-              remove: Transition {
-                PropertyAction { property: "z"; value: 1 }
-                NumberAnimation { property: "burn"; from: 0; to: 1; duration: 460; easing.type: Easing.InQuad }
-              }
-              displaced: Transition {
-                SequentialAnimation {
-                  PauseAnimation { duration: 200 }
-                  NumberAnimation { property: "y"; duration: 300; easing.type: Easing.OutCubic }
-                }
-                NumberAnimation { properties: "rise,shown"; to: 1; duration: 360 }
-              }
-              move: Transition {
-                NumberAnimation { property: "y"; duration: 300; easing.type: Easing.OutCubic }
-                NumberAnimation { properties: "rise,shown"; to: 1; duration: 360 }
-              }
-
-              delegate: Item {
-                id: row
-                required property string key
-                required property string host
-                required property string cid
-                required property string title
-                required property string kind
-                required property string risk
-                required property string created
-                required property string origin
-                required property string section
-                required property string status
-                required property string since
-                required property string rc
-                readonly property bool selected: key === root.selectedId
-                readonly property bool isRun: section !== ""
-                readonly property color edge: status === "approved" ? tones.live
-                  : status === "done" ? tones.alpha(tones.ok, 0.45)
-                  : status === "failed" ? tones.bloodLight
-                  : tones.kind({ kind: kind, risk: risk })
-                readonly property real mark: status === "approved" ? root.pulse : 1
-                property real rise: 1
-                property real shown: 1
-                property real burn: 0
-
-                width: list.width - Style.space(10)
-                height: Style.space(50)
-                // A row of a host that cannot be reached is its last-seen state: dimmed.
-                opacity: shown * (1 - burn) * (root.staleQueues.some(function (q) { return q.host === row.host }) ? 0.6 : 1)
-                transform: [
-                  Translate { y: (1 - row.rise) * Style.space(12) },
-                  Scale { origin.y: row.height / 2; yScale: 1 - 0.75 * row.burn }
-                ]
-
-                RectangularShadow {
-                  anchors.fill: plate
-                  visible: row.selected
-                  radius: tones.radius
-                  blur: Style.space(12)
-                  color: tones.alpha(tones.focus, 0.32)
-                }
-
-                Rectangle {
-                  id: plate
-                  anchors.fill: parent
-                  radius: tones.radius
-                  color: row.selected || rowHover.hovered ? tones.raised : tones.surface
-                  border.width: 1
-                  border.color: row.selected ? tones.focus : tones.alpha(tones.border, 0.6)
-
-                  Rectangle {
-                    x: 1; y: 1
-                    width: tones.eva ? 6 : 3
-                    height: parent.height - 2
-                    color: row.edge
-                    opacity: row.mark
-                  }
-
-                  // A failed run the user has not selected yet.
-                  Text {
-                    id: dot
-                    visible: row.status === "failed" && !row.selected && !root.viewed[row.key]
-                    anchors.right: parent.right
-                    anchors.rightMargin: Style.space(8)
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: "●"
-                    color: tones.bloodLight
-                    font.pixelSize: Style.font.caption
-                  }
-
-                  Column {
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    anchors.leftMargin: Style.space(13)
-                    anchors.rightMargin: dot.visible ? Style.space(22) : Style.space(8)
-                    spacing: Style.space(3)
-
-                    Text {
-                      width: parent.width
-                      text: row.title
-                      textFormat: Text.PlainText
-                      elide: Text.ElideRight
-                      color: row.selected ? tones.text : row.isRun ? tones.muted : tones.alpha(tones.text, 0.88)
-                      font.family: tones.serif
-                      font.pixelSize: Style.font.title
-                    }
-                    Row {
-                      width: parent.width
-                      spacing: Style.space(6)
-                      Diamond {
-                        visible: row.status !== "done"
-                        anchors.verticalCenter: parent.verticalCenter
-                        tint: row.edge
-                        size: Style.space(5)
-                        opacity: row.mark
-                      }
-                      Text {
-                        visible: row.status === "done"
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "✓"
-                        color: tones.alpha(tones.ok, 0.7)
-                        font.pixelSize: Style.font.caption
-                      }
-                      Pill {
-                        id: hostPill
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: row.host
-                        tint: row.host === "pneuma" ? tones.local : tones.muted
-                        ink: tones
-                      }
-                      Text {
-                        width: parent.width - Style.space(17) - hostPill.width
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: [row.cid].concat(row.isRun ? root.runCaption(row.status, row.rc, row.since)
-                          : [root.age(row.created), row.origin]).filter(Boolean).join("  ·  ")
-                        textFormat: Text.PlainText
-                        elide: Text.ElideRight
-                        color: tones.ash
-                        font.family: tones.mono
-                        font.pixelSize: Style.font.caption
-                      }
-                    }
-                  }
-
-                  // The ember flash of a card that a send just settled.
-                  Rectangle {
-                    anchors.fill: parent
-                    radius: tones.radius
-                    visible: row.key === root.burnId && row.burn > 0
-                    opacity: row.burn < 0.3 ? row.burn / 0.3 : (1 - row.burn) / 0.7
-                    gradient: Gradient {
-                      orientation: Gradient.Horizontal
-                      GradientStop { position: 0; color: tones.soapstone }
-                      GradientStop { position: 0.45; color: tones.alpha(tones.ember, 0.8) }
-                      GradientStop { position: 1; color: tones.alpha(tones.blood, 0.2) }
-                    }
-                  }
-                }
-
-                HoverHandler { id: rowHover }
-                TapHandler { onTapped: root.select(root.indexOfId(row.key)) }
-              }
-            }
-          }
-
-          Rectangle {
-            width: 1
-            height: parent.height
-            gradient: Gradient {
-              GradientStop { position: 0; color: tones.alpha(tones.border, 0.2) }
-              GradientStop { position: 0.5; color: tones.border }
-              GradientStop { position: 1; color: tones.alpha(tones.border, 0.2) }
-            }
-          }
-
-          // ---- detail
-          Item {
-            id: detail
-            layer.enabled: true
-            width: parent.width - listPane.width - 1
-            height: parent.height
-
-            Flickable {
-              id: flick
-              visible: root.entry !== null
-              anchors.left: parent.left
-              anchors.right: parent.right
-              anchors.top: parent.top
-              anchors.bottom: footer.top
-              anchors.leftMargin: Style.space(18)
-              anchors.topMargin: Style.space(14)
-              anchors.bottomMargin: Style.space(8)
-              clip: true
-              contentHeight: column.implicitHeight
-              boundsBehavior: Flickable.StopAtBounds
-              QQC.ScrollBar.vertical: Scroll { ink: tones }
-
-              Column {
-                id: column
-                width: flick.width - Style.space(18)
-                spacing: Style.space(10)
-
-                Row {
-                  spacing: Style.space(8)
-                  Diamond { anchors.verticalCenter: parent.verticalCenter; tint: tones.kind(root.entry); size: Style.space(6) }
-                  Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: root.entry ? root.entry.id : ""
-                    textFormat: Text.PlainText
-                    color: tones.ash
-                    font.family: tones.mono
-                    font.pixelSize: Style.font.caption
-                  }
-                  Pill {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: root.entry ? root.entry.host : ""
-                    tint: root.entry && root.entry.host === "pneuma" ? tones.local : tones.muted
-                    ink: tones
-                  }
-                  Pill {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: root.entry ? (root.entry.risk || root.entry.kind) : ""
-                    tint: tones.kind(root.entry)
-                    ink: tones
-                  }
-                  Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: root.entry ? [root.age(root.entry.created), root.entry.origin].filter(Boolean).join("  ·  ") : ""
-                    textFormat: Text.PlainText
-                    color: tones.ash
-                    font.family: tones.mono
-                    font.pixelSize: Style.font.caption
-                  }
-                }
-
-                // At most 3 lines, so the robot plate under it is always in view
-                // without scrolling.
-                Text {
-                  width: parent.width
-                  text: root.entry ? root.entry.title : ""
-                  textFormat: Text.PlainText
-                  wrapMode: Text.Wrap
-                  maximumLineCount: 3
-                  elide: Text.ElideRight
-                  color: tones.text
-                  font.family: tones.serif
-                  font.pixelSize: Style.font.heading + 3
-                }
-
-                ReceiptView { width: parent.width; panel: root; ink: tones }
-
-                TextEdit {
-                  visible: text !== ""
-                  width: parent.width
-                  readOnly: true
-                  selectByMouse: true
-                  textFormat: TextEdit.PlainText
-                  wrapMode: TextEdit.Wrap
-                  text: root.card ? (root.isQuestion ? root.card.body : root.card.why) : ""
-                  color: tones.alpha(tones.text, 0.9)
-                  selectionColor: tones.alpha(tones.gold, 0.35)
-                  font.family: tones.serif
-                  font.pixelSize: Style.font.title
-                }
-
-                Repeater {
-                  model: root.card ? root.card.links : []
-                  Text {
-                    required property string modelData
-                    width: column.width
-                    text: modelData
-                    textFormat: Text.PlainText
-                    wrapMode: Text.WrapAnywhere
-                    color: /^https:\/\//.test(modelData) ? tones.gold : tones.muted
-                    font.family: tones.mono
-                    font.pixelSize: Style.font.bodySmall
-                    font.underline: /^https:\/\//.test(modelData)
-                    TapHandler { onTapped: root.openLink(modelData) }
-                  }
-                }
-
-                Repeater {
-                  id: optionRepeater
-                  model: root.isQuestion ? root.card.options : []
-
-                  Rectangle {
-                    required property string modelData
-                    required property int index
-                    readonly property bool picked: index === root.chosen
-                    width: column.width
-                    height: optionRow.implicitHeight + Style.space(16)
-                    radius: tones.radius
-                    color: picked || optionHover.hovered ? tones.raised : tones.surface
-                    border.width: 1
-                    border.color: picked ? tones.alpha(tones.ok, 0.75) : tones.alpha(tones.border, 0.6)
-
-                    Rectangle {
-                      anchors.fill: parent
-                      anchors.margins: 1
-                      visible: parent.picked
-                      gradient: Gradient {
-                        orientation: Gradient.Horizontal
-                        GradientStop { position: 0; color: tones.alpha(tones.ok, 0.24) }
-                        GradientStop { position: 0.75; color: tones.alpha(tones.ok, 0) }
-                      }
-                    }
-                    Rectangle {
-                      x: 1; y: 1
-                      width: tones.eva ? 6 : 3
-                      height: parent.height - 2
-                      visible: parent.picked
-                      color: tones.ok
-                    }
-
-                    Row {
-                      id: optionRow
-                      anchors.left: parent.left
-                      anchors.right: parent.right
-                      anchors.verticalCenter: parent.verticalCenter
-                      anchors.leftMargin: Style.space(14)
-                      anchors.rightMargin: Style.space(10)
-                      spacing: Style.space(10)
-
-                      Text {
-                        id: optionNumber
-                        width: Style.space(12)
-                        text: index + 1
-                        color: parent.parent.picked ? tones.brightGold : tones.muted
-                        font.family: tones.serif
-                        font.pixelSize: Style.font.title
-                      }
-                      Text {
-                        width: parent.width - optionNumber.width - (tag.visible ? tag.width + parent.spacing : 0) - parent.spacing
-                        text: modelData
-                        textFormat: Text.PlainText
-                        wrapMode: Text.Wrap
-                        color: tones.text
-                        font.family: tones.serif
-                        font.pixelSize: Style.font.title
-                      }
-                      Pill {
-                        id: tag
-                        visible: index === root.queue.recIndex(root.card)
-                        text: "recommended"
-                        tint: tones.soapstone
-                        ink: tones
-                      }
-                    }
-
-                    HoverHandler { id: optionHover }
-                    TapHandler { onTapped: root.choose(index) }
-                  }
-                }
-
-                Text {
-                  visible: root.entry !== null && !root.isQuestion
-                  text: "Runs in"
-                  color: tones.ash
-                  font.family: tones.serif
-                  font.pixelSize: Style.font.caption
-                  font.letterSpacing: 2
-                  font.capitalization: Font.AllUppercase
-                }
-                Text {
-                  visible: root.entry !== null && !root.isQuestion
-                  width: parent.width
-                  text: root.entry ? root.entry.cwd : ""
-                  textFormat: Text.PlainText
-                  wrapMode: Text.WrapAnywhere
-                  color: tones.text
-                  font.family: tones.mono
-                  font.pixelSize: Style.font.body
-                }
-                Rectangle {
-                  visible: root.entry !== null && !root.isQuestion
-                  width: parent.width
-                  height: Math.min(commandText.implicitHeight + Style.space(16), Style.space(180))
-                  radius: tones.radius
-                  color: tones.alpha("#000000", 0.45)
-                  border.width: 1
-                  border.color: tones.alpha(tones.border, 0.8)
-
-                  Flickable {
-                    id: commandFlick
-                    anchors.fill: parent
-                    anchors.margins: Style.space(8)
-                    clip: true
-                    contentHeight: commandText.implicitHeight
-                    boundsBehavior: Flickable.StopAtBounds
-                    QQC.ScrollBar.vertical: Scroll { ink: tones }
-
-                    TextEdit {
-                      id: commandText
-                      width: commandFlick.width - Style.space(10)
-                      readOnly: true
-                      selectByMouse: true
-                      textFormat: TextEdit.PlainText
-                      wrapMode: TextEdit.WrapAnywhere
-                      text: root.entry ? root.entry.command : ""
-                      color: tones.text
-                      selectionColor: tones.alpha(tones.gold, 0.35)
-                      font.family: tones.mono
-                      font.pixelSize: Style.font.body
-                    }
-                  }
-                }
-                Text {
-                  visible: root.card !== null && !root.isQuestion
-                  text: "sha256 " + (root.card ? root.card.sha256.slice(0, 12) : "")
-                  color: tones.ash
-                  font.family: tones.mono
-                  font.pixelSize: Style.font.caption
-                }
-
-                // ---- a run: its status, then its output, scrolled to the end
-                Text {
-                  visible: root.run !== null
-                  width: parent.width
-                  text: root.run ? root.runStatus(root.run) : ""
-                  textFormat: Text.PlainText
-                  wrapMode: Text.Wrap
-                  color: !root.run ? tones.ash : root.run.status === "approved" ? (tones.eva ? tones.live : tones.soapstone)
-                    : root.run.status === "done" ? tones.ok : tones.bloodLight
-                  font.family: tones.serif
-                  font.pixelSize: Style.font.body
-                  font.letterSpacing: 2
-                }
-                Text {
-                  visible: root.run !== null && root.run.result !== null && root.run.result.cut
-                  text: "earlier output cut"
-                  color: tones.ash
-                  font.family: tones.mono
-                  font.pixelSize: Style.font.caption
-                }
-                Rectangle {
-                  visible: root.run !== null && root.run.result !== null
-                  width: parent.width
-                  height: Math.max(Style.space(120), Math.min(outText.implicitHeight + Style.space(16), flick.height - y))
-                  radius: tones.radius
-                  color: tones.alpha("#000000", 0.45)
-                  border.width: 1
-                  border.color: tones.alpha(root.run && root.run.status === "failed" ? tones.bloodLight : tones.border, 0.8)
-
-                  Flickable {
-                    id: outFlick
-                    anchors.fill: parent
-                    anchors.margins: Style.space(8)
-                    clip: true
-                    contentHeight: outText.implicitHeight
-                    boundsBehavior: Flickable.StopAtBounds
-                    QQC.ScrollBar.vertical: Scroll { ink: tones }
-                    function toEnd() { contentY = Math.max(0, contentHeight - height) }
-                    onContentHeightChanged: toEnd()
-
-                    TextEdit {
-                      id: outText
-                      width: outFlick.width - Style.space(10)
-                      readOnly: true
-                      selectByMouse: true
-                      textFormat: TextEdit.PlainText
-                      wrapMode: TextEdit.WrapAtWordBoundaryOrAnywhere
-                      text: root.run && root.run.result ? root.run.result.output || "(no output)" : ""
-                      color: root.run && root.run.result && root.run.result.output ? tones.text : tones.ash
-                      selectionColor: tones.alpha(tones.gold, 0.35)
-                      font.family: tones.mono
-                      font.pixelSize: Style.font.bodySmall
-                      onTextChanged: Qt.callLater(outFlick.toEnd)
-                    }
-                  }
-                }
-              }
-            }
-
-            // ---- footer
-            Column {
-              id: footer
-              visible: root.entry !== null
-              anchors.left: parent.left
-              anchors.right: parent.right
-              anchors.bottom: parent.bottom
-              anchors.leftMargin: Style.space(18)
-              anchors.rightMargin: Style.space(18)
-              anchors.bottomMargin: Style.space(14)
-              spacing: Style.space(8)
-
-              TextField {
-                id: replyField
-                visible: root.isQuestion
-                width: parent.width
-                enabled: root.typing
-                placeholderText: "Your answer (optional)"
-                font.family: tones.serif
-                font.pixelSize: Style.font.title
-                color: tones.text
-                placeholderTextColor: tones.ash
-                selectionColor: tones.alpha(tones.gold, 0.35)
-                selectedTextColor: tones.text
-                background: Rectangle {
-                  radius: tones.radius
-                  color: tones.alpha("#000000", 0.4)
-                  border.width: 1
-                  border.color: replyField.activeFocus ? tones.focus : tones.alpha(tones.border, 0.9)
-                }
-                onTextChanged: root.drafts[root.selectedId] = text
-                // Return sends only from the field shown on a question, never on a
-                // command card. It gives the keys back to the panel first, where its
-                // release ends enterHeld, so the card that comes next is no swap
-                // under the field; a held Return is told by isAutoRepeat.
-                Keys.onPressed: function (event) {
-                  claimTimer.restart()
-                  if (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter) return
-                  event.accepted = true
-                  if (root.pending && !root.ownPending) { root.accept(); return }
-                  if (event.isAutoRepeat || !root.isQuestion || !visible) return
-                  root.enterHeld = true
-                  root.handBack()
-                  root.accept()
-                }
-                Keys.onEscapePressed: keyCatcher.forceActiveFocus()
-                // Turned off under the user's typing (the host went stale): the keys
-                // go back to the panel, locked, so the rest of the sentence acts on nothing.
-                onEnabledChanged: if (!enabled && focus) { root.focusKeys(); root.lost = true }
-              }
-
-              Text {
-                id: status
-                visible: text !== ""
-                width: parent.width
-                wrapMode: Text.Wrap
-                text: root.early ? "Read the card first: nothing is sent in its first 0.4 s."
-                  : root.error !== "" ? root.error
-                  : root.queue && root.queue.stale ? "Can't reach the queue on " + root.queue.host + " (" + root.queue.reason + "); sending is off until it reconnects"
-                  : root.heldElsewhere ? "Being answered in " + root.holder.viewName()
-                  : root.note
-                textFormat: Text.PlainText
-                color: root.early ? tones.soapstone : root.error !== "" ? tones.bloodLight : root.queue && root.queue.stale || root.heldElsewhere ? tones.soapstone : tones.muted
-                font.family: tones.serif
-                font.pixelSize: Style.font.body
-                transform: Translate { id: shakeShift }
-
-                // A refusal shakes the line it is written on.
-                SequentialAnimation {
-                  id: shake
-                  NumberAnimation { target: shakeShift; property: "x"; to: 5; duration: 50 }
-                  NumberAnimation { target: shakeShift; property: "x"; to: -5; duration: 70 }
-                  NumberAnimation { target: shakeShift; property: "x"; to: 5; duration: 70 }
-                  NumberAnimation { target: shakeShift; property: "x"; to: -5; duration: 60 }
-                  NumberAnimation { target: shakeShift; property: "x"; to: 0; duration: 50 }
-                }
-              }
-
-              Row {
-                spacing: Style.space(8)
-                EmberButton {
-                  visible: root.card !== null && !root.isQuestion
-                  enabled: !root.heldElsewhere && (root.live || root.ownPending)
-                  pending: root.ownPending && root.queue.doing === "accept"
-                  text: pending ? "Sending..." : root.isRobot ? "Accept (moves the robot)" : "Accept"
-                  tone: tones.kind(root.card)
-                  strong: true
-                  ink: tones
-                  onClicked: root.accept()
-                }
-                EmberButton {
-                  visible: root.isQuestion
-                  enabled: !root.heldElsewhere && (root.live || root.ownPending)
-                  pending: root.ownPending && root.queue.doing === "answer"
-                  text: pending ? "Sending..." : root.sendIndex >= 0 ? "Send answer (" + (root.sendIndex + 1) + ")" : "Send answer"
-                  tone: tones.gold
-                  strong: true
-                  ink: tones
-                  onClicked: root.accept()
-                }
-                EmberButton {
-                  visible: root.card !== null && !root.isQuestion
-                  enabled: !root.heldElsewhere && (root.live || root.ownPending)
-                  pending: root.ownPending && root.queue.doing === "reject"
-                  text: pending ? "Sending..." : root.armed ? "Click again to reject" : "Reject"
-                  tone: tones.bloodLight
-                  strong: root.armed
-                  ink: tones
-                  onClicked: root.reject()
-                }
-                EmberButton {
-                  text: "Web"
-                  tone: tones.muted
-                  ink: tones
-                  onClicked: { root.queue.web(); root.close() }
-                }
-              }
-
-              Text {
-                width: parent.width
-                wrapMode: Text.Wrap
-                text: root.run !== null ? "w web  ·  j/k move  ·  Esc " + (root.cards.length === 0 ? "back" : "close") + "  ·  ? keys"
-                  : root.isQuestion ? "a or Enter send  ·  1-9 or r mark  ·  / write  ·  w web  ·  Esc close  ·  ? keys"
-                  : root.isRobot ? "a accept (moves the robot, runs on " + root.card.host + ")  ·  d d reject  ·  w web  ·  Esc close  ·  ? keys"
-                  : root.card ? "a accept (runs it now on " + root.card.host + ")  ·  d d reject  ·  w web  ·  Esc close  ·  ? keys" : ""
-                color: tones.ash
-                font.family: tones.mono
-                font.pixelSize: Style.font.caption
-              }
-            }
-          }
-        }
-
-        // ---- no card open, or unreachable: the bonfire, lit while the queue rests;
-        // over the whole body, or beside the runs while none is selected
-        Column {
-          id: rest
-          visible: root.tab === 0 && root.entry === null && root.cards.length === 0 && root.heard
-          x: root.emptyState ? (parent.width - width) / 2 : detail.x + (detail.width - width) / 2
-          anchors.verticalCenter: parent.verticalCenter
-          spacing: Style.space(12)
-
-          Bonfire {
-            visible: !tones.eva
-            anchors.horizontalCenter: parent.horizontalCenter
-            implicitHeight: Math.min(Style.space(380), body.height - Style.space(110))
-            lit: root.staleQueues.length === 0
-            running: root.opened && rest.visible && !tones.eva
-          }
-          HexField {
-            visible: tones.eva
-            anchors.horizontalCenter: parent.horizontalCenter
-            implicitHeight: Math.min(Style.space(380), body.height - Style.space(110))
-            lit: root.staleQueues.length === 0
-            running: root.opened && rest.visible && tones.eva
-          }
-          Row {
-            anchors.horizontalCenter: parent.horizontalCenter
-            spacing: Style.space(10)
-            Text {
-              text: root.staleQueues.length > 0 ? "CAN'T REACH THE QUEUE" : tones.eva ? "STANDBY" : "NOTHING TO DECIDE"
-              color: root.staleQueues.length > 0 ? tones.bloodLight : tones.ok
-              font.family: tones.serif
-              font.pixelSize: Style.font.heading + 2
-              font.letterSpacing: 6
-            }
-            Kanji { visible: tones.eva && root.staleQueues.length === 0; anchors.verticalCenter: parent.verticalCenter; text: "待機"; color: tones.ok }
-          }
-          Text {
-            visible: root.staleQueues.length > 0
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: root.staleQueues.map(function (q) { return root.linkPhrase(q) }).join("     ")
-            color: tones.bloodLight
-            font.family: tones.serif
-            font.pixelSize: Style.font.caption
-            font.letterSpacing: 2
-          }
-          Text {
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: root.staleQueues.map(function (q) { return q.host + ": " + q.reason + "  ·  " }).join("") + (root.runs.length > 0 ? "j/k runs  ·  " : "") + "w web page  ·  t theme  ·  Esc close  ·  ? keys"
-            textFormat: Text.PlainText
-            color: tones.ash
-            font.family: tones.mono
-            font.pixelSize: Style.font.caption
-          }
-          Text {
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: "n writes an ask for pneuma: a task or a question"
-            color: tones.muted
-            font.family: tones.serif
-            font.pixelSize: Style.font.body
-          }
+          guard: guard
+          name: "the panel on " + (panel.screen ? panel.screen.name : "")
+          keys: keyCatcher
+          ink: tones
+          current: root.tab === 0
+          restHint: "n writes an ask for pneuma: a task or a question"
+          onCloseRequested: root.close()
+          onHeralded: function (words) { herald.show(words) }
+          onClaimExpired: root.lostNote = "The answer sat 120 s without a key."
         }
 
         Sessions {
@@ -1511,24 +511,5 @@ Panel {
         }
       }
     }
-  }
-
-  // A Japanese gloss beside a label, shown in the eva look only.
-  component Kanji: Text {
-    visible: tones.eva
-    font.family: "Noto Serif CJK JP"
-    font.pixelSize: Style.font.caption
-    font.weight: Font.Bold
-  }
-
-  // A small rotated square, the page's marker before an id.
-  component Diamond: Rectangle {
-    property real size: 6
-    property color tint: "#c9a55a"
-    width: size
-    height: size
-    rotation: tones.eva ? 0 : 45
-    color: tint
-    antialiasing: true
   }
 }

@@ -31,7 +31,7 @@ Singleton {
   // only its own id, so the bar and the panel ask through omarchy-shell.
   function openWindow() { Quickshell.execDetached(["omarchy-shell", "-q", "shell", "summon", "pneuma.queue-window"]) }
 
-  // The claims: "host/id" -> the view (a Panel) that holds the card. A card can
+  // The claims: "host/id" -> the card view (QueueView.qml) that holds the card. A card can
   // be read in every view and answered only in the one that holds it.
   property var claims: ({})
 
