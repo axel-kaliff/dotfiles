@@ -95,13 +95,13 @@ Panel {
   // The view that holds the selected card, if any.
   readonly property var holder: card !== null ? Store.claims[keyOf(card)] || null : null
   readonly property bool heldElsewhere: holder !== null && holder !== root
-  // The card shown being taken in another view locks this view's keys, as lost
-  // does; Esc lifts the lock, not the claim.
-  onHeldElsewhereChanged: if (heldElsewhere && opened) lost = true
+  // The card shown on the queue tab being taken in another view locks this
+  // view's keys, as lost does; Esc lifts the lock, not the claim.
+  onHeldElsewhereChanged: if (heldElsewhere && opened && tab === 0) lost = true
   // 120 s without a key in the reply field ends its claim: the keys go back to
   // the panel, locked, so a late key acts on nothing.
   onTypingKeyChanged: if (typingKey !== "") claimTimer.restart(); else claimTimer.stop()
-  Timer { id: claimTimer; interval: 120000; onTriggered: { root.focusKeys(); root.lost = true } }
+  Timer { id: claimTimer; interval: 120000; onTriggered: { root.focusKeys(); root.lost = true; root.lostNote = "The answer sat 120 s without a key." } }
   // Every queue has answered once, fresh or stale.
   readonly property bool heard: queues.length > 0 && queues.every(function (q) { return q.stale || q.loaded })
   readonly property var staleQueues: Store.staleQueues
@@ -133,7 +133,7 @@ Panel {
 
   // The lock's notice, for the tab whose field lost the keys.
   property string lostNote: ""
-  onLostChanged: if (lost) lostNote = tab === 1 ? "The session changed." : tab === 0 && heldElsewhere ? "The card is being answered elsewhere." : (tab === 2 ? "The ask" : "The card") + " changed. Read it again."
+  onLostChanged: if (lost) lostNote = tab === 1 ? "The session changed." : tab === 0 && queue && queue.stale ? "Can't reach " + queue.host + "." : tab === 0 && heldElsewhere ? "The card is being answered elsewhere." : (tab === 2 ? "The ask" : "The card") + " changed. Read it again."
   // The key legend (KeyLegend.qml) over the body, toggled by ?: while it shows,
   // the panel takes no key but ? and Esc, which put it away.
   property bool legend: false
