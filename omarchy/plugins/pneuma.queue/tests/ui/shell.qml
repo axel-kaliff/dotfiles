@@ -6,7 +6,7 @@ import qs.Commons
 import qs.Ui
 
 // Test harness: a stub bar hosting the real pneuma.queue BarWidget on one
-// output of the nested test compositor, and on a second one when store.sh names it.
+// output of the nested test compositor, and on a second one when store.sh or twoview.sh names it.
 ShellRoot {
   id: shell
 
@@ -14,10 +14,12 @@ ShellRoot {
   readonly property var outputs: [Quickshell.env("QTEST_OUTPUT") || "QLAPTOP", Quickshell.env("QTEST_OUTPUT2")]
   // The bar every call below reads and drives: the first, or the second.
   property string output: outputs[0]
+  // Set by dropSecond: the second bar, and its panel, are destroyed, as when a monitor goes away.
+  property bool secondGone: false
 
   Variants {
     id: bars
-    model: shell.outputs.filter(function (o) { return o })
+    model: shell.outputs.filter(function (o, i) { return o && !(i === 1 && shell.secondGone) })
 
     PanelWindow {
       id: barWindow
@@ -339,6 +341,7 @@ ShellRoot {
       return n
     }
     function useBar(n: int): void { shell.output = shell.outputs[n - 1] }
+    function dropSecond(): void { shell.secondGone = true }
     function open(): void { if (shell.widget()) shell.widget().open() }
     function close(): void { if (shell.widget()) shell.widget().close() }
     function refresh(): void { shell.queues().forEach(function (q) { q.refresh() }) }
@@ -705,7 +708,8 @@ ShellRoot {
         cards: p.cards.length, host: p.entry ? p.entry.host || "" : "", title: p.entry ? p.entry.title : "",
         keys: p.entries.map(function (e) { return p.keyOf ? p.keyOf(e) : e.id }).join(","),
         count: q.count, stale: q.stale, loaded: q.loaded, sending: q.sending, reason: q.reason,
-        emptyState: p.emptyState, live: p.live, focus: focus(), tab: ["queue", "sessions", "asks"][p.tab], lost: p.lost
+        emptyState: p.emptyState, live: p.live, focus: focus(), tab: ["queue", "sessions", "asks"][p.tab], lost: p.lost,
+        holder: p.holder ? p.holder.viewName() : ""
       })
     }
   }

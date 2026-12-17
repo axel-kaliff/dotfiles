@@ -11,6 +11,18 @@ Singleton {
   // Open panels: while there is one, both hosts are polled each 5 s, else each 20 s.
   property int viewsOpen: 0
 
+  // The claims: "host/id" -> the view (a Panel) that holds the card. A card can
+  // be read in every view and answered only in the one that holds it.
+  property var claims: ({})
+
+  // Sets the cards `view` holds to `keys`, skipping any card another view holds.
+  function hold(view, keys) {
+    var next = {}
+    for (var k in claims) if (claims[k] !== view) next[k] = claims[k]
+    keys.forEach(function (key) { if (!(key in next)) next[key] = view })
+    claims = next
+  }
+
   readonly property var queues: [r2d2, pneuma]
   readonly property int count: r2d2.count + pneuma.count
   readonly property var staleQueues: queues.filter(function (q) { return q.stale })
