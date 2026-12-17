@@ -25,12 +25,6 @@ both() {
   bar 2; openp; keys; sel "r2d2/$1"; bar 1; openp; keys; sel "r2d2/$1"; sleep 0.6
 }
 closeall() { bar 2; $NEW close; bar 1; $NEW close; sleep 0.5; }
-# click <1|2>: a click on that panel's QUEUE title, which gives its window the keys.
-click() {
-  local out=QLAPTOP lw=1536 lh=960
-  [[ $1 == 2 ]] && out=QSECOND lw=$LW2 lh=$LH2
-  bar "$1"; WAYLAND_DISPLAY=$NEST VCLICK_LW=$lw VCLICK_LH=$lh $W/vclick $out $($NEW where QUEUE) click
-}
 LINE1="Being answered in the panel on QLAPTOP"
 LINE2="Being answered in the panel on QSECOND"
 
@@ -39,7 +33,6 @@ log "## Two views, one store ($(date +%T)); plugin $PLUGIN; look $($NEW theme); 
 echo '{"delay": 600}' > $S/fake/runplan.json; echo '{"delay": 600}' > $P/runplan.json
 mode ok; pmode ok; load fixture_few.json; pload fixture_pneuma.json
 hyprctl -i "$NSIG" output create headless QSECOND >/dev/null; sleep 1
-read -r LW2 LH2 < <(hyprctl -i "$NSIG" monitors -j | jq -r '.[] | select(.name == "QSECOND") | "\(.width / .scale | round) \(.height / .scale | round)"')
 QTEST_OUTPUT2=QSECOND restart; sleep 2
 check "two bars, each with its own panel, closed" "$(bar 1; st opened) $(bar 2; st opened)" "False False"
 
@@ -61,9 +54,11 @@ if want release-on-blur; then
   both u3001; bar 1; k -k Tab; k hel; got="[$(bar 2; held)]"
   bar 1; esc; got="$got [$(bar 2; held)] $(bar 2; $NEW replyOn)"
   bar 1; k -k Tab; got="$got [$(bar 2; held)]"
-  click 2; sleep 0.5; got="$got $(bar 2; $NEW focus) [$(bar 2; held)] $(bar 2; $NEW replyOn)"
-  check "release-on-blur: Esc in the field frees the card in the other panel; so does the other panel taking the keys" \
-    "$got" "[$LINE1] [none] true [$LINE1] true [none] true"
+  # Not a click: a click on another monitor closes the open panel (KeyboardPanel's dismiss twins).
+  bar 2; $NEW close; sleep 0.3; openp; sleep 0.3
+  got="$got $(bar 2; $NEW focus) $(bar 1; st opened) [$(bar 2; held)] $(bar 2; $NEW replyOn)"
+  check "release-on-blur: Esc in the field frees the card in the other panel; so does the other panel taking the keys while the first stays open" \
+    "$got" "[$LINE1] [none] true [$LINE1] true True [none] true"
   closeall
 fi
 
@@ -79,14 +74,16 @@ fi
 
 if want refocus-restarts-guard; then
   log "## refocus-restarts-guard"
-  both u3003; bar 1; $NEW hookKeys; click 2; sleep 0.8
-  got="$(bar 2; $NEW focus)"
+  # The second panel, reopened, takes the keys with the first still open; closed, it gives them back.
+  both u3003; bar 1; $NEW hookKeys; bar 2; $NEW close; sleep 0.3; openp; sleep 0.8
+  got="$(bar 2; $NEW focus) $(bar 1; $NEW focus) $(bar 1; st opened)"
   bar 1; mark; n=$($NEW aLog | jq length)
-  click 1; echo "$(date +%T) wtype a (straight after the click)" >>"$W/logs/keys.log"; WAYLAND_DISPLAY=$NEST wtype a; sleep 0.5
+  bar 2; $NEW close; bar 1; for _ in $(seq 40); do [[ $($NEW focus) == true ]] && break; sleep 0.05; done
+  echo "$(date +%T) wtype a (straight after the panel got the keys back)" >>"$W/logs/keys.log"; WAYLAND_DISPLAY=$NEST wtype a; sleep 0.5
   got="$got $($NEW focus) $(nnew) $($NEW aLog | jq -r --argjson n "$n" '.[$n:] | map(if .sinceShown < 400 then "guard" else "late \(.sinceShown)" end) | join(",")')"
   k a; idle; got="$got $(nnew)"
   check "refocus-restarts-guard: a straight after the panel takes the keys back posts nothing (the 400 ms restart); 400 ms on, a accepts" \
-    "$got" "true true 0 guard 1"
+    "$got" "true false True true 0 guard 1"
   closeall
 fi
 
