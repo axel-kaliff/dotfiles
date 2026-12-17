@@ -29,9 +29,7 @@ Item {
     Store.viewsOpen += on ? 1 : -1
   }
 
-  function open(payloadJson) {
-    closingFromHost = false
-    window.visible = true
+  function open() {
     // A summon of the open window asks the compositor to raise it.
     Qt.callLater(function () { keys.Window.window.requestActivate(); keys.forceActiveFocus() })
   }
@@ -63,7 +61,6 @@ Item {
       root.count(visible)
       if (!visible && !root.closingFromHost) root.requestClose()
     }
-    onClosed: root.requestClose()
 
     PanelKeyCatcher {
       id: keys
