@@ -571,7 +571,7 @@ if want sessions-legend; then
   sfix; fresh; wk l; wk '?'; a=$(legend 28); wk '?'
   tile; wk '?'; b=$(legend 12); wk '?'; wk -k Return; wk '?'; c=$(legend 2); wk '?'
   check "sessions-legend: ? on the sessions section lists its keys, wide" "$a" \
-    "['Return', 'read the full answer (after a failure: retry)', 'j/k', 'move; in the reader, a line', 'Space/b', 'a page down/up in the reader', 'g/G', \"the reader's top/end\", 'y', 'copy the whole answer as written', 'R', 'show the answer as written, or rendered', 'click a link', 'copy its address', 'm', 'write a message to the session', 'i i', 'send its queued message now, cutting its turn', 'x', 'cancel its queued message', 'h/l', 'switch sections', 'w', 'open the web page', 't', 'switch the look', 'Esc', 'close the reader, else the window']"
+    "['Return', 'read the full answer (after a failure: retry)', 'j/k', 'move; in the reader, a line', 'Space/b', 'a page down/up in the reader', 'g/G', \"the reader's top/end\", 'y', 'copy the whole answer as written', 'R', 'show the answer as written, or rendered', 'click an address', 'copy it', 'm', 'write a message to the session', 'i i', 'send its queued message now, cutting its turn', 'x', 'cancel its queued message', 'h/l', 'switch sections', 'w', 'open the web page', 't', 'switch the look', 'Esc', 'close the reader, else the window']"
   check "sessions-legend: narrow, the list's keys, and in a session Esc goes back" "$b | $c" \
     "['j/k', 'move through the sessions', 'Return', 'open the session', 'h/l', 'switch sections', 'w', 'open the web page', 't', 'switch the look', 'Esc', 'close'] | ['Esc', 'close the reader, else back to the list']"
   undecoy
@@ -596,14 +596,13 @@ fi
 if want md-link-copies; then
   rdmd; gmark; webs=$(grep -c . $W/logs/xdg-open.log 2>/dev/null || echo 0)
   href() { wv $H/ipc.sh readerLink "$1" | jq -r .href; }
-  a="[$(href 'click me')] [$(href someone)] [$(href www)]"
-  sentinel; wclick $(wv $H/ipc.sh readerLink 'https://example.org/path' | jq -r .at); b="[$(href 'https://example.org/path')] [$(clip)]"
-  sentinel; wclick $(wv $H/ipc.sh readerLink 'https://example.net/canary-link' | jq -r .at); b="$b [$(href 'https://example.net/canary-link')] [$(clip)]"
-  # md4c links no URL with a port (its host takes only ".-_"): it shows as text, and a click copies nothing.
-  sentinel; wclick $(wv $H/ipc.sh readerLink 'http://127.0.0.1:18765/canary-link' | jq -r .at); b="$b [$(href 'http://127.0.0.1:18765/canary-link')] [$(clip)]"
-  check "md-link-copies: a link's text is not a link, nor an e-mail or www address; a bare URL is a link to itself, and a click on it copies it as shown, opening and fetching nothing" \
+  # copyat <text>: a click on the first place the reader shows it, and what the clipboard then holds.
+  copyat() { sentinel; wclick $(wv $H/ipc.sh readerLink "$1" | jq -r .at); clip; }
+  a="[$(href 'click me')] [$(href someone)] [$(href www)] [$(href example.org/path)]"
+  b="[$(copyat example.org/path)] [$(copyat example.net/canary-link)] [$(copyat 127.0.0.1:18765/canary-link)] [$(copyat 'here.')]"
+  check "md-link-copies: no text is a link (a titled link, an e-mail, a www or a bare address); a click on an address copies it as shown, one on a word nothing, opening and fetching nothing" \
     "$a | $b $(plain '"https://example.org/path?q=1&r=2" in p') $(($(grep -c . $W/logs/xdg-open.log 2>/dev/null || echo 0) - webs)) $(gnew)" \
-    "[] [] [] | [https://example.org/path?q=1&r=2] [https://example.org/path?q=1&r=2] [https://example.net/canary-link] [https://example.net/canary-link] [] [sentinel] True 0 0"
+    "[] [] [] [] | [https://example.org/path?q=1&r=2] [https://example.net/canary-link] [http://127.0.0.1:18765/canary-link] [sentinel] True 0 0"
 fi
 
 if want md-bidi-shown; then

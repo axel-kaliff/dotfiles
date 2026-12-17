@@ -1036,12 +1036,18 @@ Item {
           textFormat: root.markdown && !root.raw ? TextEdit.MarkdownText : TextEdit.PlainText
           wrapMode: TextEdit.Wrap
           text: root.switching ? "" : root.markdown && !root.raw ? Markdown.escape(root.answer) : root.answer
-          // A click on a link copies its target; nothing opens or fetches it.
-          onLinkActivated: function (link) { Quickshell.clipboardText = Markdown.shown(link) }
           color: root.ink.text
           selectionColor: root.ink.alpha(root.ink.gold, 0.35)
           font.family: root.ink.mono
           font.pixelSize: Style.font.body
+          // In the window, a click on an address copies it as shown; nothing opens or fetches it.
+          TapHandler {
+            enabled: root.markdown
+            onTapped: function (point) {
+              var url = Markdown.urlAt(answerText.getText(0, answerText.length), answerText.positionAt(point.position.x, point.position.y))
+              if (url !== "") Quickshell.clipboardText = url
+            }
+          }
         }
       }
       Text {

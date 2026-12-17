@@ -266,7 +266,7 @@ Item {
           ["g/G", "the reader's top/end"],
           ["y", "copy the whole answer as written"],
           ["R", "show the answer as written, or rendered"],
-          ["click a link", "copy its address"],
+          ["click an address", "copy it"],
           ["m", "write a message to the session"],
           ["i i", "send its queued message now, cutting its turn"],
           ["x", "cancel its queued message"]
