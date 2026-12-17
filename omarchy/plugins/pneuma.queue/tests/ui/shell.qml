@@ -157,6 +157,8 @@ ShellRoot {
   property bool firstEva: false
   property var hookedRuns: null
   property var endedLog: []
+  property var hookedEarly: null
+  property var earlyLog: []
   property var hookedRead: null
   property double readT0: 0
   property int readMs: -1
@@ -177,6 +179,15 @@ ShellRoot {
       })
     }
     function aLog(): string { return JSON.stringify(shell.aLog) }
+    // Each change of the panel's early-act line from now on (a fresh log per call).
+    function hookEarly(): void {
+      var p = shell.panel()
+      shell.earlyLog = []
+      if (!p || !p.earlyChanged || shell.hookedEarly === p) return
+      shell.hookedEarly = p
+      p.earlyChanged.connect(function () { shell.earlyLog = shell.earlyLog.concat([p.early]) })
+    }
+    function earlyLog(): string { return JSON.stringify(shell.earlyLog) }
     // Each runsEnded the queue emits, by id and status.
     function hookRuns(): void {
       var q = shell.queue()
@@ -709,7 +720,7 @@ ShellRoot {
         keys: p.entries.map(function (e) { return p.keyOf ? p.keyOf(e) : e.id }).join(","),
         count: q.count, stale: q.stale, loaded: q.loaded, sending: q.sending, reason: q.reason,
         emptyState: p.emptyState, live: p.live, focus: focus(), tab: ["queue", "sessions", "asks"][p.tab], lost: p.lost,
-        holder: p.holder ? p.holder.viewName() : ""
+        holder: p.holder ? p.holder.viewName() : "", early: p.early
       })
     }
   }
