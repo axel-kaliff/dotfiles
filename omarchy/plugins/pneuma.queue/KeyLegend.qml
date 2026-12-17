@@ -9,8 +9,9 @@ Item {
   property int tab: 0
   property Tones ink
 
-  // Each key, what it does on the queue, sessions and asks tabs; "" where it does nothing.
-  readonly property var table: [
+  // Each key, what it does on the queue, sessions and asks tabs; "" where it
+  // does nothing. The queue window passes its own, one column.
+  property var table: [
     ["n", "write an ask for pneuma", "write an ask for pneuma", "write an ask (Return sends it)"],
     ["a", "accept: run the command, or send the answer", "", ""],
     ["r", "mark the recommended option", "", ""],
@@ -30,6 +31,7 @@ Item {
     ["h/l", "switch tabs", "switch tabs", "switch tabs"],
     ["w", "open the web page", "open the web page", "open the web page"],
     ["t", "switch the look", "switch the look", "switch the look"],
+    ["e", "open the queue window", "open the queue window", "open the queue window"],
     ["Esc", "close", "close the reader, else the panel", "close the reader, else the panel"]
   ]
 

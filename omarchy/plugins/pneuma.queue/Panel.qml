@@ -519,6 +519,8 @@ Panel {
         root.swallowed = false
         // n, on any tab: the asks tab, its field with the keys.
         if (text === "n") { root.nHeld = true; root.tab = 2; asksView.focusField(); return }
+        // e, on any tab: the queue window, in the panel's place.
+        if (text === "e") { Store.openWindow(); root.close(); return }
         // The queue's keys act on the queue tab only, the readers' on their tabs; w and t on all.
         if (root.tab === 1 && text !== "w" && text !== "t") { sessionsView.key(text); return }
         if (root.tab === 2 && text !== "w" && text !== "t") {
@@ -532,7 +534,7 @@ Panel {
         else if (text === "d") root.reject()
         else if (text === "w") { root.webQueue.web(); root.close() }
         else if (text === "/" && root.isQuestion && root.typing) replyField.forceActiveFocus()
-        else if (text === "t") { if (!root.tHeld) { root.tHeld = true; root.hostWidget.toggleTheme() } }
+        else if (text === "t") { if (!root.tHeld) { root.tHeld = true; Store.toggleTheme() } }
       }
 
       // ---- smoulder: a warm glow from below and embers drifting up, behind everything

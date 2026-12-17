@@ -1,6 +1,5 @@
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import qs.Commons
 import qs.Ui
 
@@ -41,20 +40,7 @@ BarWidget {
     + (needYou > 0 ? " · " + needYou + (needYou === 1 ? " session needs you" : " sessions need you") : "")
     + (staleHosts.length > 0 ? " · queue unreachable on " + staleHosts.join(" and ") : "")
 
-  // The look, Dark Souls or eva (Tones.qml), kept across restarts and shared
-  // by the bars of every monitor; t in the panel switches it.
-  FileView {
-    id: themeFile
-    path: Quickshell.env("HOME") + "/.local/state/pneuma/queue.json"
-    watchChanges: true
-    printErrors: false
-    onFileChanged: reload()
-    // Loaded before the first frame, so an eva bar never starts as Dark Souls.
-    Component.onCompleted: waitForJob()
-    JsonAdapter { id: saved; property bool eva: false }
-  }
-  readonly property bool eva: saved.eva
-  function toggleTheme() { saved.eva = !saved.eva; themeFile.writeAdapter() }
+  readonly property bool eva: Store.eva
 
   implicitWidth: button.implicitWidth
   implicitHeight: button.implicitHeight
@@ -88,6 +74,7 @@ BarWidget {
     onPressed: function (pressedButton) {
       if (pressedButton === Qt.RightButton) Store.queues[0].web()
       else if (pressedButton === Qt.LeftButton) root.togglePanel()
+      else if (pressedButton === Qt.MiddleButton) Store.openWindow()
     }
 
     Row {

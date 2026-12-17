@@ -38,7 +38,7 @@ import json, sys
 b = [s for f in sys.argv[2:] for s in json.load(open(f))["sessions"] if s["name"] == sys.argv[1]][0]["answer"]["bytes"]
 print("Return  read answer · " + (f"{b} B" if b < 1024 else f"{b / 1024:.1f} KB"))' "$1" $S/fake/fixture_sessions.json $P/fixture_sessions_pneuma.json; }
 # legend: the legend's key labels on screen, in its order; "none" without any.
-LABELS=(a r 1-9 'd d' '/  Tab' Return j/k Space/b g/G y m 'i i' x h/l w t Esc)
+LABELS=(a r 1-9 'd d' '/  Tab' Return j/k Space/b g/G y m 'i i' x h/l w t e Esc)
 legend() { local l out=(); for l in "${LABELS[@]}"; do [[ $(shown "$l") == shown ]] && out+=("$l"); done; local IFS=,; echo "${out[*]:-none}"; }
 sent() { since | python3 -c 'import json,sys; print(" ".join(json.loads(l)["path"].split("/")[-1] + ":" + json.loads(json.loads(l)["body"])["id"] for l in sys.stdin))'; }
 LOCK='The card changed. Read it again.'
@@ -89,7 +89,7 @@ log "## 4. ? shows the keys of the tab shown, and takes no other key"
 k h; sel u3001; sleep 0.6
 check "no legend yet: none of its keys on screen" "$(legend)" none
 $H/key.sh '?'
-check "legend-opens: ? on the queue tab, the queue's keys" "$(shown KEYS) $(legend)" "shown a,r,1-9,d d,/  Tab,Return,j/k,h/l,w,t,Esc"
+check "legend-opens: ? on the queue tab, the queue's keys" "$(shown KEYS) $(legend)" "shown a,r,1-9,d d,/  Tab,Return,j/k,h/l,w,t,e,Esc"
 $H/shot.sh H2-legend 990x720+935+30 >/dev/null
 mark; k 1; k j; k /; $H/key.sh -k Tab; k a; $H/key.sh -k Return; sleep 0.6
 check "  on question u3001, 1, j, /, Tab, a and Return meanwhile: nothing marked, the same card, no field, nothing posted" \
@@ -100,7 +100,7 @@ check "  a straight after it: nothing posted, the card waits 400 ms again, as af
 k a; idle
 check "  a once it has: the answer sent" "$(sent)" "answer:u3001"
 k l; $H/key.sh '?'
-check "? on the sessions tab: the sessions' keys" "$(legend)" "Return,j/k,Space/b,g/G,y,m,i i,x,h/l,w,t,Esc"
+check "? on the sessions tab: the sessions' keys" "$(legend)" "Return,j/k,Space/b,g/G,y,m,i i,x,h/l,w,t,e,Esc"
 $H/key.sh '?'
 check "? again puts it away" "$(shown KEYS) $(st opened) $(st tab)" "absent True sessions"
 $H/key.sh '?'; esc; esc

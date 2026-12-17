@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "pneuma.queue-window",
+  "name": "Queue window",
+  "version": "0.1.0",
+  "author": "Axel Kaliff",
+  "license": "MIT",
+  "description": "The hq queue as a desktop window beside the bar panel. Open with: omarchy-shell shell toggle pneuma.queue-window",
+  "kinds": [
+    "panel"
+  ],
+  "entryPoints": {
+    "panel": "Window.qml"
+  }
+}

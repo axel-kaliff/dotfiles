@@ -2,14 +2,34 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
+import Quickshell.Io
 
 // The hq queues of r2d2 and of this machine, one poller and one post path per
-// host for the whole shell, however many bars and panels show them.
+// host for the whole shell, however many bars, panels and windows show them.
 Singleton {
   id: root
 
-  // Open panels: while there is one, both hosts are polled each 5 s, else each 20 s.
+  // Open panels and queue windows: while there is one, both hosts are polled each 5 s, else each 20 s.
   property int viewsOpen: 0
+
+  // The look, Dark Souls or eva (Tones.qml), kept across restarts and shared
+  // by every bar, panel and window; t in a panel or the window switches it.
+  FileView {
+    id: themeFile
+    path: Quickshell.env("HOME") + "/.local/state/pneuma/queue.json"
+    watchChanges: true
+    printErrors: false
+    onFileChanged: reload()
+    // Loaded before the first frame, so an eva bar never starts as Dark Souls.
+    Component.onCompleted: waitForJob()
+    JsonAdapter { id: saved; property bool eva: false }
+  }
+  readonly property bool eva: saved.eva
+  function toggleTheme() { saved.eva = !saved.eva; themeFile.writeAdapter() }
+
+  // The queue window (pneuma.queue-window): a bar plugin's `shell` may summon
+  // only its own id, so the bar and the panel ask through omarchy-shell.
+  function openWindow() { Quickshell.execDetached(["omarchy-shell", "-q", "shell", "summon", "pneuma.queue-window"]) }
 
   // The claims: "host/id" -> the view (a Panel) that holds the card. A card can
   // be read in every view and answered only in the one that holds it.
