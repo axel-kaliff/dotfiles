@@ -362,6 +362,45 @@ if want window-queue-legend; then
   undecoy
 fi
 
+if want window-opens-shown; then
+  # The card the window opens on is shown, as the panel's is on open: a accepts it once its 400 ms are over.
+  few; fresh; sleep 0.6; s=$(wv st selectedId); c=$(wv st changed); mark; pmark; wk a; idle
+  check "window-opens-shown: the card the window opens on is not a changed card; a, 400 ms on, sends it once" \
+    "$c $(($(nnew) + $(pnew))) $({ since; psince; } | post1 | grep -c "\"id\":\"${s#*/}\"")" "False 1 1"
+fi
+
+if want window-wide-restarts; then
+  # A card selected in the narrow list, never shown, starts its 400 ms when the window goes wide and shows it.
+  few; fresh; tile; pick r2d2/u3003; wv $H/ipc.sh hookKeys; mark; n=$(wv $H/ipc.sh aLog | jq length)
+  $H/ipc.sh useWin true >/dev/null
+  hn eval 'hl.dispatch(hl.dsp.window.close({ window = hl.get_window("title:^qtest-decoy$") }))' >/dev/null
+  for _ in $(seq 150); do [[ $($H/ipc.sh panes | jq -r '.list > 0 and .card > 0') == true ]] && break; sleep 0.02; done
+  echo "$(date +%T) wtype a (straight after the window went wide)" >>"$W/logs/keys.log"; WAYLAND_DISPLAY=$NEST wtype a; sleep 0.5
+  $H/ipc.sh useWin false >/dev/null
+  got="$(pane) $(nnew) $(wv $H/ipc.sh aLog | jq -r --argjson n "$n" '.[$n:] | map(if .sinceShown < 400 then "guard" else "late \(.sinceShown)" end) | join(",")')"
+  wk a; idle
+  check "window-wide-restarts: a straight after the narrow window goes wide and first shows its card posts nothing; 400 ms on, a accepts" "$got $(nnew)" "both 0 guard 1"
+  undecoy
+fi
+
+if want draft-crosses-views; then
+  # A draft written in the window shows in the panel's field when the panel opens again on that card.
+  few; openp; sel r2d2/u3001; $H/ipc.sh close; sleep 0.3
+  fresh; pick r2d2/u3001; wk -k Tab; wk 'use teal'; wk -k Escape; wk -k Escape; untilw 'd["status"] == "null"'
+  openp; a=$($H/ipc.sh replyText); $H/ipc.sh close; sleep 0.3
+  check "draft-crosses-views: the window's draft shows in the panel's field when the panel opens on the card" "[$a]" "[use teal]"
+fi
+
+if want window-shots; then
+  # The queue section in each layout, a question shown: wide, then in a half-width tile the list and the card.
+  few; fresh; pick r2d2/u3001
+  log "    shot $($H/shot.sh window-wide)"
+  tile; log "    shot $($H/shot.sh window-narrow-list)"
+  wk -k Return; sleep 0.5; log "    shot $($H/shot.sh window-narrow-card)"
+  check "window-shots: three shots taken" "$(find "$W/shots" -name '*window-*.png' | grep -c .)" 3
+  undecoy
+fi
+
 shut
 check "harness log has no QML warnings" "$(qlog | grep -c .)" 0
 log "## end of queue window: $(sed -n "$(grep -n "^## Queue window" $R | tail -1 | cut -d: -f1),\$p" $R | grep -c '^  PASS ') PASS, $(sed -n "$(grep -n "^## Queue window" $R | tail -1 | cut -d: -f1),\$p" $R | grep -c '^  FAIL ') FAIL"

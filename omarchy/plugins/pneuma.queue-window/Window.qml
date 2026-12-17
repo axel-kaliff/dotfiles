@@ -51,7 +51,7 @@ Item {
   // The user closing it (Esc, w, the compositor's close): tell the host.
   function requestClose() { shell.hide("pneuma.queue-window") }
 
-  Component.onCompleted: count(window.visible)
+  Component.onCompleted: { count(window.visible); Qt.callLater(function () { guard.show() }) }
   Component.onDestruction: count(false)
 
   Tones { id: tones; eva: Store.eva }

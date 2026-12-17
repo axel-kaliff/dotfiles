@@ -36,7 +36,7 @@ Item {
   // In the narrow layout, whether the card shows rather than the list.
   property bool reading: false
   // A switch of layout keeps the card open only under the reply field's keys.
-  onNarrowChanged: reading = fieldFocus
+  onNarrowChanged: { reading = fieldFocus; guard.shownAt = Date.now() }
 
   // The Web button: the view goes, as w closes it.
   signal closeRequested()
@@ -88,7 +88,12 @@ Item {
   readonly property bool heldElsewhere: holder !== null && holder !== root
   // The card shown on the queue tab being taken in another view locks this
   // view's keys, as lost does; Esc lifts the lock, not the claim.
-  onHeldElsewhereChanged: if (heldElsewhere && opened && current) guard.lost = true
+  onHeldElsewhereChanged: {
+    if (heldElsewhere && opened && current) guard.lost = true
+    // The other view let the card go: its draft may have moved on.
+    if (!heldElsewhere && !replyField.activeFocus) replyField.text = Store.drafts[guard.selectedId] || ""
+  }
+  onOpenedChanged: if (opened && !replyField.activeFocus) replyField.text = Store.drafts[guard.selectedId] || ""
   // 120 s without a key in the reply field ends its claim: the keys go back to
   // the view, locked, so a late key acts on nothing.
   onTypingKeyChanged: if (typingKey !== "") claimTimer.restart(); else claimTimer.stop()
@@ -338,7 +343,7 @@ Item {
   // opens the entry selected, whose 400 ms start then, and the press held
   // sends nothing in the card.
   function returnKey() {
-    if (narrow && !reading) { if (entry !== null) { reading = true; guard.enterHeld = true; guard.shownAt = Date.now() } }
+    if (narrow && !reading) { if (entry !== null) { select(sel); reading = true; guard.enterHeld = true } }
     else if (isQuestion && !guard.enterHeld) { guard.enterHeld = true; accept() }
   }
 
