@@ -47,6 +47,10 @@ if want claim-locks-other-view; then
   got="$(hst r2d2 sending) [$(bar 2; held)]"; idle; mode ok
   check "claim-locks-other-view: while that panel's answer is in flight, the other still shows the line" "$got" "u3001 [$LINE1]"
   closeall
+  # Off the queue tab the claim locks no key; the card's actions stay refused there.
+  mode ok; load fixture_few.json; $NEW refresh; sleep 1.5; bar 2; openp; keys; sel r2d2/u3001; k l; bar 1; openp; keys; sel r2d2/u3001; sleep 0.6; k -k Tab; k hel
+  check "claim-locks-other-view: a panel on another tab is not locked" "$(bar 2; st tab) $(bar 2; st lost)" "sessions False"
+  closeall
 fi
 
 if want release-on-blur; then
@@ -103,6 +107,7 @@ if want claim-expires; then
   sleep 25; got="$got [$(bar 2; held)] $(bar 2; $NEW replyOn) $(bar 1; field) $(bar 1; st lost) [$(bar 1; st draft)]"
   check "claim-expires: a key keeps the card held; 120 s without one frees it, and the field gives the keys back, locked" \
     "$got" "[$LINE1] [$LINE1] [none] true panel True [hello]"
+  check "claim-expires: the lock's note says why" "$(bar 1; text 'The answer sat')" "The answer sat 120 s without a key."
   closeall
 fi
 

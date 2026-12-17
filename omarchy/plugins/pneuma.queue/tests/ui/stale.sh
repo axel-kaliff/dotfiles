@@ -17,6 +17,7 @@ sel r2d2/u3001; sleep 0.5; k -k Tab; k hel
 check "typing in u3001's reply field" "$(where) [$(st draft)]" "field [hel]"
 refake stop r2d2; $H/ipc.sh refresh; waitfor r2d2 stale True; sleep 0.3
 got="$(st lost) $(where)"
+check "stale-while-typing: the lock's note says why" "$(text "Can't reach r2d2")" "Can't reach r2d2."
 k lo; k j; got="$got [$(st draft)] $(st selectedId)"
 esc; got="$got $(st lost)"
 check "stale-while-typing: the keys go back to the panel, locked; the rest of the sentence types nothing and moves nothing; Esc lifts the lock" \
