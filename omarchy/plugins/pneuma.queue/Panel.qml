@@ -76,8 +76,32 @@ Panel {
   readonly property bool pending: queue !== null && queue.sending !== ""
   // The post in flight to the selected entry's host is this panel's own.
   readonly property bool ownPending: pending && sent[queue.host + "/" + queue.sending] === true
-  // The reply field and the option marks: on unless this panel's own post is in flight.
-  readonly property bool typing: queue !== null && !queue.stale && !ownPending
+  // The reply field and the option marks: on unless this panel's own post is in
+  // flight or another view holds the card.
+  readonly property bool typing: queue !== null && !queue.stale && !ownPending && !heldElsewhere
+
+  // ------------------------------------------------------------- claims
+  // This view, in the other views' line: one panel per bar, so per monitor.
+  function viewName() { return "the panel on " + (panel.screen ? panel.screen.name : "") }
+  // The card the reply field has the keys on; its active focus ends when the
+  // window loses the keys.
+  readonly property string typingKey: replyField.activeFocus && card !== null ? keyOf(card) : ""
+  // The cards this view holds: none while closed; the reply field's card, and
+  // the cards of this panel's own posts in flight.
+  readonly property var holding: !opened ? [] : (typingKey !== "" ? [typingKey] : []).concat(queues
+    .filter(function (q) { return q.sending !== "" && sent[q.host + "/" + q.sending] === true })
+    .map(function (q) { return q.host + "/" + q.sending }))
+  onHoldingChanged: Store.hold(root, holding)
+  // The view that holds the selected card, if any.
+  readonly property var holder: card !== null ? Store.claims[keyOf(card)] || null : null
+  readonly property bool heldElsewhere: holder !== null && holder !== root
+  // The card shown being taken in another view locks this view's keys, as lost
+  // does; Esc lifts the lock, not the claim.
+  onHeldElsewhereChanged: if (heldElsewhere && opened) lost = true
+  // 120 s without a key in the reply field ends its claim: the keys go back to
+  // the panel, locked, so a late key acts on nothing.
+  onTypingKeyChanged: if (typingKey !== "") claimTimer.restart(); else claimTimer.stop()
+  Timer { id: claimTimer; interval: 120000; onTriggered: { root.focusKeys(); root.lost = true } }
   // Every queue has answered once, fresh or stale.
   readonly property bool heard: queues.length > 0 && queues.every(function (q) { return q.stale || q.loaded })
   readonly property var staleQueues: Store.staleQueues
@@ -109,7 +133,7 @@ Panel {
 
   // The lock's notice, for the tab whose field lost the keys.
   property string lostNote: ""
-  onLostChanged: if (lost) lostNote = tab === 1 ? "The session changed." : (tab === 2 ? "The ask" : "The card") + " changed. Read it again."
+  onLostChanged: if (lost) lostNote = tab === 1 ? "The session changed." : tab === 0 && heldElsewhere ? "The card is being answered elsewhere." : (tab === 2 ? "The ask" : "The card") + " changed. Read it again."
   // The key legend (KeyLegend.qml) over the body, toggled by ?: while it shows,
   // the panel takes no key but ? and Esc, which put it away.
   property bool legend: false
@@ -153,7 +177,7 @@ Panel {
   function resync() { syncRows(); guard.reselect(); markViewed() }
   onEntriesChanged: Qt.callLater(resync)
   Component.onCompleted: resync()
-  Component.onDestruction: if (opened) Store.viewsOpen -= 1
+  Component.onDestruction: { if (opened) Store.viewsOpen -= 1; Store.hold(root, []) }
   onSelectedIdChanged: {
     // Whatever moved the selection while the reply field had the keys (a poll,
     // a click), the field, hidden or on another card, must not keep them, and
@@ -322,6 +346,8 @@ Panel {
   }
 
   function reject() {
+    // The status line already says where the card is being answered.
+    if (heldElsewhere) { error = ""; shake.restart(); return }
     if (card && pending && !ownPending) { say("A post from another panel is on its way to " + queue.host + "; send again once it lands"); return }
     if (!card || !live) return
     if (isQuestion) { say("Questions are answered, not rejected"); return }
@@ -338,7 +364,7 @@ Panel {
   function accept() {
     if (!card) return
     // The status line already says why sending is off.
-    if (queue.stale) { error = ""; shake.restart(); return }
+    if (queue.stale || heldElsewhere) { error = ""; shake.restart(); return }
     if (pending && !ownPending) { say("A post from another panel is on its way to " + queue.host + "; send again once it lands"); return }
     if (!live || Date.now() - shownAt < 400) return
     if (changed) { say("The card changed. Read it again."); return }
@@ -422,6 +448,9 @@ Panel {
       id: keyCatcher
       anchors.fill: parent
       blocked: replyField.activeFocus || sessionsView.fieldFocus || asksView.fieldFocus || root.lost
+      // The panel taking the keys back from another window: the card waits 400 ms
+      // again, as after a tab switch, and a changed card stays changed.
+      Window.onActiveChanged: if (Window.active && root.opened) root.shownAt = Date.now()
       Keys.onReleased: function (event) {
         // Only d straight after d rejects: any other key, or a held d repeating, disarms.
         if (event.text !== "d" || event.isAutoRepeat) root.armed = false
@@ -1297,6 +1326,7 @@ Panel {
                 // release ends enterHeld, so the card that comes next is no swap
                 // under the field; a held Return is told by isAutoRepeat.
                 Keys.onPressed: function (event) {
+                  claimTimer.restart()
                   if (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter) return
                   event.accepted = true
                   if (root.pending && !root.ownPending) { root.accept(); return }
@@ -1318,9 +1348,10 @@ Panel {
                 wrapMode: Text.Wrap
                 text: root.error !== "" ? root.error
                   : root.queue && root.queue.stale ? "Can't reach the queue on " + root.queue.host + " (" + root.queue.reason + "); sending is off until it reconnects"
+                  : root.heldElsewhere ? "Being answered in " + root.holder.viewName()
                   : root.note
                 textFormat: Text.PlainText
-                color: root.error !== "" ? tones.bloodLight : root.queue && root.queue.stale ? tones.soapstone : tones.muted
+                color: root.error !== "" ? tones.bloodLight : root.queue && root.queue.stale || root.heldElsewhere ? tones.soapstone : tones.muted
                 font.family: tones.serif
                 font.pixelSize: Style.font.body
                 transform: Translate { id: shakeShift }
@@ -1340,7 +1371,7 @@ Panel {
                 spacing: Style.space(8)
                 EmberButton {
                   visible: root.card !== null && !root.isQuestion
-                  enabled: root.live || root.ownPending
+                  enabled: !root.heldElsewhere && (root.live || root.ownPending)
                   pending: root.ownPending && root.queue.doing === "accept"
                   text: pending ? "Sending..." : root.isRobot ? "Accept (moves the robot)" : "Accept"
                   tone: tones.kind(root.card)
@@ -1350,7 +1381,7 @@ Panel {
                 }
                 EmberButton {
                   visible: root.isQuestion
-                  enabled: root.live || root.ownPending
+                  enabled: !root.heldElsewhere && (root.live || root.ownPending)
                   pending: root.ownPending && root.queue.doing === "answer"
                   text: pending ? "Sending..." : root.sendIndex >= 0 ? "Send answer (" + (root.sendIndex + 1) + ")" : "Send answer"
                   tone: tones.gold
@@ -1360,7 +1391,7 @@ Panel {
                 }
                 EmberButton {
                   visible: root.card !== null && !root.isQuestion
-                  enabled: root.live || root.ownPending
+                  enabled: !root.heldElsewhere && (root.live || root.ownPending)
                   pending: root.ownPending && root.queue.doing === "reject"
                   text: pending ? "Sending..." : root.armed ? "Click again to reject" : "Reject"
                   tone: tones.bloodLight
