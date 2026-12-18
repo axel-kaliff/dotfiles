@@ -161,10 +161,10 @@ if want window-keys; then
   wk l; a=$(wj 'd["section"]'); wk l; wk l; b=$(wj 'd["section"]'); wk h; c=$(wj 'd["section"]')
   check "window-keys: l and h move between the three sections, stopping at the ends" "$a $b $c" "1 2 1"
   a=$(wj '[t["text"] for t in d["texts"] if "bar panel" in t["text"]]'); wk l
-  check "window-keys: the asks section says it is still read in the bar panel; the sessions section sends nothing there" "$a $(wj '[t["text"] for t in d["texts"] if "bar panel" in t["text"]]')" "[] ['The asks are still read in the bar panel.']"
+  check "window-keys: neither the sessions section nor the asks section sends them to the bar panel" "$a $(wj '[t["text"] for t in d["texts"] if "bar panel" in t["text"]]')" "[] []"
   wk '?'
   check "window-keys: ? shows only the window's keys" "$(wj '[t["text"] for t in d["texts"]][-8:]')" \
-    "['h/l', 'switch sections', 'w', 'open the web page', 't', 'switch the look', 'Esc', 'close']"
+    "['h/l', 'switch sections', 'w', 'open the web page', 't', 'switch the look', 'Esc', 'close the reader, else the window']"
   wk '?'; wk h
   e0=$($H/ipc.sh theme | jq -r .widget); wk t; e1=$($H/ipc.sh theme | jq -r .widget); wk t
   check "window-keys: t switches the look for the bar too, and back" "$e0 $e1 $($H/ipc.sh theme | jq -r .widget)" "$e0 $([[ $e0 == true ]] && echo false || echo true) $e0"
@@ -568,10 +568,10 @@ if want sessions-narrow; then
 fi
 
 if want sessions-legend; then
-  sfix; fresh; wk l; wk '?'; a=$(legend 28); wk '?'
+  sfix; fresh; wk l; wk '?'; a=$(legend 32); wk '?'
   tile; wk '?'; b=$(legend 12); wk '?'; wk -k Return; wk '?'; c=$(legend 2); wk '?'
   check "sessions-legend: ? on the sessions section lists its keys, wide" "$a" \
-    "['Return', 'read the full answer (after a failure: retry)', 'j/k', 'move; in the reader, a line', 'Space/b', 'a page down/up in the reader', 'g/G', \"the reader's top/end\", 'y', 'copy the whole answer as written', 'R', 'show the answer as written, or rendered', 'click an address', 'copy it', 'm', 'write a message to the session', 'i i', 'send its queued message now, cutting its turn', 'x', 'cancel its queued message', 'h/l', 'switch sections', 'w', 'open the web page', 't', 'switch the look', 'Esc', 'close the reader, else the window']"
+    "['Return', 'read the full answer (after a failure: retry)', 'j/k', 'move; in the reader, a line', 'Space/b', 'a page down/up in the reader', 'g/G', \"the reader's top/end\", 'y', 'copy the whole answer as written', 'R', 'show the answer as written, or rendered', 'click an address', 'copy it', 'm', 'write a message to the session', 'i i', 'send its queued message now, cutting its turn', 'x', 'cancel its queued message', 'f', 'write an ask about the session', 'o', 'open it in the drop-down terminal', 'h/l', 'switch sections', 'w', 'open the web page', 't', 'switch the look', 'Esc', 'close the reader, else the window']"
   check "sessions-legend: narrow, the list's keys, and in a session Esc goes back" "$b | $c" \
     "['j/k', 'move through the sessions', 'Return', 'open the session', 'h/l', 'switch sections', 'w', 'open the web page', 't', 'switch the look', 'Esc', 'close'] | ['Esc', 'close the reader, else back to the list']"
   undecoy
@@ -648,6 +648,276 @@ if want sessions-shots; then
   wk -k Return; waitread; sleep 0.5; log "    shot $($H/shot.sh sessions-narrow-reader)"
   check "sessions-shots: five shots taken, nothing cut in the last" "$(find "$W/shots" -name '*sessions-*.png' | grep -c .) $(clipped)" "5 []"
   undecoy
+fi
+
+# ---- The asks section: both hosts' asks, read and written in the window (row 10).
+RF=$W/home/.local/state/pneuma/asks-read.json
+av() { $H/ipc.sh asks | python3 -c "import json,sys; d=json.load(sys.stdin); $1"; }
+dots() { wv av 'print(" ".join(r["id"] for r in d["rows"] if r["dot"]))'; }
+waitask() { for _ in $(seq 40); do [[ $(wv av 'print(d["answer"] is not None)') == True ]] && return 0; sleep 0.25; done; return 1; }
+pidle() { for _ in $(seq 160); do [[ -z $(hst pneuma asking) ]] && break; sleep 0.25; done; sleep 0.4; }
+# afix [marks]: both hosts' sessions (fixture_send*.json) and asks: pneuma's five (fixture_asks.json);
+# r2d2's q1, answered at the same time as pneuma's q1, and q3, waiting longest. The read marks: marks, or none.
+afix() {
+  $H/ipc.sh dropDrafts; mode ok; pmode ok
+  python3 - "$P" "$S/fake" <<'EOF'
+import datetime, json, sys
+p, r = sys.argv[1:]
+asks = json.load(open(p + "/fixture_asks.json"))["asks"]
+q1 = [a for a in asks if a["id"] == "q1"][0]
+def ago(s): return (datetime.datetime.now(datetime.UTC) - datetime.timedelta(seconds=s)).isoformat().replace("+00:00", "Z")
+mine = [
+    {"id": "q1", "text": "Is the r2d2 sample plot blue too?", "asked": [ago(3600)], "answers": [{"at": q1["answers"][0]["at"], "text": "It is **green** on r2d2."}]},
+    {"id": "q3", "text": "Check the r2d2 disk", "asked": [ago(8 * 3600)], "answers": []},
+]
+for src, dst, these in ((p + "/fixture_send_pneuma.json", p + "/fixture_asks_both.json", asks), (r + "/fixture_send.json", r + "/fixture_asks_both.json", mine)):
+    d = json.load(open(src))
+    d["asks"] = these
+    json.dump(d, open(dst, "w"))
+EOF
+  mkdir -p "$(dirname "$RF")"; printf '%s' "${1:-"{}"}" >"$RF"
+  load fixture_asks_both.json; pload fixture_asks_both.json; $H/ipc.sh refresh; sleep 2
+}
+toasks() { fresh; wk l; wk l; sleep 0.3; }
+
+if want asks-in-window; then
+  afix; toasks
+  a="$(wj 'd["section"]') $(wv av 'print(d["shown"], " ".join(d["ids"]), d["rows"][0]["texts"][-1], d["rows"][1]["texts"][-1])') $(wj '[t["text"] for t in d["texts"] if "bar panel" in t["text"]]')"
+  wv $H/ipc.sh askSelect r2d2/q1 >/dev/null; wk -k Return; waitask; sleep 0.5
+  b=$(wv av 'print(d["reading"], d["answer"]["format"], d["answer"]["text"])')
+  wk -k Escape; g=$(canaries); wv $H/ipc.sh askSelect q5 >/dev/null; wk -k Return; waitask; sleep 1
+  c="$(($(canaries) - g)) $(wv av 'print(d["answer"]["format"])')"; wk -k Escape
+  check "asks-in-window: the third section lists both hosts' asks, the host on each row, and no line sends them to the bar panel" \
+    "$a" "2 True q1 r2d2/q1 q3 q4 q2 q5 r2d2/q3 pneuma r2d2 []"
+  check "asks-in-window: Return reads r2d2's q1 there, its markdown rendered; q5's images load nothing; Esc closes the reader, not the window" \
+    "$b | $c $(wv av 'print(d["reading"] or "-")') $(wj 'd["visible"]')" "r2d2/q1 3 It is green on r2d2. | 0 3 - True"
+fi
+
+if want ask-starts-at-pneuma; then
+  afix; toasks; wk n
+  a="$(wv av 'print(d["to"], d["field"]["focus"])') [$(wv text 'to pneuma-O')]"
+  wk -k Tab; wk -k Escape; toasks; b=$(wv av 'print(d["to"])'); shut
+  openp; k n; c=$(av 'print(d["to"], d["field"]["focus"])'); $H/key.sh -k Escape; $H/ipc.sh close
+  check "ask-starts-at-pneuma: n in the window gives the field the keys, its frame saying to pneuma-O; after a Tab there, closed and opened again, it is to pneuma; so in the panel" \
+    "$a | $b | $c" "pneuma True [to pneuma-O] | pneuma | pneuma True"
+fi
+
+if want ask-ids-per-host; then
+  afix; toasks; gmark
+  wv $H/ipc.sh askSelect r2d2/q1 >/dev/null; wk -k Return; waitask
+  a="$(wv av 'print(d["sel"], d["reading"], "Is the r2d2 sample plot blue too?" in d["texts"])') $(tail -n +$((GMARK + 1)) $S/fake/gets.log | grep -c '/api/ask?id=q1') $(tail -n +$((PGMARK + 1)) $P/gets.log | grep -c '/api/ask')"
+  wk -k Escape
+  check "ask-ids-per-host: r2d2's q1 is selected, opened and fetched as r2d2's, not pneuma's q1" "$a" "r2d2/q1 r2d2/q1 True 1 0"
+  check "ask-ids-per-host: its read mark is r2d2's: pneuma's q1 keeps its dot" "$(dots) $(jq -c keys "$RF")" 'q1 q4 q2 q5 ["r2d2/q1"]'
+fi
+
+if want old-read-marks-kept; then
+  afix "$(jq -c '[.asks[] | select(.id == "q1" or .id == "q4") | {key: .id, value: .answers[-1].at}] | from_entries' $P/fixture_asks.json)"
+  toasks; a=$(dots)
+  wv $H/ipc.sh askSelect q2 >/dev/null; wk -k Return; waitask; wk -k Escape
+  check "old-read-marks-kept: marks of before (q1, q4) count as pneuma's; r2d2's q1, answered at the same time, is unread; reading pneuma's q2 keeps them, bare" \
+    "$a | $(jq -c keys "$RF")" 'r2d2/q1 q2 q5 | ["q1","q2","q4"]'
+fi
+
+if want follow-up-prefix; then
+  afix; toasks
+  wv $H/ipc.sh askSelect q3 >/dev/null; wk f
+  a="[$(wv av 'print(d["field"]["text"])')] $(wv av 'print(d["field"]["focus"], d["to"])')"
+  wk 'check it'; wk -k Escape; wk h; wv ssel pneuma/$KLOCAL; wk f
+  a="$a | $(wj 'd["section"]') [$(wv av 'print(d["field"]["text"])')]"; wk -k Escape; shut
+  openp; k l; k l; $H/ipc.sh askSelect q2 >/dev/null; k f; b="[$(av 'print(d["field"]["text"])')]"
+  $H/key.sh -k Escape; k h; ssel pneuma/$KLOCAL; k f; b="$b $(st tab) [$(av 'print(d["field"]["text"])')]"
+  check "follow-up-prefix: f on pneuma's q3 in the window gives the field the keys, to pneuma, starting About q3; f on a pneuma session replaces that start with its name" \
+    "$a" "[About q3: ] True pneuma | 2 [About sample-local: check it]"
+  check "follow-up-prefix: so in the panel, on an ask and on a session" "$b" "[About q2: check it] asks [About sample-local: check it]"
+  # Tip A: no way to address r2d2.
+  $H/key.sh -k Escape; $H/ipc.sh askSelect r2d2/q1 >/dev/null; k f; c="[$(av 'print(d["field"]["text"])')] $(av 'print(d["field"]["focus"])') [$(st note)]"
+  k h; ssel r2d2/$KWARM; k f; c="$c $(st tab) [$(st note)]"; $H/ipc.sh close
+  check "follow-up-prefix (tip A): f on r2d2's q1 or an r2d2 session writes nothing, keeps the keys, and says asks to r2d2 come later" \
+    "$c" "[About sample-local: check it] False [Asks to r2d2 come later.] sessions [Asks to r2d2 come later.]"
+fi
+
+if want follow-up-sends-nothing; then
+  afix; toasks; mark; pmark
+  wv $H/ipc.sh askSelect q1 >/dev/null; wk f; sleep 1
+  wk -k Escape; wk h; wv ssel pneuma/$KLOCAL; wk f; sleep 1
+  check "follow-up-sends-nothing: f on an ask, then on a session, posts nothing to either host; the field holds the start, with the keys" \
+    "$(since | grep -c .) $(psince | grep -c .) [$(wv av 'print(d["field"]["text"])')] $(wv av 'print(d["field"]["focus"])')" "0 0 [About sample-local: ] True"
+  wk -k Escape
+fi
+
+if want ask-same-both-views; then
+  # The panel's field has the ask: the window reads its text, its field off, naming the panel; its Return sends nothing.
+  afix; toasks; openp; k n; k 'from the panel'; pmark
+  a="[$(wv av 'print(d["field"]["text"])')] $(wv av 'print(d["field"]["enabled"])') [$(wv text 'Being written in')] $(claims)"
+  wv $H/ipc.sh askSend; sleep 1; a="$a $(psince | grep -c /api/ask)"
+  $H/key.sh -k Escape; $H/ipc.sh close
+  # The window's ask in flight: the open panel names the window, and its Return sends nothing; once sent, both fields are empty.
+  toasks; wk n; wk -k End; wk ' and the window'; pmode slow-post; wk -k Return; sleep 0.5
+  openp; k l; k l; b="[$(text 'Being written in')] $(av 'print(d["field"]["enabled"])')"; $H/ipc.sh askSend; pidle; pmode ok; sleep 0.5
+  b="$b $(psince | grep -c /api/ask) $(psince | grep /api/ask | head -1 | python3 -c 'import json,sys; print(json.loads(json.loads(sys.stdin.readline())["body"])["text"])') [$(av 'print(d["field"]["text"])')] [$(wv av 'print(d["field"]["text"])')]"
+  $H/ipc.sh close
+  check "ask-same-both-views: while the panel's field has the ask, the window shows its text and where, its field off, and its Return sends nothing" \
+    "$a" '[from the panel] False [Being written in the panel on QLAPTOP] ["ask the panel on QLAPTOP"] 0'
+  check "ask-same-both-views: while the window's ask is posted the open panel names the window, its field off, and sends nothing; the one ask sent empties both" \
+    "$b" "[Being written in the window] False 1 from the panel and the window [] []"
+fi
+
+# ---- A notice's click, o to the terminal, and what NEEDS YOU holds (row 11).
+TL=$W/logs/terminal.log
+# clickw <payload>: the window summoned as a notice's click summons it (queue.sh notify).
+clickw() { osh shell summon $ID "$1" >/dev/null; opened; sleep 0.5; }
+tlines() { grep -c . "$TL" 2>/dev/null || echo 0; }
+tsince() { tail -n +$(($1 + 1)) "$TL" 2>/dev/null | tr '\n' ' '; }
+# gw <name>...: each session's group and word, in the shown view's sessions.
+gw() { $H/ipc.sh sessions | python3 -c 'import json,sys; d=json.load(sys.stdin); print(" | ".join(n + " " + d["groups"][d["names"].index(n)] + " " + d["words"][d["names"].index(n)] for n in sys.argv[1:]))' "$@"; }
+# cfix: the message fixtures and five more r2d2 sessions, failed, stalled or blocked, each in a role.
+cfix() {
+  python3 - "$S/fake" <<'EOF'
+import datetime, json, sys
+d = json.load(open(sys.argv[1] + "/fixture_send.json"))
+t = d["sessions"][0]
+now = datetime.datetime.now().astimezone()
+rows = [("c5-lane-failed", "lane", "failed"), ("c5-old-o", "", "stale"), ("c5-o-failed", "super", "failed"), ("c5-sub-stalled", "sub", "stale"), ("c5-lane-blocked", "lane", "input")]
+for n, (name, role, state) in enumerate(rows):
+    d["sessions"].append(t | {"key": f"00000000-0000-4000-8000-{0x301 + n:012x}", "id": f"{0x301 + n:08x}", "name": name, "role": role,
+                              "state": state, "since": (now - datetime.timedelta(minutes=10 * (n + 1))).isoformat(), "answer": None})
+json.dump(d, open(sys.argv[1] + "/fixture_c5.json", "w"))
+EOF
+  sfix fixture_c5.json
+}
+
+if want open-selects; then
+  afix; shut; mark; pmark
+  clickw '{"kind":"card","host":"r2d2","id":"u3003"}'; a="$(wj 'd["section"]') $(wv st selectedId)"
+  clickw '{"kind":"session","host":"r2d2","key":"'$KWARM'"}'; a="$a | $(wj 'd["section"]') $(wv ses 'print(d["sel"])')"
+  clickw '{"kind":"ask","host":"r2d2","id":"q3"}'; a="$a | $(wj 'd["section"]') $(wv av 'print(d["sel"], d["reading"] or "-", d["field"]["focus"])')"
+  clickw '{"kind":"sessions"}'; a="$a | $(wj 'd["section"]')"
+  check "open-selects: a notice's click opens the window, closed or open, on its card, session or ask, selected; the limit's on the sessions" \
+    "$a" "0 u3003 | 1 r2d2/$KWARM | 2 r2d2/q3 - False | 1"
+  check "open-selects: and does nothing else: nothing posted, one window" "$(since | grep -c .) $(psince | grep -c .) $(clients Queue)" "0 0 1"
+fi
+
+if want open-bad-ignored; then
+  afix; fresh; wk l; wv ssel r2d2/$KCOLD; mark
+  for p in 'not json' 'null' '[1]' '{"kind":"card","host":"evil","id":"u3003"}' '{"kind":"card","host":"r2d2","id":"u3003; touch x"}' \
+    '{"kind":"session","host":"r2d2","key":"'$KWARM'x"}' '{"kind":"ask","host":"r2d2","id":["q3"]}' '{"kind":"run","host":"r2d2","id":"u3003"}'; do
+    clickw "$p"
+  done
+  check "open-bad-ignored: an item not JSON, of another host or kind, of another shape or failing its pattern changes nothing: section, selection, no word" \
+    "$(wj 'd["section"]') $(wv ses 'print(d["sel"])') [$(wv st note)] $(since | grep -c .)" "1 r2d2/$KCOLD [] 0"
+fi
+
+if want open-settled-says-so; then
+  afix; fresh; c=$(wv st selectedId); wk l; wv ssel r2d2/$KCOLD; wk l; q=$(wv av 'print(d["sel"])'); wk h
+  clickw '{"kind":"card","host":"r2d2","id":"u3999"}'; a="$(wj 'd["section"]') $([[ $(wv st selectedId) == "$c" ]] && echo kept) [$(wv st note)]"
+  clickw '{"kind":"session","host":"pneuma","key":"'$KWARM'"}'; a="$a | $(wj 'd["section"]') $(wv ses 'print(d["sel"])') [$(wv st note)]"
+  clickw '{"kind":"ask","host":"pneuma","id":"q9"}'; a="$a | $(wj 'd["section"]') $([[ $(wv av 'print(d["sel"])') == "$q" ]] && echo kept) [$(wv st note)]"
+  check "open-settled-says-so: a card, session or ask no longer listed: its section opens, keeping its selection, and says so" \
+    "$a" "0 kept [u3999 is no longer listed.] | 1 r2d2/$KCOLD [That session is no longer listed.] | 2 kept [q9 is no longer listed.]"
+fi
+
+if want open-closes-reader; then
+  afix; fresh; wk l; wv ssel r2d2/$KWARM; wk -k Return; waitread
+  clickw '{"kind":"session","host":"r2d2","key":"'$KCOLD'"}'; a="$(wv ses 'print(d["sel"])') $(wv rd 'print(d["open"])')"
+  wk l; wv $H/ipc.sh askSelect r2d2/q1 >/dev/null; wk -k Return; waitask
+  clickw '{"kind":"ask","host":"pneuma","id":"q2"}'; a="$a | $(wv av 'print(d["sel"], d["reading"] or "-")')"
+  check "open-closes-reader: a click on another session or ask closes the reader open on the first, so the keys act on the one shown" \
+    "$a" "r2d2/$KCOLD False | q2 -"
+fi
+
+if want terminal-args; then
+  afix; fresh; wk l; n=$(tlines)
+  wv ssel r2d2/$KWARM; wk o; sleep 0.8; wv ssel pneuma/$KLOCAL; wk o; sleep 0.8
+  a="$(tsince "$n")$(wj 'd["visible"]')"; shut
+  openps; ssel r2d2/$KCOLD; n=$(tlines); k o; sleep 0.8; b="$(tsince "$n")$(st opened)"
+  check "terminal-args: o on a session in the window brings the drop-down terminal up on its tab, r2d2's or pneuma's; the window stays" \
+    "$a" "agents-dropdown[show] agent-board[open][r2d2/000000c9][sample-warm] agents-dropdown[show] agent-board[open][pneuma/000000cf][sample-local] True"
+  check "terminal-args: so in the panel's sessions, and the panel closes" "$b" "agents-dropdown[show] agent-board[open][r2d2/000000ca][sample-cold] False"
+fi
+
+if want o-refused-not-running; then
+  # sample-cold stopped, sample-warm done, sample-new a failed lane: the board's attach would resume each.
+  python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); to={"sample-cold": {"state": "stopped"}, "sample-warm": {"state": "done"}, "sample-new": {"state": "failed", "role": "lane"}}; [s.update(to[s["name"]]) for s in d["sessions"] if s["name"] in to]; json.dump(d, open(sys.argv[2], "w"))' $S/fake/fixture_send.json $S/fake/fixture_send_ended.json
+  sfix fixture_send_ended.json; fresh; wk l; n=$(tlines)
+  wv ssel r2d2/$KCOLD; wk o; sleep 0.8; a="$(tsince "$n" | grep -c .) [$(wv st note)]"
+  wv ssel r2d2/$KWARM; wk o; sleep 0.8; a="$a $(tsince "$n" | grep -c .) [$(wv st note)]"
+  wv ssel r2d2/00000000-0000-4000-8000-0000000000cb; wk o; sleep 0.8; a="$a $(tsince "$n" | grep -c .) [$(wv st note)]"
+  wv ssel pneuma/$KLOCAL; wk o; sleep 0.8; a="$a | $(tsince "$n")$(wj 'd["visible"]')"; shut
+  openps; ssel r2d2/$KCOLD; n=$(tlines); k o; sleep 0.8; b="$(tsince "$n" | grep -c .) $(st opened) [$(st note)]"; $H/ipc.sh close
+  # Where the reader or the narrow list hides the detail, the bottom strip shows why; beside the detail, only the detail does.
+  fresh; wk l; wv ssel r2d2/$KWARM; wk -k Return; waitread; wk o; sleep 0.3; c="$(spane) [$(wv $H/ipc.sh sessionPanes | jq -r .note)]"
+  wk -k Escape; c="$c $(spane) [$(wv $H/ipc.sh sessionPanes | jq -r .note)]"
+  fresh; tile; wk l; wv ssel r2d2/$KCOLD; wk o; sleep 0.3; c="$c $(spane) [$(wv $H/ipc.sh sessionPanes | jq -r .note)]"; undecoy
+  check "o-refused-not-running: o refused in the reader or the narrow list says why in the bottom strip" \
+    "$c" "reader [sample-warm is not running; o opens only a running session] both [] list [sample-cold is not running; o opens only a running session]"
+  check "o-refused-not-running: o on a stopped, a done or a failed session raises no terminal and says why; on a running one it still does" \
+    "$a" "0 [sample-cold is not running; o opens only a running session] 0 [sample-warm is not running; o opens only a running session] 0 [sample-new is not running; o opens only a running session] | agents-dropdown[show] agent-board[open][pneuma/000000cf][sample-local] True"
+  check "o-refused-not-running: so in the panel, which stays open" "$b" "0 True [sample-cold is not running; o opens only a running session]"
+fi
+
+if want changed-no-f-o; then
+  # A poll that drops the selected sample-cold puts another session under the selection.
+  python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); d["sessions"]=[s for s in d["sessions"] if s["name"] != "sample-cold"]; json.dump(d, open(sys.argv[2], "w"))' $S/fake/fixture_send.json $S/fake/fixture_send_nocold.json
+  nocold() { load fixture_send_nocold.json; $H/ipc.sh refresh; for _ in $(seq 20); do [[ $($1 ses 'print(d["sel"])') != "r2d2/$KCOLD" ]] && break; sleep 0.25; done; }
+  sfix; fresh; wk l; wv ssel r2d2/$KCOLD; nocold wv; n=$(tlines); wk o; sleep 0.8; wk f; sleep 0.3
+  a="$(tsince "$n" | grep -c .) $(wj 'd["section"]') [$(wv st note)]"; shut
+  sfix; openps; ssel r2d2/$KCOLD; nocold; n=$(tlines); k o; sleep 0.8; k f; sleep 0.3
+  b="$(tsince "$n" | grep -c .) $(st opened) $(st tab) [$(st note)]"; $H/ipc.sh close
+  check "changed-no-f-o: on a session a poll put under the selection, o raises no terminal and f opens no ask field; the window says so" \
+    "$a" "0 1 [The session changed. Read it again.]"
+  check "changed-no-f-o: so in the panel, which stays open" "$b" "0 True sessions [The session changed. Read it again.]"
+fi
+
+if want o-in-field-types; then
+  afix; fresh; wk l; wv ssel r2d2/$KWARM; n=$(tlines)
+  wk m; wk o; a="[$(wv sfld 'print(d["text"])')]"; wk -k Escape
+  wk n; wk o; a="$a [$(wv av 'print(d["field"]["text"])')]"; wk -k Escape; sleep 0.8
+  check "o-in-field-types: o in a session's message field or in the ask field types an o and raises no terminal" "$a $(tsince "$n" | grep -c .)" "[o] [o] 0"
+fi
+
+if want failed-lane-not-needing; then
+  cfix; fresh; wk l
+  check "failed-lane-not-needing: a failed lane moves to FINISHED, keeping its word" "$(wv gw c5-lane-failed)" "c5-lane-failed FINISHED FAILED"
+fi
+
+if want replaced-o-not-needing; then
+  cfix; fresh; wk l
+  check "replaced-o-not-needing: a stalled session with no role, an O that was replaced, moves to FINISHED, keeping its word" "$(wv gw c5-old-o)" "c5-old-o FINISHED STALLED"
+fi
+
+if want failed-o-needs-you; then
+  cfix; fresh; wk l
+  check "failed-o-needs-you: a failed super-O and a stalled sub-O stay in NEEDS YOU" "$(wv gw c5-o-failed c5-sub-stalled)" "c5-o-failed NEEDS YOU FAILED | c5-sub-stalled NEEDS YOU STALLED"
+fi
+
+if want blocked-lane-needs-you; then
+  cfix; fresh; wk l; a="$(wv gw c5-lane-blocked sample-limit) $(wv ses 'print(d["needYou"])')"; shut
+  openps; b="$(gw c5-lane-failed c5-lane-blocked) $(ses 'print(d["needYou"])')"; $H/ipc.sh close
+  check "blocked-lane-needs-you: a blocked lane and one at the limit stay in NEEDS YOU; five need the user" "$a" "c5-lane-blocked NEEDS YOU BLOCKED | sample-limit NEEDS YOU LIMIT 5"
+  check "blocked-lane-needs-you: so in the panel" "$b" "c5-lane-failed FINISHED FAILED | c5-lane-blocked NEEDS YOU BLOCKED 5"
+fi
+
+if want asks-shots; then
+  # The asks section: wide with an answer rendered and the field addressed; in a half-width tile the list, an answer and the field; the panel's tab.
+  afix; toasks; wv $H/ipc.sh askSelect r2d2/q1 >/dev/null; log "    shot $($H/shot.sh asks-wide)"
+  wk -k Return; waitask; sleep 0.5; log "    shot $($H/shot.sh asks-reader)"
+  wk -k Escape; wv $H/ipc.sh askSelect q3 >/dev/null; wk f; wk 'check it'; sleep 0.3; log "    shot $($H/shot.sh asks-field)"
+  wk -k Escape; tile; log "    shot $($H/shot.sh asks-narrow-list)"
+  wv $H/ipc.sh askSelect q1 >/dev/null; wk -k Return; waitask; sleep 0.5; log "    shot $($H/shot.sh asks-narrow-reader)"
+  wk -k Escape; wk f; sleep 0.3; log "    shot $($H/shot.sh asks-narrow-field)"
+  c=$(wv clipped); wk -k Escape; undecoy; shut
+  openp; k l; k l; sleep 0.5; log "    shot $($H/shot.sh asks-panel)"; $H/ipc.sh close
+  check "asks-shots: seven shots taken, nothing cut in the narrow field" "$(find "$W/shots" -name '*asks-*.png' | grep -c .) $c" "7 []"
+fi
+
+if want needs-you-shots; then
+  # NEEDS YOU with both hosts' sessions: the window wide and in a half-width tile, and the panel's tab.
+  mode ok; pmode ok; load fixture_sessions.json; pload fixture_sessions_pneuma.json; $H/ipc.sh refresh; sleep 2
+  fresh; wk l; sleep 0.5; log "    shot $($H/shot.sh needs-you-wide)"
+  tile; log "    shot $($H/shot.sh needs-you-narrow)"; undecoy; shut
+  openps; sleep 0.5; log "    shot $($H/shot.sh needs-you-panel)"; $H/ipc.sh close
+  check "needs-you-shots: three shots taken" "$(find "$W/shots" -name '*needs-you-*.png' | grep -c .)" 3
 fi
 
 shut

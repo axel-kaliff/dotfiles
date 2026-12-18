@@ -50,7 +50,6 @@ BarWidget {
   // Where a toast click lands.
   IpcHandler {
     target: "pneuma.orchestrator"
-    function goRemote(id: string, name: string): void { root.close(); needs.goRemote(id, name) }
     function goLocal(session: string, paneId: string): void { root.close(); needs.goLocal(session, paneId) }
   }
 

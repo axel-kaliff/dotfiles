@@ -2,7 +2,7 @@
 
 Run a request suite from anywhere: `bash tests/hosts.sh` (also `headers.sh`, `dry.sh`, `contract.sh`,
 `sessions.sh`, `send.sh`, `ask.sh`, `notify.sh`, `private.sh`, `qml.sh`); each exits 1 on any FAIL. Notices go to a
-`notify-send` stub, never the desktop. `ask.sh` needs `strace`.
+`omarchy-notification-send` stub, never the desktop. `ask.sh` needs `strace`.
 
 Needs hq installed at `~/.local/bin/hq` (each suite starts its own `hq dash serve` on a temp
 state dir), `python3`, `curl`, `jq`, for `hosts.sh` `unshare` with user namespaces, and for

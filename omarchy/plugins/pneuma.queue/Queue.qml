@@ -78,6 +78,11 @@ Item {
 
   function web() { Quickshell.execDetached([script, host, "web"]) }
 
+  // o on a session: the drop-down terminal on its tab, 200 ms on, once the bar
+  // panel closing with it has let go of the keyboard.
+  function terminal(id, name) { terminalTimer.argv = [script, host, "terminal", id, name]; terminalTimer.restart() }
+  Timer { id: terminalTimer; property var argv: []; interval: 200; onTriggered: Quickshell.execDetached(argv) }
+
   function refresh() {
     if (poll.running) return
     nextTryAt = Date.now()

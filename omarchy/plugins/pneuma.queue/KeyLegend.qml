@@ -13,6 +13,7 @@ Item {
   // does nothing. The queue window passes its own, one column.
   property var table: [
     ["n", "write an ask for pneuma", "write an ask for pneuma", "write an ask (Return sends it)"],
+    ["f", "", "write an ask about the session", "write an ask about the selected ask"],
     ["a", "accept: run the command, or send the answer", "", ""],
     ["r", "mark the recommended option", "", ""],
     ["r r", "", "", "ask the selected ask again"],
@@ -28,6 +29,7 @@ Item {
     ["m", "", "write a message to the session", ""],
     ["i i", "", "send its queued message now, cutting its turn", ""],
     ["x", "", "cancel its queued message", ""],
+    ["o", "", "open it in the drop-down terminal", ""],
     ["h/l", "switch tabs", "switch tabs", "switch tabs"],
     ["w", "open the web page", "open the web page", "open the web page"],
     ["t", "switch the look", "switch the look", "switch the look"],

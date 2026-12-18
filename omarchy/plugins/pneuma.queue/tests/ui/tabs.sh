@@ -72,8 +72,8 @@ before=$(eva); k t; sleep 0.6
 check "t on the sessions tab switches the look" "$(eva)" "$([[ $before == True ]] && echo False || echo True)"
 k t; sleep 0.6
 check "t again switches it back" "$(eva)" "$before"
-n=$(webs); k w; sleep 0.8
-check "w on the sessions tab: the first session's host's page (pneuma), and the panel closes" "$(webs) $(tail -1 $W/logs/xdg-open.log | grep -o 'http.*') $(st opened)" "$((n + 1)) http://127.0.0.1:8766/queue False"
+$H/key.sh $(printf -- '-k j %.0s' $(seq 8)); n=$(webs); k w; sleep 0.8
+check "w on the sessions tab: the last session's host's page (pneuma), and the panel closes" "$(webs) $(tail -1 $W/logs/xdg-open.log | grep -o 'http.*') $(st opened)" "$((n + 1)) http://127.0.0.1:8766/queue False"
 openp
 check "reopened with a card open: the queue tab" "$(tab)" queue
 n=$(webs); k w; sleep 0.8

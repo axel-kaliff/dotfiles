@@ -79,9 +79,9 @@ log "## 2. the rows"
 toasks
 check "rows-order: newest activity first (by last ask: q3 q4 q2 q1 q5)" "$(ids)" "q1 q3 q4 q2 q5"
 check "  drawn in that order" "$(av 'print(" ".join(r["id"] for r in d["rows"]))')" "q1 q3 q4 q2 q5"
-check "rows-texts: title (a first line only), time of the last ask, waiting or N answers" \
+check "rows-texts: title (a first line only), time of the last ask, waiting or N answers, the host" \
   "$(av 'print(" | ".join(r["id"] + ": " + " / ".join(r["texts"]) for r in d["rows"]))')" \
-  "q1: Why is the sample plot blue? / $(hm "$(q q1 '.asked[-1]')")  ·  1 answer | q3: Check the laptop disk / $(hm "$(q q3 '.asked[-1]')")  ·  waiting | q4: Sync the laptop notes / $(hm "$(q q4 '.asked[-1]')")  ·  1 answer  ·  waiting | q2: Rename the demo index / $(hm "$(q q2 '.asked[-1]')")  ·  2 answers | q5: <b>not bold</b> &amp; <i>not italic</i> / $(hm "$(q q5 '.asked[-1]')")  ·  1 answer"
+  "q1: Why is the sample plot blue? / $(hm "$(q q1 '.asked[-1]')")  ·  1 answer / pneuma | q3: Check the laptop disk / $(hm "$(q q3 '.asked[-1]')")  ·  waiting / pneuma | q4: Sync the laptop notes / $(hm "$(q q4 '.asked[-1]')")  ·  1 answer  ·  waiting / pneuma | q2: Rename the demo index / $(hm "$(q q2 '.asked[-1]')")  ·  2 answers / pneuma | q5: <b>not bold</b> &amp; <i>not italic</i> / $(hm "$(q q5 '.asked[-1]')")  ·  1 answer / pneuma"
 check "  q5's markup as plain text (0)" "$($H/ipc.sh textInfo '<b>not bold' | jq -r .format)" 0
 check "unread-dots: on answered q1 q4 q2 q5, not on waiting q3" "$(av 'print(" ".join(r["id"] for r in d["rows"] if r["dot"]))')" "q1 q4 q2 q5"
 check "the first row selected, the keys with the panel, the field empty" "$(av 'print(d["sel"])') $(keys) [$(field)]" "q1 panel []"

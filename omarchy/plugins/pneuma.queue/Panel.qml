@@ -122,13 +122,11 @@ Panel {
   }
 
   function say(text) { queueView.say(text) }
-  function handBack() { queueView.handBack() }
   function focusKeys() { queueView.focusKeys() }
 
   // A server timestamp (2026-12-10T21:00:05.123456+01:00) in ms.
   function stamp(t) { return Store.stamp(t) }
   function clock(t) { return queueView.clock(t) }
-  function dayClock(ms) { return queueView.dayClock(ms) }
   function age(created) { return queueView.age(created) }
 
   Instantiator {
@@ -136,13 +134,6 @@ Panel {
     delegate: Connections {
       required property var modelData
       target: modelData
-      function onAskPosted(again, ok, unsure, message) {
-        if (root.typedOff) guard.typedTimer.restart()
-        if (!asksView.posting) return
-        if (ok) herald.show(again !== "" ? "Asked " + again + " again on pneuma" : "Ask sent to pneuma")
-        asksView.posted(again, ok, unsure, message)
-      }
-      function onAskFetched(id, ok, reply) { asksView.fetched(id, ok, reply) }
       function onRunsEnded(ended) {
         if (root.opened) root.announce(ended)
         else root.unheralded = root.unheralded.concat(ended)
@@ -190,7 +181,7 @@ Panel {
       onCloseRequested: {
         if (root.legend) root.legend = false
         else if (root.tab === 1 && sessionsView.reading !== null) sessionsView.closeReader()
-        else if (root.tab === 2 && asksView.readingId !== "") asksView.closeReader()
+        else if (root.tab === 2 && asksView.readingKey !== "") asksView.closeReader()
         else if (root.tab === 0 && root.cards.length === 0 && root.selectedId !== "") root.selectedId = ""
         else root.close()
       }
@@ -222,7 +213,7 @@ Panel {
       Keys.onSpacePressed: function (event) {
         if (root.lost || root.typedOff || root.legend) event.accepted = false
         else if (root.tab === 1 && sessionsView.reading !== null) sessionsView.turn(1)
-        else if (root.tab === 2 && asksView.readingId !== "") asksView.turn(1)
+        else if (root.tab === 2 && asksView.readingKey !== "") asksView.turn(1)
         else event.accepted = false
       }
       onTabRequested: if (!root.legend && root.tab === 0) queueView.write()
@@ -238,6 +229,14 @@ Panel {
         if (text === "n") { root.nHeld = true; root.tab = 2; asksView.focusField(); return }
         // e, on any tab: the queue window, in the panel's place.
         if (text === "e") { Store.openWindow(); root.close(); return }
+        // f on a session: the asks tab, its field starting an ask about it.
+        if (text === "f" && root.tab === 1) {
+          var s = sessionsView.chosen()
+          if (s !== null && asksView.addressable(s.host)) { root.tab = 2; asksView.followUp(sessionsView.label(s)) }
+          return
+        }
+        // o on a session: the drop-down terminal on its tab, in the panel's place.
+        if (text === "o" && root.tab === 1) { if (sessionsView.terminal()) root.close(); return }
         // The queue's keys act on the queue tab only, the readers' on their tabs; w and t on all.
         if (root.tab === 1 && text !== "w" && text !== "t") { sessionsView.key(text); return }
         if (root.tab === 2 && text !== "w" && text !== "t") {
@@ -497,8 +496,9 @@ Panel {
           id: asksView
           visible: root.tab === 2
           anchors.fill: parent
-          panel: root
+          cardView: queueView
           ink: tones
+          onHeralded: function (words) { herald.show(words) }
         }
 
         KeyLegend {

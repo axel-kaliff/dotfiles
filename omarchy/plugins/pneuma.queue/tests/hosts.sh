@@ -104,9 +104,9 @@ NS=$T/ns
 mkdir -p "$NS/home/.local/bin"
 printf '#!/bin/bash\n# Test stub for ssh: ignores the options and host, runs the remote command here,\n# and keeps its arguments and that command.\nprintf "%%s\\n" "$*" >>%q\ntee -a %q | bash -s\n' \
   "$NS/ssh-argv.log" "$NS/ssh-script.log" >"$NS/home/.local/bin/ssh"
-printf '#!/bin/sh\n# Test stub for notify-send: the notices of the polls here never reach the desktop.\n' >"$NS/home/.local/bin/notify-send"
-chmod +x "$NS/home/.local/bin/ssh" "$NS/home/.local/bin/notify-send"
-for stub in ssh notify-send; do
+printf '#!/bin/sh\n# Test stub for omarchy-notification-send: the notices of the polls here never reach the desktop.\n' >"$NS/home/.local/bin/omarchy-notification-send"
+chmod +x "$NS/home/.local/bin/ssh" "$NS/home/.local/bin/omarchy-notification-send"
+for stub in ssh omarchy-notification-send; do
   [[ $(env PATH="$NS/home/.local/bin:$PATH" bash -c "command -v $stub") == "$NS/home/.local/bin/$stub" ]] || { echo "ABORT: the $stub stub is not first on PATH"; exit 1; }
 done
 isolated() {

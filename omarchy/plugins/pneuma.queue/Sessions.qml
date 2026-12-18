@@ -2,7 +2,6 @@ import QtQuick
 import QtQuick.Controls as QQC
 import Quickshell
 import qs.Commons
-import "Markdown.js" as Markdown
 
 // The sessions of a view, the panel's tab (Panel.qml) or the window's section:
 // both hosts' Claude Code sessions in one list, grouped by what they need from
@@ -19,14 +18,8 @@ Item {
   required property QueueView cardView
   property Tones ink
   readonly property Guard guard: cardView.guard
-  // The window's reader renders an answer's markdown (Markdown.js); R shows it as written.
+  // The window's reader renders an answer's markdown (AnswerText.qml); R shows it as written.
   property bool markdown: false
-  property bool raw: false
-  // R: the reader's text is empty while its format switches, as Qt parses the
-  // text it holds in the new format at once: an answer as written, parsed as
-  // markdown, would load its images.
-  property bool switching: false
-  function toggleRaw() { switching = true; raw = !raw; switching = false }
   // Too narrow for two panes (the window in a half-width tile): one at a
   // time, the list or the session Return opened from it.
   property bool narrow: false
@@ -101,17 +94,24 @@ Item {
     stopped: { word: "stopped", group: 3, tone: "ash" }
   })
   readonly property var groups: ["NEEDS YOU", "WORKING", "IDLE", "FINISHED"]
+  // A row's group: a failed or stalled session needs the user only while it is
+  // a super or sub orchestrator; any other is FINISHED, keeping its word.
+  function group(s) {
+    var gone = (s.state === "failed" || s.state === "stale") && s.role !== "super" && s.role !== "sub"
+    return gone ? 3 : states[s.state].group
+  }
 
   // Both hosts' sessions by group: NEEDS YOU waiting longest first, WORKING and
-  // IDLE by name, FINISHED unread first, then newest answer first.
+  // IDLE by name, FINISHED unread first, then newest answer first, then by name.
   readonly property var rows: Store.sessions().sort(function (a, b) {
-    var g = root.states[a.state].group, h = root.states[b.state].group
+    var g = root.group(a), h = root.group(b)
     if (g !== h) return g - h
     if (g === 0) return Store.stamp(a.since) - Store.stamp(b.since)
     if (g === 3) return (root.unread(b) - root.unread(a)) || (root.answerTime(b) - root.answerTime(a))
+      || root.label(a).localeCompare(root.label(b))
     return root.label(a).localeCompare(root.label(b))
   })
-  readonly property int needYou: rows.filter(function (s) { return root.states[s.state].group === 0 }).length
+  readonly property int needYou: rows.filter(function (s) { return root.group(s) === 0 }).length
   // Each host's accounts, r2d2's first, each with its host.
   readonly property var quota: Store.queues.reduce(function (all, q) {
     return all.concat(q.quota.map(function (a) { return Object.assign({ host: q.host }, a) }))
@@ -382,6 +382,20 @@ Item {
   // m gives the message field the keys; the reader's letters: b, g and G the
   // top and the end, y copies the whole text as written, R (markdown) shows
   // it as written or rendered. The narrow list takes none.
+  // o: the drop-down terminal on the selected session's tab; whether there was one.
+  // Not on a done, stopped or failed session: the board would resume it (claude attach).
+  function terminal() {
+    var s = chosen()
+    if (s === null) return false
+    if (s.state === "done" || s.state === "stopped" || s.state === "failed") { cardView.say(label(s) + " is not running; o opens only a running session"); return false }
+    queueOf(s).terminal(s.id, label(s))
+    return true
+  }
+  // The selected session if the user chose it; else null, saying so when a poll put it under the selection.
+  function chosen() {
+    if (changed) { sayChanged(); return null }
+    return session
+  }
   function key(text) {
     if (listOnly) return
     if (text === "m") focusField()
@@ -391,7 +405,7 @@ Item {
     else if (text === "g") scrollTo(0)
     else if (text === "G") scrollTo(answerView.contentHeight)
     else if (text === "y" && root.reply !== null) Quickshell.clipboardText = answer
-    else if (text === "R" && markdown) toggleRaw()
+    else if (text === "R" && markdown) answerText.toggleRaw()
   }
 
   // ----------------------------------------------------------------- view
@@ -427,6 +441,7 @@ Item {
           required property int index
           readonly property string rowKey: root.keyOf(modelData)
           readonly property var look: root.states[modelData.state]
+          readonly property int group: root.group(modelData)
           readonly property bool selected: rowKey === root.selectedKey
           // Selected with an answer: the chip that reads it stands in for the
           // cells, all of which the detail beside the list shows.
@@ -435,11 +450,11 @@ Item {
 
           // A group's name above its first row, so it scrolls with its rows.
           Text {
-            visible: row.index === 0 || root.states[root.rows[row.index - 1].state].group !== row.look.group
+            visible: row.index === 0 || root.group(root.rows[row.index - 1]) !== row.group
             height: Style.space(24)
             verticalAlignment: Text.AlignBottom
             bottomPadding: Style.space(5)
-            text: root.groups[row.look.group]
+            text: root.groups[row.group]
             color: root.ink.ash
             font.family: root.ink.serif
             font.pixelSize: Style.font.caption
@@ -467,7 +482,7 @@ Item {
             opacity: root.stale(row.modelData) ? 0.6 : 1
 
             Rectangle {
-              visible: row.look.group === 0
+              visible: row.group === 0
               x: 1; y: 1
               width: root.ink.eva ? 6 : 3
               height: parent.height - 2
@@ -510,7 +525,7 @@ Item {
                 visible: !row.offers
                 width: Style.space(28)
                 horizontalAlignment: Text.AlignRight
-                text: root.cardView.age(row.look.group === 0 ? row.modelData.since : row.modelData.started)
+                text: root.cardView.age(row.group === 0 ? row.modelData.since : row.modelData.started)
               }
               Cell { visible: !row.offers; width: Style.space(32); horizontalAlignment: Text.AlignRight; text: root.context(row.modelData) }
               Cell {
@@ -631,7 +646,7 @@ Item {
           spacing: Style.space(16)
           Text {
             text: root.session ? root.word(root.session) + (root.stale(root.session) ? "?" : "")
-              + (root.states[root.session.state].group === 0 ? " " + root.cardView.age(root.session.since) : "") : ""
+              + (root.group(root.session) === 0 ? " " + root.cardView.age(root.session.since) : "") : ""
             color: root.session ? root.ink[root.states[root.session.state].tone] : root.ink.ash
             font.family: root.ink.serif
             font.pixelSize: Style.font.body
@@ -1028,28 +1043,12 @@ Item {
         boundsBehavior: Flickable.StopAtBounds
         QQC.ScrollBar.vertical: Scroll { ink: root.ink }
 
-        TextEdit {
+        AnswerText {
           id: answerText
           width: answerView.width - Style.space(10)
-          readOnly: true
-          selectByMouse: true
-          textFormat: root.markdown && !root.raw ? TextEdit.MarkdownText : TextEdit.PlainText
-          wrapMode: TextEdit.Wrap
-          text: root.switching ? "" : root.markdown && !root.raw ? Markdown.escape(root.answer) : root.answer
-          color: root.ink.text
-          selectionColor: root.ink.alpha(root.ink.gold, 0.35)
-          font.family: root.ink.mono
-          font.pixelSize: Style.font.body
-          // In the window, a click on an address copies it as shown; nothing opens or fetches it.
-          TapHandler {
-            enabled: root.markdown && !root.raw
-            onTapped: function (point) {
-              var p = answerText.positionAt(point.position.x, point.position.y)
-              if (point.position.x < answerText.positionToRectangle(p).x) p--
-              var url = Markdown.urlAt(answerText.getText(0, answerText.length), p)
-              if (url !== "") Quickshell.clipboardText = url
-            }
-          }
+          ink: root.ink
+          answer: root.answer
+          markdown: root.markdown
         }
       }
       Text {
@@ -1078,7 +1077,7 @@ Item {
         anchors.bottom: parent.bottom
         text: root.fieldFocus ? "Return send  ·  Shift+Return new line  ·  Esc keys"
           : (root.canSend(root.session) && !root.heldElsewhere ? "m message  ·  " : "") + "j/k line  ·  Space/b page  ·  g/G top/end  ·  y copy all  ·  "
-            + (root.markdown ? (root.raw ? "R rendered  ·  " : "R as written  ·  ") : "") + "Esc back  ·  ? keys"
+            + (root.markdown ? (answerText.raw ? "R rendered  ·  " : "R as written  ·  ") : "") + "Esc back  ·  ? keys"
         color: root.ink.ash
         font.family: root.ink.mono
         font.pixelSize: Style.font.caption
@@ -1144,7 +1143,7 @@ Item {
     rightPadding: Style.space(16)
     bottomPadding: Style.space(10)
     spacing: Style.space(4)
-    visible: root.quota.length > 0 || root.listErrors !== ""
+    visible: root.quota.length > 0 || root.listErrors !== "" || stripNote.text !== ""
 
     Rectangle {
       width: parent.width - Style.space(32)
@@ -1164,6 +1163,19 @@ Item {
       textFormat: Text.PlainText
       elide: Text.ElideRight
       color: root.ink.soapstone
+      font.family: root.ink.serif
+      font.pixelSize: Style.font.caption
+    }
+    // The panel's notice (say) while the reader or the narrow list hides the detail that shows it.
+    Text {
+      id: stripNote
+      objectName: "sessionNote"
+      visible: text !== ""
+      width: parent.width - Style.space(32)
+      text: detail.visible ? "" : root.cardView.note
+      textFormat: Text.PlainText
+      wrapMode: Text.Wrap
+      color: root.ink.muted
       font.family: root.ink.serif
       font.pixelSize: Style.font.caption
     }

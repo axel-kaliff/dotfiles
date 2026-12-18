@@ -56,6 +56,12 @@ qlog() { WAYLAND_DISPLAY=$NEST qs log -p $Q 2>/dev/null | grep -E "WARN|ERROR|Ty
 text() { $H/ipc.sh textInfo "$1" | python3 -c 'import json,sys; s=sys.stdin.read().strip(); print("none" if s == "none" else json.loads(s)["text"])'; }
 # like <regex> <text>: "yes" when the whole text matches, else "no: <text>".
 like() { python3 -c 'import re,sys; print("yes" if re.fullmatch(sys.argv[1], sys.argv[2]) else "no: " + sys.argv[2])' "$1" "$2"; }
+# dayclock <time>: as QueueView.dayClock writes it: HH:MM, after MM-DD when not today, after YYYY-MM-DD when not this year.
+dayclock() { python3 -c '
+import datetime, sys
+t = datetime.datetime.fromisoformat(sys.argv[1]).astimezone()
+n = datetime.datetime.now().astimezone()
+print(("" if t.date() == n.date() else t.strftime("%m-%d " if t.year == n.year else "%Y-%m-%d ")) + t.strftime("%H:%M"))' "$1"; }
 # The empty state's word in the panel's current look.
 idleword() { [[ $($H/ipc.sh theme | python3 -c 'import json,sys; print(json.load(sys.stdin).get("panel"))') == True ]] && echo STANDBY || echo 'NOTHING TO DECIDE'; }
 pmode() { echo "$1" > $P/mode; }
@@ -78,11 +84,11 @@ guard() {
     tr "\\0" " " </proc/$(cat $dir/pid)/cmdline 2>/dev/null | grep -q "fake_queue.py $dir " || { echo "ABORT: $dir's fake is not running"; exit 1; }
   done
 }
-# pfirst: pneuma's sample sessions listed, alone, before a suite loads both
+# pfirst: r2d2's sample sessions listed, alone, before a suite loads both
 # hosts'. The sessions view selects the first row of the first list to arrive
-# and keeps it when the other's comes; pneuma's first row leads the merged
+# and keeps it when the other's comes; r2d2's first row leads the merged
 # list, so the selection starts there whichever host's poll ends first.
 pfirst() {
-  mode ok; pmode ok; load fixture_empty.json; pload fixture_sessions_pneuma.json; $H/ipc.sh refresh
-  for _ in $(seq 60); do [[ $($H/ipc.sh sessions | jq '.names | length') == 2 ]] && break; sleep 0.25; done
+  mode ok; pmode ok; load fixture_sessions.json; pload fixture_empty.json; $H/ipc.sh refresh
+  for _ in $(seq 60); do [[ $($H/ipc.sh sessions | jq '.names | length') == 7 ]] && break; sleep 0.25; done
 }

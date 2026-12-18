@@ -37,6 +37,11 @@ for d in .config .local/share .local/state/omarchy; do ln -sfn "$HOME/$d" "$W/ho
 echo "{\"eva\": $([[ ${THEME:-} == eva ]] && echo true || echo false)}" >"$W/home/.local/state/pneuma/queue.json"
 printf '#!/bin/sh\necho "$(date +%%T.%%N) xdg-open $*" >>"%s/logs/xdg-open.log"\n' "$W" >"$W/home/.local/bin/xdg-open"
 chmod +x "$W/home/.local/bin/xdg-open"
+# The drop-down terminal's two scripts (queue.sh terminal): each call one line in terminal.log, its arguments in brackets.
+for f in agents-dropdown agent-board; do
+  printf '#!/bin/sh\n{ printf %%s %s; for a in "$@"; do printf "[%%s]" "$a"; done; echo; } >>"%s/logs/terminal.log"\n' "$f" "$W" >"$W/home/.local/bin/$f"
+  chmod +x "$W/home/.local/bin/$f"
+done
 # The plugins' omarchy-shell calls reach this harness's stub shell only: its
 # folder is $W/omarchy/shell, and the harness's display is the nested one.
 printf '#!/bin/sh\necho "$(date +%%T.%%N) omarchy-shell $*" >>"%s/logs/omarchy-shell.log"\nOMARCHY_PATH="%s/omarchy" exec /usr/bin/omarchy-shell "$@"\n' "$W" "$W" >"$W/home/.local/bin/omarchy-shell"
