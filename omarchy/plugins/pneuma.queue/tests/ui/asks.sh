@@ -386,7 +386,7 @@ esc
 log "## 10. the field and the receipts"
 pload fixture_asks.json; $H/ipc.sh refresh; sleep 1; toasks
 check "ask-field-names-receiver: the field's frame names pneuma-O in full" "$(text 'Ask pneuma-O')" "Ask pneuma-O"
-k n; clearfield; $H/key.sh 'First line'; $H/key.sh -M shift -k Return -m shift; $H/key.sh 'Second line'; sleep 0.3
+k n; clearfield; pmark; $H/key.sh 'First line'; $H/key.sh -M shift -k Return -m shift; $H/key.sh 'Second line'; sleep 0.3
 check "ask-field-lines: Shift+Return starts a new line in the field and sends nothing" "$(field) | $(asks_posted)" $'First line\nSecond line | 0'
 pmark; $H/key.sh -k Return; settle
 check "  Return sends both lines, once; the row's title is the first" \
