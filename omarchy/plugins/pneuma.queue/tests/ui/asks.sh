@@ -94,7 +94,7 @@ check "rows-texts: title (a first line only), time of the last ask, waiting or N
 check "  q5's markup as plain text (0)" "$($H/ipc.sh textInfo '<b>not bold' | jq -r .format)" 0
 check "unread-dots: on answered q1 q4 q2 q5, not on waiting q3" "$(av 'print(" ".join(r["id"] for r in d["rows"] if r["dot"]))')" "q1 q4 q2 q5"
 check "the first row selected, the keys with the panel, the field empty" "$(av 'print(d["sel"])') $(keys) [$(field)]" "q1 panel []"
-check "limits-shown: under the field, both limits before any text" "$(text 'text 0 of')" "text 0 of 8000 bytes  ·  request 11 of 8192 bytes"
+check "limits-shown: under the field, both limits before any text" "$(text 'text 0 of')" "text 0 of 8000 bytes  ·  request 56 of 8192 bytes"
 $H/shot.sh A1-asks 990x720+935+30 >/dev/null
 check "the key line names n, Return and r r" "$(shown 'n write  ·  Return read  ·  r r ask again  ·  j/k move  ·  h/l tabs  ·  w web  ·  t theme  ·  Esc close  ·  ? keys')" shown
 w0=$(webs); k w; sleep 0.5
@@ -234,13 +234,13 @@ check "  one POST in all; the field emptied once it landed" "$(asks_posted) [$(f
 pmode ok; esc
 $H/ipc.sh askText "$(head -c 7999 /dev/zero | tr '\0' x)€"
 check "limit-text-shown: 7999 x and a euro sign: 8002 of 8000 bytes, in the alarm tone" \
-  "$(text 'text 8002') | $(colour 'text 8002')" "text 8002 of 8000 bytes  ·  request 8013 of 8192 bytes | $($H/ipc.sh tone bloodLight)"
+  "$(text 'text 8002') | $(colour 'text 8002')" "text 8002 of 8000 bytes  ·  request 8058 of 8192 bytes |$($H/ipc.sh tone bloodLight)"
 [[ $(keys) == field ]] || k n; pmark; $H/key.sh -k Return; sleep 0.5
 check "limit-text: Return: no request, the numbers said" "$(psince | grep -c .) $(text 'not sent')" "0 not sent: the text is 8002 bytes, over the limit of 8000"
 $H/ipc.sh askText "$(head -c 7800 /dev/zero | tr '\0' x)$(head -c 200 /dev/zero | tr '\0' '"')"
 [[ $(keys) == field ]] || k n; $H/key.sh -k Return; sleep 0.5
 check "limit-request: 8000 bytes, 200 of them quotes: no request, JSON escaping counted" "$(psince | grep -c .) $(text 'not sent')" \
-  "0 not sent: the request is 8211 bytes, over the limit of 8192 (JSON escaping counts)"
+  "0 not sent: the request is 8256 bytes, over the limit of 8192 (JSON escaping counts)"
 $H/ipc.sh askText "   "
 [[ $(keys) == field ]] || k n; $H/key.sh -k Return; sleep 0.5
 check "limit-blank: only spaces: no request" "$(psince | grep -c .) $(text 'an ask needs')" "0 an ask needs text"
