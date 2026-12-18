@@ -232,7 +232,7 @@ fetch)
   remote pneuma >"$C/pneuma.json" 2>/dev/null || echo '{"tree":"super-O: none alive","sessions":[]}' >"$C/pneuma.json"
   if wait "$remote_pid"; then mv "$C/r2d2.new" "$C/r2d2.json"; echo ok >"$C/status"
   else tr '\n' ' ' <"$C/status.new" >"$C/status"; fi
-  [[ -f $C/r2d2.json ]] || echo '{"tree":"","sessions":[]}' >"$C/r2d2.json.empty"
+  [[ -f $C/r2d2.json ]] || echo '{"tree":"super-O: none alive","sessions":[]}' >"$C/r2d2.json.empty"
   jq -n --slurpfile r "$( [[ -f $C/r2d2.json ]] && echo "$C/r2d2.json" || echo "$C/r2d2.json.empty")" \
     --slurpfile p "$C/pneuma.json" --slurpfile l "$C/local.json" "$LIB $BUILD" >"$C/sessions.tmp"
   mv "$C/sessions.tmp" "$C/sessions.json"

@@ -113,4 +113,12 @@ check "opening it shows its tab and pane in agents" "$(<"$T/zellij.log")" "-s ag
 -s agents action go-to-tab-by-id 7
 -s agents action focus-pane-id terminal_3"
 check "and shows the drop-down" "$(<"$T/dropdown.log")" show
+
+printf '#!/bin/bash\necho "ssh: connect to host r2d2: No route to host" >&2\nexit 255\n' >"$T/bin/ssh"
+export XDG_RUNTIME_DIR=$T/run2
+check "a board that never reached r2d2 loads pneuma's rows and says r2d2 is unreachable" \
+  "$("$board" fetch 2>&1 || echo "fetch failed"; rows | awk -F'\t' '/^hdr\// { print $2 }'; "$board" header | sed 's/\x1b\[[0-9;]*m//g' | grep r2d2)" \
+  "Waiting over a day, or stale
+pneuma
+r2d2 unreachable. Showing pneuma only."
 exit "$fail"
