@@ -392,8 +392,8 @@ pmark; $H/key.sh -k Return; settle
 check "  Return sends both lines, once; the row's title is the first" \
   "$(asks_posted) $(bodies) $(av 'print(d["rows"][0]["texts"][0])')" '1 {"text":"First line\nSecond line","request":"<32 hex>"} First line'
 esc
-CARD=$(jq -r '.cards[0].id' "$P/fixture_pneuma.json")
-jq -s '.[0] + {cards: .[1].cards}' "$F" "$P/fixture_pneuma.json" >"$P/fixture_asks_cards.json"
+CARD=$(jq -r '.items[0].id' "$P/fixture_pneuma.json")
+jq -s '.[0] + {items: .[1].items}' "$F" "$P/fixture_pneuma.json" >"$P/fixture_asks_cards.json"
 pload fixture_asks_cards.json
 curl -s -m 5 -G --data-urlencode id=q3 --data-urlencode "text=waits for $CARD <b>x</b>" "http://127.0.0.1:18766/ctl/status" >/dev/null
 curl -s -m 5 -G --data-urlencode id=q4 --data-urlencode "text=waits for u999999" "http://127.0.0.1:18766/ctl/status" >/dev/null
