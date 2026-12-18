@@ -1,44 +1,74 @@
 import QtQuick
 import QtQuick.Controls as QQC
+import Quickshell
 import qs.Commons
 import qs.Ui
 
-// The panel's asks tab (Panel.qml): the field where the user types a task or
-// a question for pneuma's super-O, and the asks pneuma's dashboard keeps,
-// newest activity first. Return reads the selected ask: its text, then one
-// answer under a rail; [ and ] step through its answers, r r asks it again.
-// An ask is never a card. The asks' texts and answers come from the
-// dashboard: plain text only.
+// The asks (the panel's tab, the window's third section): the field where the
+// user types a task or a question for pneuma's super-O, and both hosts' asks,
+// newest activity first, the host on each row. Return reads the selected ask:
+// its text, then one answer under a rail; [ and ] step through its answers,
+// r r asks it again, f starts an ask about it. An ask is never a card. The
+// asks' texts and answers come from the dashboards: untrusted text, plain, or
+// in the window (markdown) rendered inert (AnswerText.qml).
 Item {
   id: root
 
   // The view's card view (QueueView.qml), for its clock, notice, keys and
-  // Guard.qml; the read marks are the Store's, shared with every view.
+  // Guard.qml; the field, the post in flight and the read marks are the
+  // Store's, shared with every view.
   required property QueueView cardView
   property Tones ink
+  property bool markdown: false
   readonly property Guard guard: cardView.guard
 
-  // pneuma's queue (Queue.qml): asks go to pneuma's super-O only.
-  readonly property var queue: Store.queues.filter(function (q) { return q.host === "pneuma" })[0] || null
+  // The host the field's asks go to: pneuma's super-O only, until r2d2's O reads its asks.
+  readonly property string toHost: "pneuma"
+  function queueOf(host) { return Store.queues.filter(function (q) { return q.host === host })[0] || null }
+  readonly property var queue: queueOf(toHost)
   readonly property bool usable: queue !== null && !queue.stale
   readonly property bool fieldFocus: field.activeFocus
 
   // An ask post's success, for the view's herald.
   signal heralded(string words)
+  Connections {
+    target: Store
+    function onAskSettled(view, host, again, ok, maybe, message) {
+      if (root.guard.typedOff) root.guard.typedTimer.restart()
+      if (view !== root) return
+      if (ok) root.heralded(again !== "" ? "Asked " + again + " again on " + host : "Ask sent to " + host)
+      root.posted(host, again, ok, maybe, message)
+    }
+    function onAskUnsureSettled(view, host, id) {
+      if (view !== root) return
+      root.error = ""
+      root.cardView.say(id !== "" ? host + " got the ask: " + id : host + " did not get the ask; Return sends it")
+    }
+    // Every view's field shows the one text.
+    function onAskDraftChanged() { if (field.text !== Store.askDraft) field.text = Store.askDraft }
+  }
   Instantiator {
     model: Store.queues
     delegate: Connections {
       required property var modelData
       target: modelData
-      function onAskPosted(again, ok, unsure, message) {
-        if (root.guard.typedOff) root.guard.typedTimer.restart()
-        if (!root.posting) return
-        if (ok) root.heralded(again !== "" ? "Asked " + again + " again on pneuma" : "Ask sent to pneuma")
-        root.posted(again, ok, unsure, message)
-      }
-      function onAskFetched(id, ok, reply) { root.fetched(id, ok, reply) }
+      function onAskFetched(id, ok, reply) { root.fetched(modelData.host, id, ok, reply) }
     }
   }
+
+  // ---- the claim: the field is written in one view at a time (Store.hold)
+  function viewName() { return cardView.name }
+  // Whether the ask in flight is this view's.
+  readonly property bool posting: Store.askPost !== null && Store.askPost.view === root
+  // Held while this view is open and its field has the keys or its post is in flight.
+  readonly property var holding: guard.opened && (field.activeFocus || posting) ? ["ask"] : []
+  onHoldingChanged: Store.hold(root, holding)
+  Component.onDestruction: Store.hold(root, [])
+  readonly property var holder: Store.claims["ask"] || null
+  readonly property bool heldElsewhere: holder !== null && holder !== root
+  function keyOf(a) { return a.host + "/" + a.id }
+  // A key's host and ask id.
+  function split(key) { var i = key.indexOf("/"); return { host: key.slice(0, i), id: key.slice(i + 1) } }
 
   // A server time in ms, its fraction kept: a re-ask can come in the second of an answer.
   function stamp(t) { var f = /\.\d+/.exec(t); return Store.stamp(t) + (f ? Number(f[0]) * 1000 : 0) }
@@ -49,21 +79,26 @@ Item {
   function answers(n) { return n === 1 ? "1 answer" : n + " answers" }
   function meta(a) { return cardView.dayClock(stamp(a.asked)) + "  ·  " + (a.answers === 0 ? "waiting" : answers(a.answers) + (waiting(a) ? "  ·  waiting" : "")) }
 
-  readonly property var rows: (queue ? queue.asks.slice() : []).sort(function (a, b) {
+  // Both hosts' asks, each with its host; of one time and number, pneuma's first.
+  readonly property var rows: Store.queues.reduce(function (all, q) {
+    return all.concat(q.asks.map(function (a) { return Object.assign({}, a, { host: q.host }) }))
+  }, []).sort(function (a, b) {
     return root.activity(b) - root.activity(a) || Number(b.id.slice(1)) - Number(a.id.slice(1))
+      || (a.host === b.host ? 0 : a.host === "pneuma" ? -1 : 1)
   })
 
   // --------------------------------------------------------------- unread
 
   // The answers read are the Store's (Store.qml).
-  function unread(a) { return a.answered !== "" && Store.askSeen[a.id] !== a.answered }
+  function unread(a) { return a.answered !== "" && Store.askSeen[Store.askFileKey(a.host, a.id)] !== a.answered }
   readonly property bool anyUnread: rows.some(unread)
 
   // ------------------------------------------------------------ selection
 
-  property string selectedId: ""
+  // Asks are keyed by host and id (keyOf): each host numbers its own.
+  property string selectedKey: ""
   property int lastIndex: 0
-  readonly property int sel: rows.map(function (a) { return a.id }).indexOf(selectedId)
+  readonly property int sel: rows.map(keyOf).indexOf(selectedKey)
   readonly property var ask: sel >= 0 ? rows[sel] : null
   // Set when a poll put another ask under the selection (the selected one left
   // the list, or the first came into an empty one): Return and r r act on it
@@ -90,13 +125,13 @@ Item {
   }
   function place(i) {
     lastIndex = i
-    selectedId = rows[i].id
+    selectedKey = keyOf(rows[i])
     show()
     list.positionViewAtIndex(i, ListView.Contain)
   }
   // j/k: the next or previous ask, or a line in the reader.
   function move(step) {
-    if (readingId !== "") scrollTo(readView.contentY + step * metrics.lineSpacing)
+    if (readingKey !== "") scrollTo(readView.contentY + step * metrics.lineSpacing)
     else if (rows.length > 0) select(sel < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, sel + step)))
   }
   // A new list keeps the selected ask wherever it moved, and fetches it again
@@ -109,12 +144,13 @@ Item {
       list.positionViewAtIndex(sel, ListView.Contain)
       if (record !== null && visible) {
         var last = record.answers[record.answers.length - 1]
-        if (ask.answered !== (last ? last.at : "")) queue.fetchAsk(readingId, String(root))
+        var r = split(readingKey)
+        if (ask.answered !== (last ? last.at : "")) queueOf(r.host).fetchAsk(r.id, String(root))
       }
       return
     }
-    if (readingId !== "") { closeReader(); if (guard.opened && visible) sayChanged() }
-    selectedId = ""
+    if (readingKey !== "") { closeReader(); if (guard.opened && visible) sayChanged() }
+    selectedKey = ""
     if (rows.length === 0) return
     changed = true
     place(Math.min(lastIndex, rows.length - 1))
@@ -129,32 +165,22 @@ Item {
     if (!ask) return
     if (changed) { armed = ""; sayChanged(); return }
     if (armed === "") {
-      if (Date.now() - shownAt >= 400) { armed = ask.id; armTimer.restart() }
+      if (!addressable(ask.host)) return
+      if (Date.now() - shownAt >= 400) { armed = keyOf(ask); armTimer.restart() }
       return
     }
-    var id = armed
+    var a = split(armed), q = queueOf(a.host)
     armed = ""
-    if (!usable) return
-    if (queue.asking !== "") { error = "An ask is on its way to pneuma; r r again once it lands"; return }
-    if (unsure !== null) { error = "The last ask may have reached pneuma; r r again once its list shows whether it did"; return }
+    if (q === null || q.stale) return
+    if (q.asking !== "") { error = "An ask is on its way to " + q.host + "; r r again once it lands"; return }
+    if (Store.askUnsure !== null) { error = "The last ask may have reached " + Store.askUnsure.host + "; r r again once its list shows whether it did"; return }
     error = ""
-    posting = true
-    queue.ask(id, "")
+    Store.ask(root, q, a.id, "", "")
   }
 
   // --------------------------------------------------------------- sending
 
   property string error: ""
-  // Whether the ask in flight is this panel's, not another monitor's.
-  property bool posting: false
-  // The new ask in flight's text, so its success clears only an unchanged
-  // field, and the ids of the asks listed when it began.
-  property string sentText: ""
-  property var sentIds: []
-  // A new ask whose post may have reached pneuma all the same (no reply in
-  // time, no connection), {title, listed, polls}: Return and r r send nothing
-  // until the list shows it or two good polls have not.
-  property var unsure: null
 
   // UTF-8 bytes, as the dashboard counts them.
   function bytes(s) {
@@ -174,51 +200,28 @@ Item {
   function title(text) { return Array.from(text.trim().split("\n")[0]).slice(0, 80).join("") }
 
   function send() {
-    if (!usable) return
+    if (!usable || heldElsewhere) return
     error = ""
     if (queue.asking !== "") { error = "An ask is on its way to pneuma; Return sends once it lands"; return }
-    if (unsure !== null) { error = "The last ask may have reached pneuma; Return sends once its list shows whether it did"; return }
+    if (Store.askUnsure !== null) { error = "The last ask may have reached " + Store.askUnsure.host + "; Return sends once its list shows whether it did"; return }
     if (!/\S/.test(field.text)) { error = "an ask needs text"; return }
     if (textBytes > 8000) { error = "not sent: the text is " + textBytes + " bytes, over the limit of 8000"; return }
     if (requestBytes > 8192) { error = "not sent: the request is " + requestBytes + " bytes, over the limit of 8192 (JSON escaping counts)"; return }
     // A held Return sends once: the key catcher, which has the keys after the send, takes its release.
     guard.enterHeld = true
+    Store.ask(root, queue, "", field.text, title(field.text))
     cardView.handBack()
-    sentText = field.text
-    sentIds = queue.asks.map(function (a) { return a.id })
-    posting = true
-    queue.ask("", sentText)
   }
 
-  // Queue.qml's askPosted, for a post of this view's.
-  function posted(again, ok, maybe, message) {
-    posting = false
+  // Store.qml's askSettled, for a post of this view's.
+  function posted(host, again, ok, maybe, message) {
     if (again !== "") {
       if (!ok) error = again + ": " + message
-      else if (readingId === again) queue.fetchAsk(again, String(root))
+      else if (readingKey === host + "/" + again) queueOf(host).fetchAsk(again, String(root))
       return
     }
-    if (ok) { if (field.text === sentText) field.text = ""; return }
-    if (!maybe) { error = message; return }
-    error = message + "; Return sends again once pneuma's list shows whether it did"
-    unsure = { title: title(sentText), listed: sentIds, polls: 0 }
-  }
-
-  // Each good poll settles an unsure ask: on the list (its title, on an ask
-  // not listed when the post began), or, after two polls without it, the
-  // second of which began after the post failed, not sent.
-  Connections {
-    target: root.queue
-    function onLastGoodAtChanged() {
-      if (root.unsure === null) return
-      var u = root.unsure
-      var row = root.queue.asks.filter(function (a) { return a.title === u.title && u.listed.indexOf(a.id) < 0 })[0]
-      if (!row && ++u.polls < 2) return
-      root.unsure = null
-      root.error = ""
-      if (row && field.text === root.sentText) field.text = ""
-      root.cardView.say(row ? "pneuma got the ask: " + row.id : "pneuma did not get the ask; Return sends it")
-    }
+    if (ok) return
+    error = maybe ? message + "; Return sends again once " + host + "'s list shows whether it did" : message
   }
 
   // n: the field, with the keys, over a closed reader.
@@ -226,47 +229,69 @@ Item {
     closeReader()
     if (field.enabled) field.forceActiveFocus()
   }
+  // Whether the field can address an ask to `host`; if not, says why.
+  function addressable(host) {
+    if (host === toHost) return true
+    cardView.say("Asks to r2d2 come later.")
+    return false
+  }
+  // f: the field, with the keys, starting "About <about>: " in place of any
+  // such start; it sends nothing.
+  function followUp(about) {
+    focusField()
+    if (!field.activeFocus) return
+    field.text = "About " + about + ": " + field.text.replace(/^About [^:\n]*: /, "")
+    field.cursorPosition = field.length
+  }
 
   // --------------------------------------------------------------- reader
 
   // The ask open in the reader, its record {text, asked, answers} once
   // fetched, or why the fetch failed, and the answer shown (an index into
   // answers). The question and the answer shown both come from that record.
-  property string readingId: ""
+  property string readingKey: ""
   property var record: null
   property string failure: ""
   property int version: -1
 
   // Return: opens the selected ask, or fetches it again after a failure.
   function read() {
-    if (readingId === "") {
+    if (readingKey === "") {
       if (!ask) return
       if (changed) { sayChanged(); return }
-      readingId = ask.id
+      readingKey = keyOf(ask)
     } else if (failure === "") return
     failure = ""
-    queue.fetchAsk(readingId, String(root))
+    var r = split(readingKey)
+    queueOf(r.host).fetchAsk(r.id, String(root))
   }
-  function fetched(id, ok, r) {
-    if (id !== readingId) return
+  function fetched(host, id, ok, r) {
+    if (host + "/" + id !== readingKey) return
     if (!ok) { failure = r; return }
     record = r
     version = r.answers.length - 1
-    if (version >= 0) Store.markAskRead(id, r.answers[version].at)
+    if (version >= 0) Store.markAskRead(host, id, r.answers[version].at)
   }
-  function closeReader() { readingId = ""; record = null; failure = ""; version = -1 }
+  function closeReader() { readingKey = ""; record = null; failure = ""; version = -1 }
   function scrollTo(y) { readView.contentY = Math.max(0, Math.min(readView.contentHeight - readView.height, y)) }
   // Space and b: a page down or up, keeping one line.
   function turn(step) { scrollTo(readView.contentY + step * (readView.height - metrics.lineSpacing)) }
-  // The reader's letters: [ and ] the older and newer answer, b, g and G the
-  // page up, the top and the end, y copies the answer shown.
+  // f starts an ask about the selected ask; the reader's letters: [ and ] the
+  // older and newer answer, b, g and G the page up, the top and the end, y
+  // copies the answer shown as written, R (markdown) shows it as written or rendered.
   function key(text) {
-    if (readingId === "") return
+    if (text === "f" && ask) {
+      if (changed) sayChanged()
+      else if (addressable(ask.host)) followUp(ask.id)
+      return
+    }
+    if (readingKey === "") return
     if ((text === "[" || text === "]") && version >= 0) { version = Math.max(0, Math.min(record.answers.length - 1, version + (text === "[" ? -1 : 1))); scrollTo(0) }
     else if (text === "b") turn(-1)
     else if (text === "g") scrollTo(0)
     else if (text === "G") scrollTo(readView.contentHeight)
-    else if (text === "y") { answerText.selectAll(); answerText.copy(); answerText.deselect() }
+    else if (text === "y" && answerText.answer !== "") Quickshell.clipboardText = answerText.answer
+    else if (text === "R" && markdown) answerText.toggleRaw()
   }
   // An answer's rail: which of how many, when, and the re-ask it answers, the
   // last ask after the answer before it.
@@ -289,15 +314,16 @@ Item {
   readonly property string status: queue === null ? ""
     : error !== "" ? error
     : !usable ? "Can't reach the queue on pneuma (" + queue.reason + "); asking is off until it reconnects"
-    : posting && queue.asking === "new" ? "Sending the ask to pneuma..."
-    : posting && queue.asking !== "" ? "Asking " + queue.asking + " again..."
-    : armed !== "" ? "r again asks " + armed + " again"
+    : heldElsewhere ? "Being written in " + holder.viewName()
+    : posting && Store.askPost.again === "" ? "Sending the ask to " + Store.askPost.host + "..."
+    : posting ? "Asking " + Store.askPost.again + " again..."
+    : armed !== "" ? "r again asks " + split(armed).id + " again"
     : cardView.note
 
   // ---- the field, its limits, and the asks
   Column {
     id: form
-    visible: root.readingId === ""
+    visible: root.readingKey === ""
     x: Style.space(18)
     y: Style.space(14)
     width: parent.width - Style.space(36)
@@ -306,8 +332,10 @@ Item {
     TextField {
       id: field
       width: parent.width
-      enabled: root.usable
+      enabled: root.usable && !root.heldElsewhere
+      rightPadding: toLabel.width + Style.space(20)
       placeholderText: "A task or a question for pneuma  ·  Return sends it"
+      Component.onCompleted: text = Store.askDraft
       font.family: root.ink.serif
       font.pixelSize: Style.font.title
       color: root.ink.text
@@ -320,7 +348,18 @@ Item {
         border.width: 1
         border.color: field.activeFocus ? root.ink.focus : root.ink.alpha(root.ink.border, 0.9)
       }
-      onTextChanged: root.error = ""
+      onTextChanged: { root.error = ""; Store.askDraft = text }
+      // The frame names the orchestrator the field's asks go to.
+      Text {
+        id: toLabel
+        anchors.right: parent.right
+        anchors.rightMargin: Style.space(10)
+        anchors.verticalCenter: parent.verticalCenter
+        text: "to pneuma-O"
+        color: root.ink.gold
+        font.family: root.ink.mono
+        font.pixelSize: Style.font.caption
+      }
       // The n that gave the field the keys, held, types nothing until released.
       Keys.onPressed: function (event) {
         if (event.text === "n" && event.isAutoRepeat && root.guard.nHeld) { event.accepted = true; return }
@@ -344,7 +383,7 @@ Item {
 
   ListView {
     id: list
-    visible: root.readingId === "" && root.rows.length > 0
+    visible: root.readingKey === "" && root.rows.length > 0
     anchors.top: form.bottom
     anchors.topMargin: Style.space(10)
     anchors.left: parent.left
@@ -362,8 +401,8 @@ Item {
       id: row
       required property var modelData
       required property int index
-      readonly property string askId: modelData.id
-      readonly property bool selected: askId === root.selectedId
+      readonly property string askKey: root.keyOf(modelData)
+      readonly property bool selected: askKey === root.selectedKey
       width: list.width - Style.space(10)
       height: Style.space(28)
       radius: root.ink.radius
@@ -381,7 +420,7 @@ Item {
       }
       Text {
         x: Style.space(20)
-        width: parent.width - x - rowMeta.implicitWidth - Style.space(18)
+        width: parent.width - x - rowMeta.implicitWidth - rowHost.implicitWidth - Style.space(30)
         anchors.verticalCenter: parent.verticalCenter
         text: row.modelData.title
         textFormat: Text.PlainText
@@ -401,6 +440,17 @@ Item {
         font.family: root.ink.mono
         font.pixelSize: Style.font.caption
       }
+      Text {
+        id: rowHost
+        anchors.right: rowMeta.left
+        anchors.rightMargin: Style.space(12)
+        anchors.verticalCenter: parent.verticalCenter
+        text: row.modelData.host
+        textFormat: Text.PlainText
+        color: root.ink.ash
+        font.family: root.ink.mono
+        font.pixelSize: Style.font.caption
+      }
 
       HoverHandler { id: rowHover }
       TapHandler {
@@ -411,7 +461,7 @@ Item {
   }
 
   Text {
-    visible: root.readingId === "" && root.rows.length === 0
+    visible: root.readingKey === "" && root.rows.length === 0
     anchors.top: form.bottom
     anchors.topMargin: Style.space(24)
     anchors.horizontalCenter: parent.horizontalCenter
@@ -423,7 +473,7 @@ Item {
 
   // ---- the reader, over the field and the list
   Item {
-    visible: root.readingId !== ""
+    visible: root.readingKey !== ""
     anchors.top: parent.top
     anchors.left: parent.left
     anchors.right: parent.right
@@ -449,7 +499,7 @@ Item {
         }
         Text {
           id: readName
-          text: root.readingId
+          text: root.split(root.readingKey).id
           textFormat: Text.PlainText
           color: root.ink.text
           font.family: root.ink.serif
@@ -510,19 +560,13 @@ Item {
           font.pixelSize: Style.font.caption
           font.letterSpacing: 1
         }
-        TextEdit {
+        AnswerText {
           id: answerText
           visible: text !== ""
           width: parent.width
-          readOnly: true
-          selectByMouse: true
-          textFormat: TextEdit.PlainText
-          wrapMode: TextEdit.Wrap
-          text: root.record && root.version >= 0 ? root.record.answers[root.version].text : ""
-          color: root.ink.text
-          selectionColor: root.ink.alpha(root.ink.gold, 0.35)
-          font.family: root.ink.mono
-          font.pixelSize: Style.font.body
+          ink: root.ink
+          answer: root.record && root.version >= 0 ? root.record.answers[root.version].text : ""
+          markdown: root.markdown
         }
       }
     }
@@ -566,7 +610,7 @@ Item {
     anchors.leftMargin: Style.space(18)
     anchors.bottomMargin: Style.space(10)
     wrapMode: Text.Wrap
-    text: root.readingId !== "" ? "[ ] older/newer answer  ·  r r ask again  ·  j/k line  ·  Space/b page  ·  g/G top/end  ·  y copy  ·  Esc back  ·  ? keys"
+    text: root.readingKey !== "" ? "[ ] older/newer answer  ·  r r ask again  ·  j/k line  ·  Space/b page  ·  g/G top/end  ·  y copy  ·  Esc back  ·  ? keys"
       : "n write  ·  Return read  ·  r r ask again  ·  j/k move  ·  h/l tabs  ·  w web  ·  t theme  ·  Esc close  ·  ? keys"
     color: root.ink.ash
     font.family: root.ink.mono

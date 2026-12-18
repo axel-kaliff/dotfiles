@@ -53,16 +53,17 @@ curl -s -m 5 "http://127.0.0.1:18765/ctl/settle?id=g9" >/dev/null; idle; mode ok
 check "settled elsewhere meanwhile: noted on the sender's panel only" "[$(bar 1; st note)] [$(bar 2; st note)]" "[g9 was already settled elsewhere on r2d2] []"
 bar 2; $NEW close; bar 1; $NEW close; sleep 0.5
 
-log "## 3. an ask empties the field of the panel that sent it"
-pload fixture_asks.json
-for b in 2 1; do bar $b; openp; keys; k l; k l; sleep 0.3; $NEW askText "ask of bar $b"; done
+log "## 3. one ask field for every panel: written in one, read in the other; the ask sent empties both"
+pload fixture_asks.json; $NEW dropDrafts
+for b in 2 1; do bar $b; openp; keys; k l; k l; sleep 0.3; done
+k n; k 'ask of bar 1'
 text2() { $NEW asks | jq -r .field.text; }
-check "both panels hold a typed ask" "[$(bar 1; text2)] [$(bar 2; text2)]" "[ask of bar 1] [ask of bar 2]"
-bar 1; [[ $($NEW focusItem) == TextField* ]] || k n; pmark; pmode slow-post; k -k Return; sleep 1
+check "store-one-ask: the other panel reads the typed ask, its field off" "[$(bar 1; text2)] [$(bar 2; text2)] $(bar 2; $NEW asks | jq .field.enabled)" "[ask of bar 1] [ask of bar 1] false"
+bar 1; pmark; pmode slow-post; k -k Return; sleep 1
 sending() { $NEW asks | jq '.texts | index("Sending the ask to pneuma...") != null'; }
 check "store-other-ask: Sending the ask on the sender's panel only" "$(bar 1; sending) $(bar 2; sending)" "true false"
 idle; pmode ok
-check "one ask posted; the other panel keeps its text" "$(psince | grep -c /api/ask) [$(bar 1; text2)] [$(bar 2; text2)]" "1 [] [ask of bar 2]"
+check "one ask posted; both panels' fields empty" "$(psince | grep -c /api/ask) [$(bar 1; text2)] [$(bar 2; text2)]" "1 [] []"
 check "the herald shows on the sender's panel only" "$(bar 1; shown 'Ask sent to pneuma') $(bar 2; shown 'Ask sent to pneuma')" "shown absent"
 bar 2; $NEW close; bar 1; $NEW close
 

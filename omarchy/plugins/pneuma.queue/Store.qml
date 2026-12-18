@@ -123,8 +123,58 @@ Singleton {
     readFile.setText(JSON.stringify(next))
   }
 
-  // The asks' answers read (Asks.qml), {"<ask id>": "<newest answer's time>"},
-  // beside the look file and shared with every view. Ask ids and times only.
+  // ---- the asks (Asks.qml): one field for every view, written in one at a
+  // time under the claim "ask", which no card's "host/id" and no "session:" can equal
+
+  // The field's text, in memory only.
+  property string askDraft: ""
+  // The ask post in flight, {view, host, again, text, title, listed: the ids
+  // listed when it began}, or null.
+  property var askPost: null
+  // A new ask whose post may have reached its host all the same (no reply in
+  // time, no connection), {view, host, text, title, listed, polls}: no view
+  // sends until the host's list shows it or two good polls have not.
+  property var askUnsure: null
+  // A post of `view`'s settled: again is the ask re-asked, "" for a new one.
+  signal askSettled(var view, string host, string again, bool ok, bool maybe, string message)
+  // The unsure ask settled: listed as `id`, or "" when it was not sent.
+  signal askUnsureSettled(var view, string host, string id)
+
+  function ask(view, queue, again, text, title) {
+    askPost = { view: view, host: queue.host, again: again, text: text, title: title, listed: queue.asks.map(function (a) { return a.id }) }
+    queue.ask(again, text)
+  }
+  // A sent ask empties the field only while it holds the text sent.
+  function askPosted(host, again, ok, maybe, message) {
+    var p = askPost
+    if (p === null || p.host !== host) return
+    askPost = null
+    if (again === "" && ok && askDraft === p.text) askDraft = ""
+    if (again === "" && maybe) askUnsure = { view: p.view, host: host, text: p.text, title: p.title, listed: p.listed, polls: 0 }
+    askSettled(p.view, host, again, ok, maybe, message)
+  }
+  // Each good poll settles an unsure ask: on the list (its title, on an ask
+  // not listed when the post began), or, after two polls without it, the
+  // second of which began after the post failed, not sent.
+  function settleUnsure(q) {
+    var u = askUnsure
+    if (u === null || u.host !== q.host) return
+    var row = q.asks.filter(function (a) { return a.title === u.title && u.listed.indexOf(a.id) < 0 })[0]
+    if (!row && ++u.polls < 2) return
+    askUnsure = null
+    if (row && askDraft === u.text) askDraft = ""
+    askUnsureSettled(u.view, u.host, row ? row.id : "")
+  }
+  Connections {
+    target: pneuma
+    function onAskPosted(again, ok, unsure, message) { root.askPosted("pneuma", again, ok, unsure, message) }
+    function onLastGoodAtChanged() { root.settleUnsure(pneuma) }
+  }
+
+  // The asks' answers read, {"<ask id>": "<newest answer's time>"} for
+  // pneuma's (as before r2d2's were listed) and {"r2d2/<ask id>": ...} for
+  // r2d2's, beside the look file and shared with every view. Ask ids and times only.
+  function askFileKey(host, id) { return host === "pneuma" ? id : host + "/" + id }
   FileView {
     id: askReadFile
     path: Quickshell.env("HOME") + "/.local/state/pneuma/asks-read.json"
@@ -137,15 +187,16 @@ Singleton {
     try { var read = JSON.parse(askReadFile.text()) } catch (e) { return {} }
     return read !== null && typeof read === "object" && !Array.isArray(read) ? read : {}
   }
-  // Stores the answer's time, dropping the asks pneuma no longer lists; while
-  // pneuma has not been heard from (no good poll, no cache) every mark stays.
-  function markAskRead(id, at) {
+  // Stores the answer's time, dropping the asks their host no longer lists; a
+  // host not heard from yet (no good poll, no cache) keeps its marks.
+  function markAskRead(host, id, at) {
     var next = {}
-    var listed = pneuma.asks.map(function (a) { return a.id })
+    var listed = queues.reduce(function (all, q) { return all.concat(q.asks.map(function (a) { return root.askFileKey(q.host, a.id) })) }, [])
     Object.keys(askSeen).forEach(function (k) {
-      if (pneuma.lastGoodAt === 0 || listed.indexOf(k) >= 0) next[k] = root.askSeen[k]
+      var unheard = root.queues.some(function (q) { return q.lastGoodAt === 0 && root.askFileKey(q.host, "") === k.slice(0, k.indexOf("/") + 1) })
+      if (unheard || listed.indexOf(k) >= 0) next[k] = root.askSeen[k]
     })
-    next[id] = at
+    next[askFileKey(host, id)] = at
     askReadFile.setText(JSON.stringify(next))
   }
 

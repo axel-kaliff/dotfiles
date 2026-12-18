@@ -181,7 +181,7 @@ Panel {
       onCloseRequested: {
         if (root.legend) root.legend = false
         else if (root.tab === 1 && sessionsView.reading !== null) sessionsView.closeReader()
-        else if (root.tab === 2 && asksView.readingId !== "") asksView.closeReader()
+        else if (root.tab === 2 && asksView.readingKey !== "") asksView.closeReader()
         else if (root.tab === 0 && root.cards.length === 0 && root.selectedId !== "") root.selectedId = ""
         else root.close()
       }
@@ -213,7 +213,7 @@ Panel {
       Keys.onSpacePressed: function (event) {
         if (root.lost || root.typedOff || root.legend) event.accepted = false
         else if (root.tab === 1 && sessionsView.reading !== null) sessionsView.turn(1)
-        else if (root.tab === 2 && asksView.readingId !== "") asksView.turn(1)
+        else if (root.tab === 2 && asksView.readingKey !== "") asksView.turn(1)
         else event.accepted = false
       }
       onTabRequested: if (!root.legend && root.tab === 0) queueView.write()
@@ -229,6 +229,12 @@ Panel {
         if (text === "n") { root.nHeld = true; root.tab = 2; asksView.focusField(); return }
         // e, on any tab: the queue window, in the panel's place.
         if (text === "e") { Store.openWindow(); root.close(); return }
+        // f on a session: the asks tab, its field starting an ask about it.
+        if (text === "f" && root.tab === 1) {
+          var s = sessionsView.session
+          if (s !== null && asksView.addressable(s.host)) { root.tab = 2; asksView.followUp(sessionsView.label(s)) }
+          return
+        }
         // The queue's keys act on the queue tab only, the readers' on their tabs; w and t on all.
         if (root.tab === 1 && text !== "w" && text !== "t") { sessionsView.key(text); return }
         if (root.tab === 2 && text !== "w" && text !== "t") {

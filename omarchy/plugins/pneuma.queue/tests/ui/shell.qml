@@ -203,7 +203,7 @@ ShellRoot {
     find(view)
     return field
   }
-  function answerEdit() {
+  function answerEdit(view) {
     var edit = null
     function find(item) {
       if (edit || !item) return
@@ -211,9 +211,12 @@ ShellRoot {
       var kids = item.children || []
       for (var i = 0; i < kids.length; i++) find(kids[i])
     }
-    find(sessionsView())
+    find(view || sessionsView())
     return edit
   }
+  // An ask's key (host/id) as the tests name it: pneuma's by its id alone, as st() names r2d2's cards.
+  function askId(key) { return key.replace(/^pneuma\//, "") }
+  function askKey(id) { return id.indexOf("/") < 0 ? "pneuma/" + id : id }
   // Whether the card calls (state, select, acceptNow, the item walks) aim at the
   // queue window rather than the panel (useWin).
   property bool win: false
@@ -585,9 +588,9 @@ ShellRoot {
       }
       function walk(item) {
         if (!item || !item.visible || item === field) return
-        if (item.askId !== undefined) {
+        if (item.askKey !== undefined) {
           var t = collect(item, [])
-          rows.push({ id: item.askId, texts: t.filter(function (x) { return x !== "●" }), dot: t.indexOf("●") >= 0, selected: item.selected, y: Math.round(item.y) })
+          rows.push({ id: shell.askId(item.askKey), texts: t.filter(function (x) { return x !== "●" }), dot: t.indexOf("●") >= 0, selected: item.selected, y: Math.round(item.y) })
           return
         }
         if (typeof item.text === "string" && item.text !== "" && item.width > 0) texts.push(item.text)
@@ -596,17 +599,21 @@ ShellRoot {
       }
       walk(view)
       rows.sort(function (a, b) { return a.y - b.y })
-      return JSON.stringify({ shown: view.visible, ids: view.rows.map(function (a) { return a.id }), sel: view.selectedId, changed: view.changed,
-        armed: view.armed, reading: view.readingId, version: view.version, unread: view.anyUnread, rows: rows, texts: texts,
-        field: { text: field.text, focus: field.activeFocus, enabled: field.enabled } })
+      var e = shell.answerEdit(view)
+      return JSON.stringify({ shown: view.visible, ids: view.rows.map(function (a) { return shell.askId(view.keyOf(a)) }), sel: shell.askId(view.selectedKey), changed: view.changed,
+        armed: shell.askId(view.armed), reading: shell.askId(view.readingKey), version: view.version, unread: view.anyUnread, rows: rows, texts: texts,
+        field: { text: field.text, focus: field.activeFocus, enabled: field.enabled }, to: view.toHost,
+        answer: e && e.visible ? { format: e.textFormat, text: e.getText(0, e.length) } : null })
     }
-    // As a click on the ask's row does; an id not on the list is refused.
+    // As a click on the ask's row (pneuma's by id, r2d2's as r2d2/<id>) does; one not on the list is refused.
     function askSelect(id: string): string {
       var view = shell.asksView()
-      var i = view ? view.rows.map(function (a) { return a.id }).indexOf(id) : -1
+      var i = view ? view.rows.map(function (a) { return view.keyOf(a) }).indexOf(shell.askKey(id)) : -1
       if (i >= 0) view.select(i)
       return i >= 0 ? "ok" : "missing"
     }
+    // The ask field's Return, sent to the shown view's asks whether or not its field has the keys.
+    function askSend(): void { shell.asksView().send() }
     // Puts text in the ask field, as a paste would, for texts too long to type.
     function askText(text: string): void { shell.askField(shell.asksView()).text = text }
     // A panel without the keys acts as its user would: a on the card shown; Esc,
@@ -680,7 +687,7 @@ ShellRoot {
     }
     function readAsk(id: string): string {
       var view = shell.asksView()
-      var i = view ? view.rows.map(function (a) { return a.id }).indexOf(id) : -1
+      var i = view ? view.rows.map(function (a) { return view.keyOf(a) }).indexOf(shell.askKey(id)) : -1
       if (i < 0) return "missing"
       view.closeReader(); view.select(i); view.read()
       return "ok"
@@ -886,7 +893,7 @@ ShellRoot {
       return JSON.stringify(Object.keys(c).sort().map(function (k) { return k + " " + c[k].viewName() }))
     }
     // Forget every half-typed answer and message, so an id starts with none typed by the ids before it.
-    function dropDrafts(): void { shell.store().drafts = {}; shell.store().messageDrafts = {} }
+    function dropDrafts(): void { shell.store().drafts = {}; shell.store().messageDrafts = {}; shell.store().askDraft = "" }
     // The text in the shown view's reply field, or "none" without one.
     function replyText(): string {
       var f = null
