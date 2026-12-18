@@ -1,0 +1,54 @@
+"""Queue recovery window (card u106 A): hq's /queue page, signed in, in a small window of its own.
+
+It reads the dashboard token from the file hq dash serve keeps it in and hands it to the page in memory only: a
+script WebKit runs before the page's own sets it in the page's sessionStorage, where queue.js reads it. The token is
+in no address, argument, environment or file of this window, and the web context is ephemeral.
+"""
+
+import json
+import os
+from pathlib import Path
+
+import gi
+
+TITLE = "Queue recovery"
+
+
+def main() -> None:
+    # Each of these, set in the user manager's environment, would log or expose the page; this window keeps them off.
+    for name in ("WEBKIT_DEBUG", "WEBKIT_INSPECTOR_SERVER", "WEBKIT_INSPECTOR_HTTP_SERVER"):
+        os.environ.pop(name, None)
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("WebKit2", "4.1")
+    from gi.repository import Gtk, WebKit2
+
+    state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+    token = (state / "hq-dash/token").read_text().strip()
+    origin = f"http://127.0.0.1:{os.environ.get('QUEUE_RECOVER_PORT', '8766')}"
+    # WebKit's allow-list patterns cannot name a port (webkit.org/b/112476): the script checks the origin itself.
+    script = (
+        f"if (location.origin === {json.dumps(origin)}) sessionStorage.setItem('hq-dash-token', {json.dumps(token)});"
+    )
+    contents = WebKit2.UserContentManager()
+    contents.add_script(
+        WebKit2.UserScript.new(
+            script,
+            WebKit2.UserContentInjectedFrames.TOP_FRAME,
+            WebKit2.UserScriptInjectionTime.START,
+            ["http://127.0.0.1/*"],
+            None,
+        )
+    )
+    view = WebKit2.WebView(web_context=WebKit2.WebContext.new_ephemeral(), user_content_manager=contents)
+    window = Gtk.Window(title=TITLE)
+    window.set_default_size(720, 900)
+    view.connect("notify::title", lambda page, _: window.set_title(f"{TITLE} · {page.get_title()}"))
+    window.add(view)
+    window.connect("destroy", Gtk.main_quit)
+    view.load_uri(f"{origin}/queue")
+    window.show_all()
+    Gtk.main()
+
+
+if __name__ == "__main__":
+    main()
