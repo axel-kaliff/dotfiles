@@ -8,7 +8,8 @@ API GET to gets.log (no token). The control file `mode` switches behaviour: ok,
 slow, slow-post, get-fail (502), refuse-run, refuse-answer, old (a dashboard
 without /api/widget: 404), lose-reply (a POST is acted on, then the connection
 closes with no reply), refuse-ask (413 for every ask), lost-ask (an ask kept,
-its reply 30 s late), slow-ask (GET /api/ask 3 s late).
+its reply 30 s late), slow-ask (GET /api/ask 3 s late), slow-poll (every GET
+5 s late, inside queue.sh's 10 s).
 /api/widget's cards and runs are the fixture's, picked as the real server
 picks them; its sessions, sessionsError and quota are the fixture's as they
 are, but a session with a message sent in the last 24 h carries the newest as
@@ -589,6 +590,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return 403, {"error": "forbidden host"}
         if mode() == "slow":
             time.sleep(30)
+        if mode() == "slow-poll":
+            time.sleep(5)
         if mode() == "get-fail":
             return 502, {"error": "bad gateway"}
         if not self.authorised():

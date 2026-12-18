@@ -839,13 +839,13 @@ fi
 if want open-unlisted-typing-kept; then
   afix; fresh; c=$(wv st selectedId)
   jq '.items += [.items[0] + {id: "u3996"}]' "$S/fake/fixture_asks_both.json" >"$S/fake/fixture_asks_u3996.json"
-  # The click's poll held 30 s by the fake; meanwhile the user goes to the asks and types.
-  load fixture_asks_u3996.json; mode slow; mark; pmark
+  # The click's poll lands 5 s on, with the card; meanwhile the user goes to the asks and types.
+  load fixture_asks_u3996.json; n=$(hst r2d2 count); mode slow-poll; mark; pmark
   clickw '{"kind":"card","host":"r2d2","id":"u3996"}'; wk l; wk l; wk n; wk 'still typing'
-  mode ok; sleep 35
-  check "open-unlisted-typing-kept: the poll landing after the user moved on takes nothing: section, keys, text, selection, no post" \
-    "$(wj 'd["section"]') $(wv av 'print(d["field"]["focus"], "[" + d["field"]["text"] + "]")') $([[ $(wv st selectedId) == "$c" ]] && echo kept) $(since | grep -c .) $(psince | grep -c .)" \
-    "2 True [still typing] kept 0 0"
+  mode ok; sleep 6
+  check "open-unlisted-typing-kept: the poll landing after the user moved on takes nothing: the card listed; section, keys, text, selection, no post" \
+    "$(($(hst r2d2 count) - n)) $(wj 'd["section"]') $(wv av 'print(d["field"]["focus"], "[" + d["field"]["text"] + "]")') $([[ $(wv st selectedId) == "$c" ]] && echo kept) $(since | grep -c .) $(psince | grep -c .)" \
+    "1 2 True [still typing] kept 0 0"
   wk -k Escape; load fixture_asks_both.json; $H/ipc.sh refresh
 fi
 
