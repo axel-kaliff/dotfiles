@@ -271,12 +271,30 @@ Item {
     }
   }
 
+  // Hyprland 0.56 segfaults capturing a window whose monitor has gone (upstream
+  // #16373), and a pinned window keeps the monitor an unplug took from it, IPC
+  // monitor -1, even once that output is back: such a window is never captured.
+  // The IPC view is only as fresh as its last refresh, so a monitor change asks
+  // for it again and holds every capture until the answer has had time to land.
+  function capturable(toplevel) {
+    return !monitorChange.running && toplevel.lastIpcObject.monitor !== -1
+  }
+
+  Timer {
+    id: monitorChange
+    interval: 1000
+  }
+
   Connections {
     target: Hyprland
 
     // Hyprland stamps every `hl.dsp.event` payload with its own `custom`
     // name, so the channel this reads for is the head of the data.
     function onRawEvent(event) {
+      if (String(event.name).indexOf("monitor") === 0) {
+        Hyprland.refreshToplevels()
+        monitorChange.restart()
+      }
       if (String(event.name) !== "custom") return
       var data = String(event.data)
       if (data.indexOf(root.channel) !== 0) return
@@ -398,7 +416,7 @@ Item {
           var entry = {
             toplevel: all[i],
             // Waited on only if it can be seen and can be captured at all.
-            counted: counted && Model.onMonitor(ipc.at, ipc.size, panel.hyprMonitor),
+            counted: counted && ipc.monitor !== -1 && Model.onMonitor(ipc.at, ipc.size, panel.hyprMonitor),
             depth: ipc.floating ? 1 : 0,
             rect: Model.windowRect(ipc.at, ipc.size, panel.hyprMonitor, area)
           }
@@ -426,7 +444,7 @@ Item {
           var ipc = all[i].lastIpcObject
           if (!ipc || !ipc.at || !ipc.size) continue
           described.push({ toplevel: all[i], at: ipc.at, size: ipc.size,
-            counted: Model.onMonitor(ipc.at, ipc.size, panel.hyprMonitor) })
+            counted: ipc.monitor !== -1 && Model.onMonitor(ipc.at, ipc.size, panel.hyprMonitor) })
         }
 
         var screen = { x: 0, y: 0, width: panel.width, height: panel.height }
@@ -856,7 +874,7 @@ Item {
 
                     ScreencopyView {
                       anchors.fill: parent
-                      captureSource: panel.visible ? tile.modelData.toplevel.wayland : null
+                      captureSource: panel.visible && root.capturable(tile.modelData.toplevel) ? tile.modelData.toplevel.wayland : null
                       live: true
                       paintCursor: false
 
@@ -1021,7 +1039,7 @@ Item {
 
               ScreencopyView {
                 anchors.fill: parent
-                captureSource: panel.visible ? flown.wayland : null
+                captureSource: panel.visible && root.capturable(flown.modelData.toplevel) ? flown.wayland : null
                 live: true
                 paintCursor: false
 
@@ -1158,7 +1176,7 @@ Item {
 
           ScreencopyView {
             anchors.fill: parent
-            captureSource: panel.holding ? panel.holding.wayland : null
+            captureSource: panel.holding && root.capturable(panel.holding) ? panel.holding.wayland : null
             live: true
             paintCursor: false
           }
