@@ -338,6 +338,19 @@ check "  the next good poll retries it: the first ask's id, the field emptied, s
 sleep 11
 check "  one ask so titled; two POSTs, one request id" \
   "$(av 'print(sum(1 for r in d["rows"] if r["texts"][0] == "Lost reply"))') $(asks_posted) $(requests | wc -w)" "1 2 1"
+# Every ask's reply lost (lose-reply), each retry's too: pneuma stays listed and the field usable, the ask in doubt.
+k n; $H/key.sh 'Doubtful'; pmode lose-reply; pmark; $H/key.sh -k Return
+for _ in $(seq 40); do [[ $(text 'Checking delivery') == Checking* ]] && break; sleep 0.25; done
+k n; $H/key.sh -k Return; sleep 0.5
+check "send-gate-unsure: Return meanwhile sends nothing, says why" "$(text 'Checking delivery of')" "Checking delivery of the last ask to pneuma; Return sends once it is settled"
+esc; $H/ipc.sh askSelect q1 >/dev/null; sleep 0.5; k r; k r; sleep 0.5
+check "rr-unsure: r r meanwhile asks nothing again, says why" "$(text 'Checking delivery of')" "Checking delivery of the last ask to pneuma; r r again once it is settled"
+check "  every POST meanwhile the one ask's retry: one request id, no re-ask" \
+  "$(requests | wc -w) $(psince | python3 -c 'import json,sys; print(sum("id" in json.loads(json.loads(l)["body"]) for l in sys.stdin))')" "1 0"
+pmode ok; $H/ipc.sh refresh
+for _ in $(seq 60); do [[ $(st note) == "pneuma got the ask"* ]] && break; sleep 0.25; done
+check "  lose-reply over: the next good poll's retry settles it as the one ask" "$(st note) $(av 'print(sum(1 for r in d["rows"] if r["texts"][0] == "Doubtful"))')" "pneuma got the ask: q7 1"
+waitfor "" st note
 k n; $H/key.sh 'Never arrived'; refake stop pneuma; pmark; $H/key.sh -k Return; settle
 check "unsent: no connection: the field keeps the text, the status says Checking delivery" \
   "$(asks_posted) [$(field)] $(text 'Checking delivery')" "0 [Never arrived] Checking delivery: Never arrived · each good poll of pneuma asks with the same request id"
@@ -389,11 +402,11 @@ check "ask-status-line: under q3 the O's line as written; Saved q<n> or Answered
   "$(av 'print(" | ".join(r["id"] + ": " + r["texts"][-1] for r in d["rows"]))')" \
   "q1: Answered | q3: waits for $CARD <b>x</b> | q4: waits for u999999 | q2: Answered | q5: Answered"
 check "ask-status-plain: the line's markup as plain text (0)" "$($H/ipc.sh textInfo "waits for $CARD" | jq -r .format)" 0
-$H/ipc.sh askSelect q3 >/dev/null; $H/key.sh -k Return; waitfor -1 av 'print(d["version"])'; sleep 0.3
+$H/ipc.sh askSelect q3 >/dev/null; $H/key.sh -k Return; waitfor "waits for $CARD <b>x</b>  ·  Return opens $CARD" text "waits for $CARD"
 check "ask-status-opens-card: the reader ends on q3's line and the listed card it names" "$(text "waits for $CARD")" "waits for $CARD <b>x</b>  ·  Return opens $CARD"
 $H/key.sh -k Return; sleep 0.5
 check "  Return opens that card: the queue tab, the card selected" "$(tab) $(st selectedId)" "queue pneuma/$CARD"
-toasks; $H/ipc.sh askSelect q4 >/dev/null; $H/key.sh -k Return; waitfor -1 av 'print(d["version"])'; sleep 0.3
+toasks; $H/ipc.sh askSelect q4 >/dev/null; $H/key.sh -k Return; waitfor q4 reading; sleep 1
 check "ask-status-unlisted-card: a line naming a card not listed: no Return opens; Return stays on the ask" \
   "$(text 'waits for u999999')" "waits for u999999"
 $H/key.sh -k Return; sleep 0.5
