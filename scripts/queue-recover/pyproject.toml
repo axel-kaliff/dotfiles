@@ -1,0 +1,23 @@
+[project]
+name = "queue-recover"
+version = "0.1.0"
+requires-python = ">=3.12"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+
+[tool.ruff.lint]
+select = [
+    "E", "W", "F", "I", "N", "UP", "ANN", "B", "A", "C4", "C901", "SIM", "TCH", "RUF",
+    "RET", "PTH", "S", "PLR0911", "PLR0912", "PLR0913", "PLR0915",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# S603/S607: every subprocess is a fixed program (hyprctl, hq, omarchy-shell, systemctl) from the unit's PATH,
+# with arguments from hyprctl and the user manager, not from a user.
+"*.py" = ["S603", "S607"]
+
+[tool.ty.environment]
+# The tests serve hq's real queue page from its checkout.
+extra-paths = ["/var/home/akaliff/.local/share/r1-harness/hq"]

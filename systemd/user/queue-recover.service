@@ -1,0 +1,12 @@
+[Unit]
+Description=Queue recovery window when the Omarchy shell is gone or Hyprland runs Safe Mode (stages cards, runs none)
+
+[Service]
+# Started at boot by linger, before login brings the session's PATH: hq is in ~/.local/bin.
+Environment=PATH=%h/.local/bin:/usr/bin
+ExecStart=/usr/bin/python3 -I %h/dotfiles/scripts/queue-recover/queue_recover.py
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
