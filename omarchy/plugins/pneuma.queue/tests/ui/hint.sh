@@ -19,7 +19,7 @@ guard
 esc() { $H/key.sh -k Escape; }
 nnew() { since | grep -c .; }
 idle() { for _ in $(seq 80); do [[ -z $(st sending) ]] && break; sleep 0.25; done; sleep 0.3; }
-both() { mode ok; pmode ok; load "$1"; pload "$2"; $H/ipc.sh refresh; sleep 2; [[ $(st opened) == True ]] || openp; [[ $($H/ipc.sh focusItem) == TextField* ]] && esc; [[ $(st tab) == sessions ]] || k l; sleep 0.3; }
+both() { mode ok; pmode ok; load "$1"; pload "$2"; $H/ipc.sh refresh; sleep 2; [[ $(st opened) == True ]] || openp; [[ $($H/ipc.sh focusItem) == @(TextField|*TextArea)* ]] && esc; [[ $(st tab) == sessions ]] || k l; sleep 0.3; }
 ses() { $H/ipc.sh sessions | python3 -c "import json,sys; d=json.load(sys.stdin); $1"; }
 rd() { $H/ipc.sh reader | python3 -c "import json,sys; d=json.load(sys.stdin); $1"; }
 selname() { ses 'print([r["texts"][0] for r in d["rows"] if r["selected"]][0])'; }
@@ -27,7 +27,7 @@ selname() { ses 'print([r["texts"][0] for r in d["rows"] if r["selected"]][0])';
 pick() { $H/key.sh $(printf -- '-k k %.0s' $(seq 9)); for _ in $(seq 9); do [[ $(selname) == "$1" ]] && return 0; k j; done; }
 shown() { [[ $($H/ipc.sh where "$1") != none ]] && echo shown || echo absent; }
 colour() { $H/ipc.sh textInfo "$1" | python3 -c 'import json,sys; print(json.load(sys.stdin)["color"])'; }
-keys() { [[ $($H/ipc.sh focusItem) == TextField* ]] && echo field || echo panel; }
+keys() { [[ $($H/ipc.sh focusItem) == @(TextField|*TextArea)* ]] && echo field || echo panel; }
 # queue: the panel open on the queue tab, its keys on the panel, no legend, whatever the check before left.
 queue() { [[ $(st opened) == True ]] || openp; [[ $(keys) == field ]] && esc; [[ $(shown KEYS) == shown ]] && esc; [[ $(st tab) == queue ]] || k h; sleep 0.3; }
 waitread() { for _ in $(seq 40); do [[ $(rd 'print(d["text"] != "")') == True ]] && return 0; sleep 0.25; done; return 1; }

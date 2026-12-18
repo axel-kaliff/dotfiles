@@ -37,7 +37,28 @@ Item {
     Store.viewsOpen += on ? 1 : -1
   }
 
-  function open(payload) {
+  // A notice's item missing from the list on hand, {payload, host, name}: its
+  // host polls once more before the window says it is gone.
+  property var looking: null
+  function lookedAgain(q, good) {
+    var l = looking
+    if (l === null || l.host !== q.host) return
+    looking = null
+    if (good) open(l.payload, true)
+    else queueView.say(l.name + " is not listed; " + l.host + " did not answer.")
+  }
+  Instantiator {
+    model: Store.queues
+    delegate: Connections {
+      required property var modelData
+      target: modelData
+      function onLastGoodAtChanged() { root.lookedAgain(modelData, true) }
+      function onFailuresChanged() { if (modelData.failures > 0) root.lookedAgain(modelData, false) }
+    }
+  }
+
+  // polled: the host has polled since the notice's click.
+  function open(payload, polled) {
     // A summon of the open window asks the compositor to raise it.
     Qt.callLater(function () { keys.Window.window.requestActivate(); keys.forceActiveFocus() })
     // A notice's click (queue.sh notify) names a host and a card, session or ask:
@@ -59,7 +80,11 @@ Item {
     var i = to.keys.indexOf(p.host + "/" + to.id)
     // A reader left open on another item would show it while the keys act on this one.
     if (i >= 0) { if (to.view !== queueView) to.view.closeReader(); to.view.select(i) }
-    else queueView.say(to.name + " is no longer listed.")
+    else if (polled) queueView.say(to.name + " is no longer listed.")
+    else {
+      looking = { payload: payload, host: p.host, name: to.name }
+      Store.queues.filter(function (q) { return q.host === p.host })[0].refresh()
+    }
   }
 
   // The host closing it (`shell hide`): the host already knows.
@@ -290,6 +315,7 @@ Item {
         ink: tones
         markdown: true
         onHeralded: function (words) { queueView.say(words) }
+        onOpenCard: function (index) { root.section = 0; queueView.select(index) }
         // Made over a list, it opens on its first ask.
         Component.onCompleted: if (rows.length > 0) place(0)
       }

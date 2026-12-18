@@ -128,42 +128,51 @@ Singleton {
 
   // The field's text, in memory only.
   property string askDraft: ""
-  // The ask post in flight, {view, host, again, text, title, listed: the ids
-  // listed when it began}, or null.
+  // The ask post in flight, {view, host, again, text, title, request}, or null.
   property var askPost: null
   // A new ask whose post may have reached its host all the same (no reply in
-  // time, no connection), {view, host, text, title, listed, polls}: no view
-  // sends until the host's list shows it or two good polls have not.
+  // time, no connection), {view, host, text, title, request}: Checking
+  // delivery, and no view sends until a retry with its request id settles it.
   property var askUnsure: null
   // A post of `view`'s settled: again is the ask re-asked, "" for a new one.
   signal askSettled(var view, string host, string again, bool ok, bool maybe, string message)
-  // The unsure ask settled: listed as `id`, or "" when it was not sent.
-  signal askUnsureSettled(var view, string host, string id)
+  // The unsure ask settled: delivered as `id`, or "" and why when it was not sent.
+  signal askUnsureSettled(var view, string host, string id, string message)
 
+  // 32 lowercase hex, drawn once per new ask: the dashboard returns the first
+  // ask for a request id it holds, so a retry never makes a second one.
+  function requestId() {
+    var s = ""
+    for (var i = 0; i < 32; i++) s += Math.floor(Math.random() * 16).toString(16)
+    return s
+  }
   function ask(view, queue, again, text, title) {
-    askPost = { view: view, host: queue.host, again: again, text: text, title: title, listed: queue.asks.map(function (a) { return a.id }) }
-    queue.ask(again, text)
+    askPost = { view: view, host: queue.host, again: again, text: text, title: title, request: again ? "" : requestId() }
+    queue.ask(again, text, askPost.request)
   }
   // A sent ask empties the field only while it holds the text sent.
   function askPosted(host, again, ok, maybe, message) {
     var p = askPost
     if (p === null || p.host !== host) return
     askPost = null
+    if (askUnsure !== null && askUnsure.request === p.request) {
+      if (maybe) return
+      askUnsure = null
+      if (ok && askDraft === p.text) askDraft = ""
+      askUnsureSettled(p.view, host, ok ? message : "", ok ? "" : message)
+      return
+    }
     if (again === "" && ok && askDraft === p.text) askDraft = ""
-    if (again === "" && maybe) askUnsure = { view: p.view, host: host, text: p.text, title: p.title, listed: p.listed, polls: 0 }
+    if (again === "" && maybe) askUnsure = { view: p.view, host: host, text: p.text, title: p.title, request: p.request }
     askSettled(p.view, host, again, ok, maybe, message)
   }
-  // Each good poll settles an unsure ask: on the list (its title, on an ask
-  // not listed when the post began), or, after two polls without it, the
-  // second of which began after the post failed, not sent.
+  // Each good poll of its host retries the unsure ask with its request id:
+  // the id it got, a refusal, or no reply again and the next poll retries.
   function settleUnsure(q) {
     var u = askUnsure
-    if (u === null || u.host !== q.host) return
-    var row = q.asks.filter(function (a) { return a.title === u.title && u.listed.indexOf(a.id) < 0 })[0]
-    if (!row && ++u.polls < 2) return
-    askUnsure = null
-    if (row && askDraft === u.text) askDraft = ""
-    askUnsureSettled(u.view, u.host, row ? row.id : "")
+    if (u === null || u.host !== q.host || askPost !== null || q.asking !== "") return
+    askPost = { view: u.view, host: u.host, again: "", text: u.text, title: u.title, request: u.request }
+    q.ask("", u.text, u.request)
   }
   Connections {
     target: pneuma

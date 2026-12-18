@@ -499,6 +499,7 @@ Panel {
           cardView: queueView
           ink: tones
           onHeralded: function (words) { herald.show(words) }
+          onOpenCard: function (index) { root.tab = 0; queueView.select(index) }
         }
 
         KeyLegend {

@@ -11,7 +11,7 @@ source "$(dirname "$0")/lib.sh"
 guard
 
 esc() { $H/key.sh -k Escape; }
-both() { mode ok; pmode ok; load "$1"; pload "$2"; $H/ipc.sh refresh; sleep 2; [[ $(st opened) == True ]] || openp; [[ $($H/ipc.sh focusItem) == TextField* ]] && esc; [[ $(st tab) == sessions ]] || k l; sleep 0.3; }
+both() { mode ok; pmode ok; load "$1"; pload "$2"; $H/ipc.sh refresh; sleep 2; [[ $(st opened) == True ]] || openp; [[ $($H/ipc.sh focusItem) == @(TextField|*TextArea)* ]] && esc; [[ $(st tab) == sessions ]] || k l; sleep 0.3; }
 waitfor() { for _ in $(seq 60); do [[ $(hst $1 $2) == "$3" ]] && return 0; sleep 0.25; done; return 1; }
 ses() { $H/ipc.sh sessions | python3 -c "import json,sys; d=json.load(sys.stdin); $1"; }
 # row <name>: that drawn row's texts, joined by |.

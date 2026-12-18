@@ -201,11 +201,11 @@ Item {
   // ok and the ask's id, or the message, and unsure when the ask may have
   // reached the dashboard all the same (no reply in time, no connection).
   signal askPosted(string again, bool ok, bool unsure, string message)
-  // A new ask with its text (again ""), or the ask again.
-  function ask(again, text) {
+  // A new ask with its text and request id (again ""), or the ask again.
+  function ask(again, text, request) {
     if (asking !== "") return
     asking = again || "new"
-    askPayload = again ? "" : JSON.stringify({ text: text })
+    askPayload = again ? "" : JSON.stringify({ text: text, request: request })
     asker.command = again ? [script, host, "ask", again] : [script, host, "ask"]
     asker.running = true
   }

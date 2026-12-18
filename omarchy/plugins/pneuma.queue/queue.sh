@@ -21,7 +21,7 @@
 #                                        to session <key>, at most 6000 bytes; prints {"id", "state"}
 #   queue.sh <host> post now <message id>     the queued message goes now, cutting the session's turn
 #   queue.sh <host> post cancel <message id>  the queued message is not sent
-#   queue.sh <host> ask                 stdin, one line: {"text": "..."}: a new ask for the host's
+#   queue.sh <host> ask                 stdin, one line: {"text": "...", "request": "<32 hex>"}: a new ask for the host's
 #                                        super-O; {"id": "q<n>"} on stdout
 #   queue.sh <host> ask <id>            that ask again, with the same text
 #   queue.sh <host> asked <id>          {"text", "asked", "answers"}: the whole ask, every answer
@@ -250,7 +250,9 @@ cmd_post() {
 }
 
 # The dashboard keeps an ask of at most 8000 bytes in UTF-8, in a request of at
-# most 8192: the text as jq escapes it, in {"text":"..."}.
+# most 8192: the text as jq escapes it, in {"text":"...","request":"..."}. The
+# request id, 32 lowercase hex the app draws once per ask, makes a retry return
+# the first ask instead of a second one.
 cmd_ask() {
   local id=${1:-} input body size
   if [[ -n $id ]]; then
@@ -258,7 +260,8 @@ cmd_ask() {
     body=$(jq -cn --arg id "$id" '{id: $id}')
   else
     IFS= read -r input || true
-    body=$(jq -ce 'select((.text | type) == "string") | {text}' <<<"$input" 2>/dev/null) || { echo "bad ask input" >&2; exit 12; }
+    body=$(jq -ce 'select((.text | type) == "string" and (.request | type) == "string" and (.request | test("^[0-9a-f]{32}$"))) | {text, request}' <<<"$input" 2>/dev/null) ||
+      { echo "bad ask input" >&2; exit 12; }
     jq -e '.text | test("\\S")' <<<"$body" >/dev/null || { echo "an ask needs text" >&2; exit 12; }
     size=$(jq -j .text <<<"$body" | wc -c)
     ((size <= 8000)) || { echo "ask too long: the text is $size bytes, limit 8000" >&2; exit 12; }

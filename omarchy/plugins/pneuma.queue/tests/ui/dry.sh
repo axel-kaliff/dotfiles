@@ -31,7 +31,7 @@ plated() { local p; p=$($H/ipc.sh plate); [[ $p == none ]] && echo none || jq -r
 log ""
 log "## Dry-run receipt ($(date +%T)); plugin $PLUGIN; look $($H/ipc.sh theme)"
 mode ok; pmode ok; load fixture_dry.json; pload fixture_empty.json; $H/ipc.sh refresh; sleep 2.5
-[[ $(st opened) == True ]] || openp; [[ $($H/ipc.sh focusItem) == TextField* ]] && $H/key.sh -k Escape
+[[ $(st opened) == True ]] || openp; [[ $($H/ipc.sh focusItem) == @(TextField|*TextArea)* ]] && $H/key.sh -k Escape
 
 log "## 1. queue.sh poll passes dry through as {at, none}"
 o=$(q poll)

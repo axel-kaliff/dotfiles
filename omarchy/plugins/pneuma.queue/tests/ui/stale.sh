@@ -7,7 +7,7 @@ guard
 
 esc() { $H/key.sh -k Escape; }
 waitfor() { for _ in $(seq 40); do [[ $(hst $1 $2) == "$3" ]] && return 0; sleep 0.25; done; return 1; }
-where() { [[ $($H/ipc.sh focusItem) == TextField* ]] && echo field || echo panel; }
+where() { [[ $($H/ipc.sh focusItem) == @(TextField|*TextArea)* ]] && echo field || echo panel; }
 
 log ""
 log "## A host stale under the typing ($(date +%T)); plugin $PLUGIN"

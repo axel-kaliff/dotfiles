@@ -8,7 +8,7 @@ guard
 
 NEW="$H/ipc.sh"
 esc() { $H/key.sh -k Escape; }
-keys() { [[ $($NEW focusItem) == TextField* ]] && esc; }
+keys() { [[ $($NEW focusItem) == @(TextField|*TextArea)* ]] && esc; }
 polls() { echo "$(grep -c /api/widget $S/fake/gets.log) $(grep -c /api/widget $P/gets.log)"; }
 # polled <seconds>: how many polls each host gets in that time, r2d2's then pneuma's.
 polled() { local a b; a=$(polls); sleep "$1"; b=$(polls); echo "$((${b% *} - ${a% *})) $((${b#* } - ${a#* }))"; }
@@ -71,7 +71,7 @@ log "## 4. another panel's post to the same host leaves this panel's keys alone"
 load fixture_few.json; $NEW refresh; sleep 1.5
 bar 1; openp; keys; sel r2d2/u3002; bar 2; openp; keys; sel r2d2/u3001; sleep 0.6
 k -k Tab; k hello; mode slow-post; bar 1; $NEW acceptNow; sleep 0.8; bar 2; k " wxyz"
-got="$(hst r2d2 sending) [$(st draft)] $([[ $($NEW focusItem) == TextField* ]] && echo field || echo elsewhere) $(shown 'Sending...')"
+got="$(hst r2d2 sending) [$(st draft)] $([[ $($NEW focusItem) == @(TextField|*TextArea)* ]] && echo field || echo elsewhere) $(shown 'Sending...')"
 esc; k a; got="$got [$(st note)]"; idle; mode ok
 check "store-other-post: during the other panel's answer, the reply field keeps the keys and the words typed, no Sending..., and a says why" \
   "$got" "u3002 [hello wxyz] field absent [Another post is on its way to r2d2; send again once it lands]"

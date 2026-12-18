@@ -13,7 +13,7 @@ CACHE=$XDG_RUNTIME_DIR/pneuma-queue-test/poll-r2d2.json
 esc() { $H/key.sh -k Escape; }
 # waitfor <host> <field> <value> [seconds, default 15]
 waitfor() { for _ in $(seq $(( ${4:-15} * 4 ))); do [[ $(hst $1 $2) == "$3" ]] && return 0; sleep 0.25; done; return 1; }
-both() { mode ok; pmode ok; load "$1"; pload "$2"; $H/ipc.sh refresh; sleep 2; [[ $(st opened) == True ]] || openp; [[ $($H/ipc.sh focusItem) == TextField* ]] && esc; }
+both() { mode ok; pmode ok; load "$1"; pload "$2"; $H/ipc.sh refresh; sleep 2; [[ $(st opened) == True ]] || openp; [[ $($H/ipc.sh focusItem) == @(TextField|*TextArea)* ]] && esc; }
 # secs <phrase>: its countdown in seconds, 0 for NOW.
 secs() { python3 -c 'import re,sys; m=re.search(r"RETRYING (?:IN (\d+) S|NOW)", sys.argv[1]); print(m and (m.group(1) or 0))' "$1"; }
 opacity() { $H/ipc.sh rows | python3 -c 'import json,sys; rows=json.load(sys.stdin); print(sorted(set((r["host"], r["opacity"]) for r in rows)))'; }
@@ -87,16 +87,16 @@ check "harness log has no QML warnings (before the restarts)" "$(qlog | grep -c 
 
 log "## 8. a restart while r2d2 is down: the cached view, last seen at the cache's time"
 both fixture_few.json fixture_pneuma.json
-refake stop r2d2; touch -d "today 00:05" $CACHE; restart; sleep 2; openp; [[ $($H/ipc.sh focusItem) == TextField* ]] && esc
+refake stop r2d2; touch -d "today 00:05" $CACHE; restart; sleep 2; openp; [[ $($H/ipc.sh focusItem) == @(TextField|*TextArea)* ]] && esc
 check "r2d2's cached cards, stale" "$(hst r2d2 cards) $(hst r2d2 stale)" "g9,u3001,u3002,u3003 True"
 check "the header: R2D2 LAST SEEN 00:05" "$(like '·  R2D2 LAST SEEN 00:05 · RETRYING (IN [0-9]+ S|NOW)' "$(text '·  R2D2')")" yes
-touch -d "yesterday 14:05" $CACHE; restart; sleep 2; openp; [[ $($H/ipc.sh focusItem) == TextField* ]] && esc
+touch -d "yesterday 14:05" $CACHE; restart; sleep 2; openp; [[ $($H/ipc.sh focusItem) == @(TextField|*TextArea)* ]] && esc
 check "a cache from yesterday: its date before the clock" "$(like "·  R2D2 LAST SEEN $(date -d yesterday +%m-%d) 14:05 · RETRYING (IN [0-9]+ S|NOW)" "$(text '·  R2D2')")" yes
 refake fixture_few.json r2d2; mode ok; $H/ipc.sh refresh; waitfor r2d2 stale False
 
 log "## 9. a host never heard from"
 refake stop pneuma; stopq; rm -f $XDG_RUNTIME_DIR/pneuma-queue-test/poll-pneuma.json
-restart; waitfor pneuma stale True; openp; [[ $($H/ipc.sh focusItem) == TextField* ]] && esc
+restart; waitfor pneuma stale True; openp; [[ $($H/ipc.sh focusItem) == @(TextField|*TextArea)* ]] && esc
 check "the header: PNEUMA CONNECTING and the countdown" "$(like '·  PNEUMA CONNECTING · RETRYING (IN [0-9]+ S|NOW)' "$(text '·  PNEUMA')")" yes
 refake fixture_pneuma.json pneuma; pmode ok; $H/ipc.sh refresh; waitfor pneuma stale False
 check "pneuma heard: no phrase" "$(text '·  PNEUMA')" none

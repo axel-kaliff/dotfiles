@@ -39,10 +39,10 @@ Item {
       if (ok) root.heralded(again !== "" ? "Asked " + again + " again on " + host : "Ask sent to " + host)
       root.posted(host, again, ok, maybe, message)
     }
-    function onAskUnsureSettled(view, host, id) {
+    function onAskUnsureSettled(view, host, id, message) {
       if (view !== root) return
-      root.error = ""
-      root.cardView.say(id !== "" ? host + " got the ask: " + id : host + " did not get the ask; Return sends it")
+      root.error = id !== "" ? "" : "Not sent: " + message
+      if (id !== "") root.cardView.say(host + " got the ask: " + id)
     }
     // Every view's field shows the one text.
     function onAskDraftChanged() { if (field.text !== Store.askDraft) field.text = Store.askDraft }
@@ -78,6 +78,14 @@ Item {
   function waiting(a) { return a.answered === "" || stamp(a.asked) > stamp(a.answered) }
   function answers(n) { return n === 1 ? "1 answer" : n + " answers" }
   function meta(a) { return cardView.dayClock(stamp(a.asked)) + "  ·  " + (a.answers === 0 ? "waiting" : answers(a.answers) + (waiting(a) ? "  ·  waiting" : "")) }
+  // The receipt under one of pneuma's asks: Answered, else the O's status line
+  // as it wrote it, else Saved q<n>; r2d2's asks have none.
+  function receipt(a) { return a.host !== toHost ? "" : !waiting(a) ? "Answered" : a.status !== "" ? a.status : "Saved " + a.id }
+  // The first card id a receipt names, or "".
+  function cardId(line) { var m = /\b([ug][0-9]{1,9})\b/.exec(line); return m ? m[1] : "" }
+  // Return in the reader on a receipt naming a listed card: the window or the
+  // panel shows the queue with the card at `index` selected.
+  signal openCard(int index)
 
   // Both hosts' asks, each with its host; of one time and number, pneuma's first.
   readonly property var rows: Store.queues.reduce(function (all, q) {
@@ -173,7 +181,7 @@ Item {
     armed = ""
     if (q === null || q.stale) return
     if (q.asking !== "") { error = "An ask is on its way to " + q.host + "; r r again once it lands"; return }
-    if (Store.askUnsure !== null) { error = "The last ask may have reached " + Store.askUnsure.host + "; r r again once its list shows whether it did"; return }
+    if (Store.askUnsure !== null) { error = "Checking delivery of the last ask to " + Store.askUnsure.host + "; r r again once it is settled"; return }
     error = ""
     Store.ask(root, q, a.id, "", "")
   }
@@ -195,7 +203,8 @@ Item {
     return n
   }
   readonly property int textBytes: bytes(field.text)
-  readonly property int requestBytes: bytes(JSON.stringify({ text: field.text }))
+  // The request id is 32 hex, so any one stands for it.
+  readonly property int requestBytes: bytes(JSON.stringify({ text: field.text, request: "0123456789abcdef0123456789abcdef" }))
   // The row the dashboard makes of a text: its first line, trimmed, at most 80 characters.
   function title(text) { return Array.from(text.trim().split("\n")[0]).slice(0, 80).join("") }
 
@@ -203,7 +212,7 @@ Item {
     if (!usable || heldElsewhere) return
     error = ""
     if (queue.asking !== "") { error = "An ask is on its way to pneuma; Return sends once it lands"; return }
-    if (Store.askUnsure !== null) { error = "The last ask may have reached " + Store.askUnsure.host + "; Return sends once its list shows whether it did"; return }
+    if (Store.askUnsure !== null) { error = "Checking delivery of the last ask to " + Store.askUnsure.host + "; Return sends once it is settled"; return }
     if (!/\S/.test(field.text)) { error = "an ask needs text"; return }
     if (textBytes > 8000) { error = "not sent: the text is " + textBytes + " bytes, over the limit of 8000"; return }
     if (requestBytes > 8192) { error = "not sent: the request is " + requestBytes + " bytes, over the limit of 8192 (JSON escaping counts)"; return }
@@ -220,8 +229,9 @@ Item {
       else if (readingKey === host + "/" + again) queueOf(host).fetchAsk(again, String(root))
       return
     }
-    if (ok) return
-    error = maybe ? message + "; Return sends again once " + host + "'s list shows whether it did" : message
+    // No reply: the status says Checking delivery until a retry settles it.
+    if (ok || maybe) return
+    error = message
   }
 
   // n: the field, with the keys, over a closed reader.
@@ -250,17 +260,25 @@ Item {
   // fetched, or why the fetch failed, and the answer shown (an index into
   // answers). The question and the answer shown both come from that record.
   property string readingKey: ""
+  readonly property var readingRow: rows.filter(function (a) { return root.keyOf(a) === root.readingKey })[0] || null
+  readonly property string readingReceipt: readingRow ? receipt(readingRow) : ""
+  // The card that receipt names, as its index in pneuma's listed cards, or -1.
+  readonly property int readingCard: cardId(readingReceipt) === "" ? -1 : cardView.entries.map(guard.keyOf).indexOf(toHost + "/" + cardId(readingReceipt))
   property var record: null
   property string failure: ""
   property int version: -1
 
-  // Return: opens the selected ask, or fetches it again after a failure.
+  // Return: opens the selected ask, fetches it again after a failure, or opens
+  // the card its receipt names.
   function read() {
     if (readingKey === "") {
       if (!ask) return
       if (changed) { sayChanged(); return }
       readingKey = keyOf(ask)
-    } else if (failure === "") return
+    } else if (failure === "") {
+      if (readReceipt.visible && readingCard >= 0) openCard(readingCard)
+      return
+    }
     failure = ""
     var r = split(readingKey)
     queueOf(r.host).fetchAsk(r.id, String(root))
@@ -313,6 +331,7 @@ Item {
 
   readonly property string status: queue === null ? ""
     : error !== "" ? error
+    : Store.askUnsure !== null ? "Checking delivery: " + Store.askUnsure.title + " · each good poll of " + Store.askUnsure.host + " asks with the same request id"
     : !usable ? "Can't reach the queue on pneuma (" + queue.reason + "); asking is off until it reconnects"
     : heldElsewhere ? "Being written in " + holder.viewName()
     : posting && Store.askPost.again === "" ? "Sending the ask to " + Store.askPost.host + "..."
@@ -329,49 +348,61 @@ Item {
     width: parent.width - Style.space(36)
     spacing: Style.space(6)
 
-    TextField {
-      id: field
+    // The field takes several lines: it grows to six, then scrolls.
+    Rectangle {
+      id: fieldFrame
       width: parent.width
-      enabled: root.usable && !root.heldElsewhere
-      rightPadding: toLabel.width + Style.space(20)
-      placeholderText: "A task or a question for pneuma  ·  Return sends it"
-      Component.onCompleted: text = Store.askDraft
-      font.family: root.ink.serif
-      font.pixelSize: Style.font.title
-      color: root.ink.text
-      placeholderTextColor: root.ink.ash
-      selectionColor: root.ink.alpha(root.ink.gold, 0.35)
-      selectedTextColor: root.ink.text
-      background: Rectangle {
-        radius: root.ink.radius
-        color: root.ink.alpha("#000000", 0.4)
-        border.width: 1
-        border.color: field.activeFocus ? root.ink.focus : root.ink.alpha(root.ink.border, 0.9)
+      height: Math.min(field.implicitHeight, field.topPadding + field.bottomPadding + 6 * fieldMetrics.lineSpacing)
+      radius: root.ink.radius
+      color: root.ink.alpha("#000000", 0.4)
+      border.width: 1
+      border.color: field.activeFocus ? root.ink.focus : root.ink.alpha(root.ink.border, 0.9)
+      FontMetrics { id: fieldMetrics; font: field.font }
+      QQC.ScrollView {
+        anchors.fill: parent
+        QQC.TextArea {
+          id: field
+          objectName: "askField"
+          enabled: root.usable && !root.heldElsewhere
+          rightPadding: toLabel.width + Style.space(20)
+          wrapMode: TextEdit.Wrap
+          placeholderText: "A task or a question for pneuma  ·  Return sends it, Shift+Return a new line"
+          Component.onCompleted: text = Store.askDraft
+          font.family: root.ink.serif
+          font.pixelSize: Style.font.title
+          color: root.ink.text
+          placeholderTextColor: root.ink.ash
+          selectionColor: root.ink.alpha(root.ink.gold, 0.35)
+          selectedTextColor: root.ink.text
+          background: null
+          onTextChanged: { root.error = ""; Store.askDraft = text }
+          // The n that gave the field the keys, held, types nothing until released.
+          Keys.onPressed: function (event) {
+            if (event.text === "n" && event.isAutoRepeat && root.guard.nHeld) { event.accepted = true; return }
+            if (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter) return
+            if (event.modifiers & Qt.ShiftModifier) return
+            event.accepted = true
+            if (!event.isAutoRepeat) root.send()
+          }
+          Keys.onReleased: function (event) { if (event.text === "n" && !event.isAutoRepeat) root.guard.nHeld = false }
+          Keys.onEscapePressed: root.cardView.focusKeys()
+          // Disabled under the user's typing (pneuma went stale): the keys go back
+          // to the view, locked, so the rest of the sentence acts on nothing.
+          onEnabledChanged: if (!enabled && focus) { root.cardView.focusKeys(); root.guard.lost = true }
+        }
       }
-      onTextChanged: { root.error = ""; Store.askDraft = text }
-      // The frame names the orchestrator the field's asks go to.
+      // The frame names, in full, the orchestrator the field's asks go to.
       Text {
         id: toLabel
         anchors.right: parent.right
         anchors.rightMargin: Style.space(10)
-        anchors.verticalCenter: parent.verticalCenter
-        text: "to pneuma-O"
+        anchors.top: parent.top
+        anchors.topMargin: field.topPadding
+        text: "Ask pneuma-O"
         color: root.ink.gold
         font.family: root.ink.mono
         font.pixelSize: Style.font.caption
       }
-      // The n that gave the field the keys, held, types nothing until released.
-      Keys.onPressed: function (event) {
-        if (event.text === "n" && event.isAutoRepeat && root.guard.nHeld) { event.accepted = true; return }
-        if (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter) return
-        event.accepted = true
-        if (!event.isAutoRepeat) root.send()
-      }
-      Keys.onReleased: function (event) { if (event.text === "n" && !event.isAutoRepeat) root.guard.nHeld = false }
-      Keys.onEscapePressed: root.cardView.focusKeys()
-      // Disabled under the user's typing (pneuma went stale): the keys go back
-      // to the view, locked, so the rest of the sentence acts on nothing.
-      onEnabledChanged: if (!enabled && focus) { root.cardView.focusKeys(); root.guard.lost = true }
     }
     Text {
       text: "text " + root.textBytes + " of 8000 bytes  ·  request " + root.requestBytes + " of 8192 bytes"
@@ -403,8 +434,11 @@ Item {
       required property int index
       readonly property string askKey: root.keyOf(modelData)
       readonly property bool selected: askKey === root.selectedKey
+      readonly property string receipt: root.receipt(modelData)
+      // A row with a receipt lifts its first line to make room for it.
+      readonly property real lift: receipt !== "" ? -Style.space(8) : 0
       width: list.width - Style.space(10)
-      height: Style.space(28)
+      height: receipt !== "" ? Style.space(44) : Style.space(28)
       radius: root.ink.radius
       color: selected || rowHover.hovered ? root.ink.raised : "transparent"
       border.width: selected ? 1 : 0
@@ -414,6 +448,7 @@ Item {
         visible: root.unread(row.modelData)
         x: Style.space(6)
         anchors.verticalCenter: parent.verticalCenter
+        anchors.verticalCenterOffset: row.lift
         text: "●"
         color: root.ink.gold
         font.pixelSize: Style.font.caption - 3
@@ -422,6 +457,7 @@ Item {
         x: Style.space(20)
         width: parent.width - x - rowMeta.implicitWidth - rowHost.implicitWidth - Style.space(30)
         anchors.verticalCenter: parent.verticalCenter
+        anchors.verticalCenterOffset: row.lift
         text: row.modelData.title
         textFormat: Text.PlainText
         elide: Text.ElideRight
@@ -434,6 +470,7 @@ Item {
         anchors.right: parent.right
         anchors.rightMargin: Style.space(8)
         anchors.verticalCenter: parent.verticalCenter
+        anchors.verticalCenterOffset: row.lift
         text: root.meta(row.modelData)
         textFormat: Text.PlainText
         color: root.waiting(row.modelData) ? root.ink.soapstone : root.ink.ash
@@ -445,9 +482,24 @@ Item {
         anchors.right: rowMeta.left
         anchors.rightMargin: Style.space(12)
         anchors.verticalCenter: parent.verticalCenter
+        anchors.verticalCenterOffset: row.lift
         text: row.modelData.host
         textFormat: Text.PlainText
         color: root.ink.ash
+        font.family: root.ink.mono
+        font.pixelSize: Style.font.caption
+      }
+      Text {
+        id: rowReceipt
+        visible: row.receipt !== ""
+        x: Style.space(20)
+        width: parent.width - x - Style.space(8)
+        anchors.verticalCenter: parent.verticalCenter
+        anchors.verticalCenterOffset: Style.space(10)
+        text: row.receipt
+        textFormat: Text.PlainText
+        elide: Text.ElideRight
+        color: root.waiting(row.modelData) ? root.ink.soapstone : root.ink.ash
         font.family: root.ink.mono
         font.pixelSize: Style.font.caption
       }
@@ -567,6 +619,18 @@ Item {
           ink: root.ink
           answer: root.record && root.version >= 0 ? root.record.answers[root.version].text : ""
           markdown: root.markdown
+        }
+        // Where the ask stands, under all it holds: its receipt, and the card it names.
+        Text {
+          id: readReceipt
+          visible: text !== "" && root.record !== null
+          width: parent.width
+          text: root.readingReceipt + (root.readingCard >= 0 ? "  ·  Return opens " + root.cardId(root.readingReceipt) : "")
+          textFormat: Text.PlainText
+          wrapMode: Text.Wrap
+          color: root.ink.soapstone
+          font.family: root.ink.mono
+          font.pixelSize: Style.font.caption
         }
       }
     }

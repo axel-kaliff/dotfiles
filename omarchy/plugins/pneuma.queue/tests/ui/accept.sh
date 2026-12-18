@@ -20,7 +20,7 @@ want_answer() { python3 -c 'import json,sys; print("/api/queue/answer 200", json
 posts() { since | python3 -c 'import json,sys
 for r in map(json.loads, sys.stdin): print("   ", r["path"], r["status"], r["body"])' | tee -a $R; }
 pick() { sel "$1"; sleep 0.5; }   # select, then wait out the 400 ms guard
-fresh() { mode ok; load fixture.json; $H/ipc.sh refresh; sleep 2; [[ $(st opened) == True ]] || openp; [[ $($H/ipc.sh focusItem) == TextField* ]] && esc; }
+fresh() { mode ok; load fixture.json; $H/ipc.sh refresh; sleep 2; [[ $(st opened) == True ]] || openp; [[ $($H/ipc.sh focusItem) == @(TextField|*TextArea)* ]] && esc; }
 now() { date +%s%3N; }
 
 # Accepted runs end only in runs.sh, so no DONE herald lands on the heralds checked here.
@@ -159,7 +159,7 @@ $H/key.sh -P a -s 1200 -p a; k a
 d=$(st draft); log "    draft now '$d'"
 check "held a auto-repeats into the field (more than 2 a's)" "$(( ${#d} > 2 ))" 1
 check "no post" "$(nnew)" 0
-esc; check "Esc returns to the panel" "$(st opened) $([[ $($H/ipc.sh focusItem) == TextField* ]] && echo field || echo panel)" "True panel"
+esc; check "Esc returns to the panel" "$(st opened) $([[ $($H/ipc.sh focusItem) == @(TextField|*TextArea)* ]] && echo field || echo panel)" "True panel"
 
 log "## 8. the other keys"
 mark; pick u1023; k dd; idle

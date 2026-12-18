@@ -8,7 +8,7 @@ guard
 log ""
 log "## List rows ($(date +%T)); plugin $PLUGIN"
 mode ok; pmode ok
-[[ $(st opened) == True ]] || openp; [[ $($H/ipc.sh focusItem) == TextField* ]] && $H/key.sh -k Escape
+[[ $(st opened) == True ]] || openp; [[ $($H/ipc.sh focusItem) == @(TextField|*TextArea)* ]] && $H/key.sh -k Escape
 res=""
 for i in 1 2 3; do
   load fixture_empty.json; pload fixture_empty.json; $H/ipc.sh refresh; sleep 2.5

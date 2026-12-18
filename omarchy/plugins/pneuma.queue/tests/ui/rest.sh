@@ -12,7 +12,7 @@ esc() { $H/key.sh -k Escape; }
 shown() { [[ $($H/ipc.sh where "$1") != none ]] && echo shown || echo absent; }
 bf() { $H/ipc.sh bonfire | python3 -c 'import json,sys; d=json.load(sys.stdin); print(" ".join(str(d[k]) for k in sys.argv[1:]))' "$@"; }
 reload() { mode ok; load "$1"; $H/ipc.sh refresh; sleep 2.5; }
-reopen() { [[ $(st opened) == True ]] && $H/ipc.sh close; sleep 0.3; openp; [[ $($H/ipc.sh focusItem) == TextField* ]] && esc; }
+reopen() { [[ $(st opened) == True ]] && $H/ipc.sh close; sleep 0.3; openp; [[ $($H/ipc.sh focusItem) == @(TextField|*TextArea)* ]] && esc; }
 
 log ""
 log "## Bonfire whenever no card is open ($(date +%T)); plugin $PLUGIN"
@@ -83,7 +83,7 @@ mode ok; $H/ipc.sh refresh; sleep 2
 log "## 5. with open cards"
 reload fixture.json
 check "cards arriving while the bonfire shows: the first is selected" "$(st selectedId) $(bf visible)" "g1 False"
-restart; mode ok; $H/ipc.sh refresh; sleep 2; openp; [[ $($H/ipc.sh focusItem) == TextField* ]] && esc
+restart; mode ok; $H/ipc.sh refresh; sleep 2; openp; [[ $($H/ipc.sh focusItem) == @(TextField|*TextArea)* ]] && esc
 check "a fresh panel opens on the first card" "$(st selectedId)" g1
 $H/ipc.sh close; sleep 0.3; $H/ipc.sh select r2d2/u1010 >/dev/null; openp
 check "the selection is kept across a reopen as before" "$(st selectedId)" u1010

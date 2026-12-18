@@ -10,7 +10,7 @@ esc() { $H/key.sh -k Escape; }
 idle() { for _ in $(seq 80); do [[ -z $(hst r2d2 sending) || $(hst r2d2 sending) == None ]] && break; sleep 0.25; done; sleep 0.3; }
 # Through the first card, so the list scrolls the same way whatever the poll order.
 pick() { sel "$(st keys | cut -d, -f1)"; sleep 0.6; sel "$1"; sleep 0.6; }
-both() { mode ok; pmode ok; load "$1"; pload "$2"; $H/ipc.sh refresh; sleep 2; [[ $(st opened) == True ]] || openp; [[ $($H/ipc.sh focusItem) == TextField* ]] && esc; }
+both() { mode ok; pmode ok; load "$1"; pload "$2"; $H/ipc.sh refresh; sleep 2; [[ $(st opened) == True ]] || openp; [[ $($H/ipc.sh focusItem) == @(TextField|*TextArea)* ]] && esc; }
 shot() { [[ -n ${FREEZE:-} ]] && { $H/ipc.sh freeze >/dev/null; sleep 0.4; }; $H/shot.sh "$X$1" "${2:-$PANEL}" >/dev/null; }
 park() { vclick 100 900 move; }
 echo '{"delay": 600}' > $S/fake/runplan.json; echo '{"delay": 600}' > $P/runplan.json

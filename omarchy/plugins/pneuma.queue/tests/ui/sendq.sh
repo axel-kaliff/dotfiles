@@ -18,7 +18,7 @@ shown() { [[ $($H/ipc.sh where "$1") != none ]] && echo shown || echo absent; }
 first() { since | head -1 | python3 -c 'import json,sys; r=json.loads(sys.stdin.readline()); print(r["path"], r["status"], r["body"])'; }
 want() { python3 -c 'import json,sys; print("/api/queue/answer 200", json.dumps({"id": sys.argv[1], "option": sys.argv[2], "text": sys.argv[3] if len(sys.argv) > 3 else ""}, ensure_ascii=False, separators=(",", ":")))' "$@"; }
 pick() { sel "$1"; sleep 0.5; }
-fresh() { mode ok; load fixture.json; $H/ipc.sh refresh; sleep 2; [[ $(st opened) == True ]] || openp; [[ $($H/ipc.sh focusItem) == TextField* ]] && esc; }
+fresh() { mode ok; load fixture.json; $H/ipc.sh refresh; sleep 2; [[ $(st opened) == True ]] || openp; [[ $($H/ipc.sh focusItem) == @(TextField|*TextArea)* ]] && esc; }
 write() { k /; $H/key.sh "$1"; esc; }
 nlog() { $H/ipc.sh aLog | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))'; }
 
@@ -132,13 +132,13 @@ fresh; mark; pick u1001; ret; idle
 check "Enter 400 ms or more after the card shows: posts" "$(nnew) $(first)" "1 $(want u1001 'Delete it (recommended)')"
 mark; pick u1005; k /; $H/key.sh 'no thanks'; $H/key.sh -k Return; idle
 check "Enter in the reply field sends the text" "$(nnew) $(first)" "1 $(want u1005 '' 'no thanks')"
-[[ $($H/ipc.sh focusItem) == TextField* ]] && esc
+[[ $($H/ipc.sh focusItem) == @(TextField|*TextArea)* ]] && esc
 mark; pick u1014; k /; $H/key.sh 'single' -k Return; idle
 check "and again on the next question, Enter straight after typing" "$(nnew) $(first)" "1 $(want u1014 '' single)"
-[[ $($H/ipc.sh focusItem) == TextField* ]] && esc
+[[ $($H/ipc.sh focusItem) == @(TextField|*TextArea)* ]] && esc
 fresh; mark; pick u1001; k /; $H/key.sh 'x'; $H/key.sh -P Return -s 1500 -p Return; idle; sleep 0.6
 check "Enter held 1.5 s in the reply field: one answer (u1002 not answered)" "$(nnew) $(first)" "1 $(want u1001 '' x)"
-[[ $($H/ipc.sh focusItem) == TextField* ]] && esc
+[[ $($H/ipc.sh focusItem) == @(TextField|*TextArea)* ]] && esc
 fresh; mark; pick u1005
 curl -s "http://127.0.0.1:18765/ctl/mutate?id=u1005" >/dev/null; $H/ipc.sh refresh; sleep 2
 check "the panel saw u1005 change" "$(st changed)" True
@@ -146,7 +146,7 @@ ret; sleep 0.4; click "Send answer (1)"; sleep 0.4
 check "changed card: Enter and Send answer post nothing, and say why" "$(nnew) $(st note)" "0 The card changed. Read it again."
 
 log "## 9. the reply field gives the keys back whenever the selected card changes"
-keys() { [[ $($H/ipc.sh focusItem) == TextField* ]] && echo field || echo panel; }
+keys() { [[ $($H/ipc.sh focusItem) == @(TextField|*TextArea)* ]] && echo field || echo panel; }
 # panelkeys: k and a at once; k should select the card above, and a reach the
 # panel's key catcher inside the 400 ms guard, so it posts nothing.
 panelkeys() { local was L; was=$(st selectedId) L=$(nlog); $H/key.sh -k k -k a; sleep 0.5; echo "$(keys) $([[ $(st selectedId) != "$was" ]] && echo moved || echo stuck) $(( $(nlog) - L )) $(nnew)"; }

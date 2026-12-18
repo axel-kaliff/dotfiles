@@ -21,7 +21,7 @@ CUT="[cut at 64 KiB; the full text is in the session]"
 mine() { stat -c %y "$HOME/.local/state/pneuma/queue-read.json" 2>/dev/null || echo absent; }
 MINE=$(mine)
 esc() { $H/key.sh -k Escape; }
-both() { mode ok; pmode ok; load "$1"; pload "$2"; $H/ipc.sh refresh; sleep 2; [[ $(st opened) == True ]] || openp; [[ $($H/ipc.sh focusItem) == TextField* ]] && esc; [[ $(st tab) == sessions ]] || k l; sleep 0.3; }
+both() { mode ok; pmode ok; load "$1"; pload "$2"; $H/ipc.sh refresh; sleep 2; [[ $(st opened) == True ]] || openp; [[ $($H/ipc.sh focusItem) == @(TextField|*TextArea)* ]] && esc; [[ $(st tab) == sessions ]] || k l; sleep 0.3; }
 ses() { $H/ipc.sh sessions | python3 -c "import json,sys; d=json.load(sys.stdin); $1"; }
 rd() { $H/ipc.sh reader | python3 -c "import json,sys; d=json.load(sys.stdin); $1"; }
 selname() { ses 'print([r["texts"][0] for r in d["rows"] if r["selected"]][0])'; }

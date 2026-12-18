@@ -11,13 +11,13 @@ guard
 
 NEW="$H/ipc.sh"
 esc() { $H/key.sh -k Escape; }
-keys() { [[ $($NEW focusItem) == TextField* ]] && esc; }
+keys() { [[ $($NEW focusItem) == @(TextField|*TextArea)* ]] && esc; }
 idle() { for _ in $(seq 80); do [[ "$(hst r2d2 sending)" == "" ]] && break; sleep 0.25; done; sleep 0.3; }
 nnew() { since | grep -c .; }
 want() { [[ -z ${IDS:-} || " $IDS " == *" $1 "* ]]; }
 # bar <1|2>: the calls below go to that monitor's bar and panel.
 bar() { $NEW useBar "$1"; }
-field() { [[ $($NEW focusItem) == TextField* ]] && echo field || echo panel; }
+field() { [[ $($NEW focusItem) == @(TextField|*TextArea)* ]] && echo field || echo panel; }
 held() { text 'Being answered in'; }
 # both <id>: both panels open on that r2d2 card, bar 1's with the keys, the 400 ms waited out.
 both() {

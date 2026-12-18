@@ -12,7 +12,7 @@ esc() { $H/key.sh -k Escape; }
 shown() { [[ $($H/ipc.sh where "$1") != none ]] && echo shown || echo absent; }
 pick() { sel "$1"; sleep 0.5; }
 plan() { echo "$1" > $S/fake/runplan.json; }
-fresh() { mode ok; plan '{}'; load "$1"; $H/ipc.sh refresh; sleep 2; [[ $(st opened) == True ]] || openp; [[ $($H/ipc.sh focusItem) == TextField* ]] && esc; }
+fresh() { mode ok; plan '{}'; load "$1"; $H/ipc.sh refresh; sleep 2; [[ $(st opened) == True ]] || openp; [[ $($H/ipc.sh focusItem) == @(TextField|*TextArea)* ]] && esc; }
 status_of() { st runIds | tr ',' '\n' | grep "^$1:" | cut -d: -f2; }
 wait_status() { for _ in $(seq 120); do [[ $(status_of $1) == "$2" ]] && return 0; sleep 0.1; done; return 1; }
 ended() { $H/ipc.sh endedLog | python3 -c 'import json,sys; print(" | ".join(json.load(sys.stdin)))'; }
@@ -85,7 +85,7 @@ for _ in $(seq 60); do [[ $(status_of u6004) == done ]] && break; sleep 0.5; don
 check "the end was seen while closed" "$(status_of u6004) $(st opened)" "done False"
 openp; sleep 0.2
 check "herald shows DONE u6004 on r2d2 on the next open (ended within a minute)" "$(shown 'Done u6004 on r2d2')" shown
-[[ $($H/ipc.sh focusItem) == TextField* ]] && esc
+[[ $($H/ipc.sh focusItem) == @(TextField|*TextArea)* ]] && esc
 
 log "## 3. the bar ignores runs"
 fresh fixture_idle.json

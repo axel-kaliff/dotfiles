@@ -22,8 +22,8 @@ rows() { $H/ipc.sh rows | python3 -c "import json,sys; rows=json.load(sys.stdin)
 dpills() { $H/ipc.sh detailPills | python3 -c 'import json,sys; print(" ".join(json.load(sys.stdin)[:2]))'; }
 bf() { $H/ipc.sh bonfire | python3 -c 'import json,sys; d=json.load(sys.stdin); print(" ".join(str(d[k]) for k in sys.argv[1:]))' "$@"; }
 waitfor() { for _ in $(seq 40); do [[ $(hst $1 $2) == "$3" ]] && return 0; sleep 0.25; done; return 1; }
-both() { mode ok; pmode ok; load "$1"; pload "$2"; $H/ipc.sh refresh; sleep 2; [[ $(st opened) == True ]] || openp; [[ $($H/ipc.sh focusItem) == TextField* ]] && esc; }
-reopen() { [[ $(st opened) == True ]] && $H/ipc.sh close; sleep 0.3; openp; [[ $($H/ipc.sh focusItem) == TextField* ]] && esc; }
+both() { mode ok; pmode ok; load "$1"; pload "$2"; $H/ipc.sh refresh; sleep 2; [[ $(st opened) == True ]] || openp; [[ $($H/ipc.sh focusItem) == @(TextField|*TextArea)* ]] && esc; }
+reopen() { [[ $(st opened) == True ]] && $H/ipc.sh close; sleep 0.3; openp; [[ $($H/ipc.sh focusItem) == @(TextField|*TextArea)* ]] && esc; }
 
 log ""
 log "## Two hosts in the panel ($(date +%T)); plugin $PLUGIN; harness pid $pid; r2d2 = fake on 18765, pneuma = fake2 on 18766 (guard passed)"

@@ -15,7 +15,7 @@ idle() { for _ in $(seq 80); do [[ -z $(st sending) ]] && break; sleep 0.25; don
 esc() { $H/key.sh -k Escape; }
 shown() { [[ $($H/ipc.sh where "$1") != none ]] && echo shown || echo absent; }
 pick() { sel "$1"; sleep 0.5; }
-fresh() { mode ok; load fixture.json; $H/ipc.sh refresh; sleep 2; [[ $(st opened) == True ]] || openp; [[ $($H/ipc.sh focusItem) == TextField* ]] && esc; }
+fresh() { mode ok; load fixture.json; $H/ipc.sh refresh; sleep 2; [[ $(st opened) == True ]] || openp; [[ $($H/ipc.sh focusItem) == @(TextField|*TextArea)* ]] && esc; }
 look() { $H/ipc.sh theme | python3 -c 'import json,sys; d=json.load(sys.stdin); print(" ".join(str(d.get(k)) for k in sys.argv[1:]))' "$@"; }
 saved() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("eva"))' $TF 2>/dev/null || echo absent; }
 first() { since | head -1 | python3 -c 'import json,sys; r=json.loads(sys.stdin.readline()); print(r["path"], r["status"], r["body"])'; }
@@ -49,7 +49,7 @@ log "## 3. a restart keeps the choice"
 restart; sleep 1.5
 check "after a restart: eva, bar icon hex" "$(look widget icon)" "True hex"
 check "the widget was eva when created (no Dark Souls first frame)" "$(look first)" True
-openp; [[ $($H/ipc.sh focusItem) == TextField* ]] && esc
+openp; [[ $($H/ipc.sh focusItem) == @(TextField|*TextArea)* ]] && esc
 check "the panel opens eva" "$(look panel)" True
 
 log "## 4. a write from another bar (another monitor) is followed"
@@ -68,7 +68,7 @@ d=$(st draft)
 check "t typed into the field (t, then a held t repeats)" "$(( ${#d} > 2 )) ${d:0:1}" "1 t"
 check "the look did not change" "$(look widget)" "$before"
 $H/key.sh -M ctrl a -m ctrl -k BackSpace; esc
-check "Esc returns to the panel; no post" "$([[ $($H/ipc.sh focusItem) == TextField* ]] && echo field || echo panel) $(nnew)" "panel 0"
+check "Esc returns to the panel; no post" "$([[ $($H/ipc.sh focusItem) == @(TextField|*TextArea)* ]] && echo field || echo panel) $(nnew)" "panel 0"
 
 log "## 6. a's guards with t"
 fresh; mark; pick u1004; k t; k a; idle
@@ -96,7 +96,7 @@ check "the look is the last t's (file and widget agree)" "$(look widget) $(saved
 
 log "## 7. the sessions tab in both looks"
 mode ok; pmode ok; load fixture_sessions.json; pload fixture_sessions_pneuma.json; $H/ipc.sh refresh; sleep 2
-[[ $(st opened) == True ]] || openp; [[ $($H/ipc.sh focusItem) == TextField* ]] && esc
+[[ $(st opened) == True ]] || openp; [[ $($H/ipc.sh focusItem) == @(TextField|*TextArea)* ]] && esc
 nses() { $H/ipc.sh sessions | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["shown"], len(d["rows"]), len(d["quota"]))'; }
 k l; sleep 0.3
 check "the sessions tab: nine rows, four quota lines" "$(st tab) $(nses)" "sessions True 9 4"

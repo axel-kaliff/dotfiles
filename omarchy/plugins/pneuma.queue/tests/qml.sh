@@ -8,7 +8,7 @@
 # that fails before the cache is read keeping its reason and count, and a
 # message: one post at a time, its outcome, an interrupt and a cancel, and a
 # retry after a lost reply that makes no second message, and an ask: one post
-# at a time and its outcome.
+# at a time, its outcome, and a retry with its request id that makes no second ask.
 source "$(dirname "$0")/lib.sh"
 fake r2d2
 seed r2d2 sessions.json
@@ -49,8 +49,8 @@ ShellRoot {
         sessionsError: q.sessionsError, stale: q.stale, reason: q.reason, loaded: q.loaded,
         nextTryAt: q.nextTryAt, lastGoodAt: q.lastGoodAt, now: Date.now(), messaging: q.messaging, asks: q.asks })
     }
-    // ask: a new ask with its text when again is "-", else that ask again.
-    function ask(again: string, text: string): void { shell.queue.ask(again === "-" ? "" : again, text) }
+    // ask: a new ask with its text and request id when again is "-", else that ask again.
+    function ask(again: string, text: string, request: string): void { shell.queue.ask(again === "-" ? "" : again, text, request) }
     // Each askPosted, [again, ok, unsure, message], in order.
     function posted(): string { return JSON.stringify(shell.posted) }
     // fetchAsk for each id, one call after the other, and each askFetched in order.
@@ -219,17 +219,20 @@ outcome() {
   for _ in $(seq 40); do (($(ipc posted | jq length) > n)) && break; sleep 0.25; done
   ipc posted | jq -c '.[-1]'
 }
-check "a new ask: posted, its id signalled" "$(outcome - "Why is the sample plot blue?")" '["",true,false,"q3"]'
-check "  the post's body is its text alone" "$(tail -1 "$F/posts.log" | jq -r .body)" '{"text":"Why is the sample plot blue?"}'
+R1=0123456789abcdef0123456789abcdef R2=fedcba9876543210fedcba9876543210
+check "a new ask: posted, its id signalled" "$(outcome - "Why is the sample plot blue?" "$R1")" '["",true,false,"q3"]'
+check "  the post's body is its text and its request id" "$(tail -1 "$F/posts.log" | jq -r .body)" "{\"text\":\"Why is the sample plot blue?\",\"request\":\"$R1\"}"
 check "  the poll after it lists it" "$(until_state '.asks | length == 1'; st '[.asks[] | .id + " " + .title]')" '["q3 Why is the sample plot blue?"]'
-check "the ask again: posted, its id signalled" "$(outcome q3 -)" '["q3",true,false,"q3"]'
-check "an ask the dashboard does not hold, again: the server's reason" "$(outcome q999 -)" '["q999",false,false,"unknown ask"]'
-check "8001 bytes: refused before any request, with the numbers" "$(outcome - "$(head -c 8001 /dev/zero | tr '\0' x)")" \
+check "the same ask with the same request id (a retry): the first ask's id signalled" "$(outcome - "Why is the sample plot blue?" "$R1")" '["",true,false,"q3"]'
+check "  the poll after it still lists one ask" "$(sleep 1; st '[.asks[] | .id]')" '["q3"]'
+check "the ask again: posted, its id signalled" "$(outcome q3 - -)" '["q3",true,false,"q3"]'
+check "an ask the dashboard does not hold, again: the server's reason" "$(outcome q999 - -)" '["q999",false,false,"unknown ask"]'
+check "8001 bytes: refused before any request, with the numbers" "$(outcome - "$(head -c 8001 /dev/zero | tr '\0' x)" "$R2")" \
   '["",false,false,"ask too long: the text is 8001 bytes, limit 8000"]'
 echo slow-post >"$F/mode"
 n=$(grep -c . "$F/posts.log") m=$(ipc posted | jq length)
-ipc ask - "A first ask"
-ipc ask - "A second ask"
+ipc ask - "A first ask" "$R2"
+ipc ask - "A second ask" "${R2/f/e}"
 for _ in $(seq 40); do (($(ipc posted | jq length) > m)) && break; sleep 0.25; done
 sleep 1
 check "a second ask while the first is in flight: one post, one outcome" "$(($(grep -c . "$F/posts.log") - n)) $(($(ipc posted | jq length) - m))" "1 1"

@@ -196,7 +196,7 @@ ShellRoot {
     var field = null
     function find(item) {
       if (field || !item) return
-      if (item.placeholderText !== undefined && item.echoMode !== undefined) { field = item; return }
+      if (item.objectName === "askField") { field = item; return }
       var kids = item.children || []
       for (var i = 0; i < kids.length; i++) find(kids[i])
     }

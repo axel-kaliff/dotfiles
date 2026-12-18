@@ -14,7 +14,7 @@ guard
 esc() { $H/key.sh -k Escape; }
 nnew() { since | grep -c .; }
 pnew() { psince | grep -c .; }
-both() { mode ok; pmode ok; load "$1"; pload "$2"; $H/ipc.sh refresh; sleep 2; [[ $(st opened) == True ]] || openp; [[ $($H/ipc.sh focusItem) == TextField* ]] && esc; }
+both() { mode ok; pmode ok; load "$1"; pload "$2"; $H/ipc.sh refresh; sleep 2; [[ $(st opened) == True ]] || openp; [[ $($H/ipc.sh focusItem) == @(TextField|*TextArea)* ]] && esc; }
 reopen() { [[ $(st opened) == True ]] && $H/ipc.sh close; sleep 0.4; openp; }
 tab() { st tab; }
 ses() { $H/ipc.sh sessions | python3 -c "import json,sys; d=json.load(sys.stdin); $1"; }
@@ -59,7 +59,7 @@ sel r2d2/u3001; sleep 0.5; card=$(st selectedId)
 k l; mark; pmark
 k a; k d; k d; k 1; k r; k /; $H/key.sh -k Return; $H/key.sh -k Tab; sleep 1
 check "a, d d, 1, r, /, Return, Tab post nothing on either host" "$(nnew) $(pnew)" "0 0"
-check "no option marked, no field focused, the sessions tab still open" "$(st chosen) $([[ $($H/ipc.sh focusItem) == TextField* ]] && echo field || echo panel) $(tab) $(st opened)" "-1 panel sessions True"
+check "no option marked, no field focused, the sessions tab still open" "$(st chosen) $([[ $($H/ipc.sh focusItem) == @(TextField|*TextArea)* ]] && echo field || echo panel) $(tab) $(st opened)" "-1 panel sessions True"
 first=$(ses 'print(d["sel"])')
 k j
 check "j moves the sessions' selection" "$(ses 'print(d["sel"] != "'"$first"'" and d["sel"] == d["rows"][1]["key"])')" True

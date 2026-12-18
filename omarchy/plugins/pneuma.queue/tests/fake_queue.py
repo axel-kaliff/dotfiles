@@ -24,7 +24,8 @@ An accepted run turns "approved", then after runplan.json's delay (default 3 s)
 "done" (rc 0) or "failed" with runplan.json's rc and output, as the live server
 does when the command ends.
 /ctl/load?f=<fixture>, /ctl/settle?id=<id>, /ctl/mutate?id=<id>, /ctl/send and
-/ctl/reply?id=<ask id>&text=<answer> (an answer, as `hq q reply` writes it)
+/ctl/reply?id=<ask id>&text=<answer> (an answer, as `hq q reply` writes it) and
+/ctl/status?id=<ask id>&text=<line> (the O's line, as `hq q status` writes it)
 change state without being logged as posts (they are logged to ctl.log).
 Usage: fake_queue.py <state dir> [port]; the state dir holds token, mode,
 runplan.json, the fixtures, answers/, sends/, posts.log, gets.log and ctl.log. It
@@ -53,6 +54,7 @@ SENDS = STATE_DIR / "sends"
 SENDS_LOCK = threading.Lock()
 ID_RE = re.compile(r"^[ug][0-9]{1,9}$")
 ASK_RE = re.compile(r"q[0-9]{1,9}")
+REQUEST_RE = re.compile(r"[0-9a-f]{32}")
 # The card store's hidden characters, but newline and tab.
 HIDDEN = frozenset(("Cc", "Cf", "Cs", "Zl", "Zp"))
 KEY_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
@@ -310,7 +312,11 @@ def number() -> int:
 
 def ask(body: dict):
     match body:
-        case {"text": str(text), **rest} if not rest:
+        case {"text": str(text), **rest} if not rest or (
+            list(rest) == ["request"]
+            and isinstance(rest["request"], str)
+            and REQUEST_RE.fullmatch(rest["request"])
+        ):
             if mode() == "refuse-ask":
                 return 413, {"error": "body exceeds 8192 bytes"}
             if not text.strip():
@@ -329,9 +335,15 @@ def ask(body: dict):
                 }
             if len(text.encode()) > 8000:
                 return 400, {"error": "an ask holds at most 8000 bytes"}
+            # A request id an ask holds is a retry: that ask, nothing new.
+            request = rest.get("request", "")
+            held = [a for a in STATE["asks"] if request and a.get("request") == request]
+            if held:
+                return 200, {"id": held[0]["id"]}
             ask_id = f"q{number()}"
             STATE["asks"].append(
                 {"id": ask_id, "text": text, "asked": [utc()], "answers": []}
+                | ({"request": request} if request else {})
             )
             if mode() == "lost-ask":
                 time.sleep(30)
@@ -343,6 +355,7 @@ def ask(body: dict):
             if record is None:
                 return 404, {"error": "unknown ask"}
             record["asked"].append(utc())
+            record.pop("status", None)
             return 200, {"id": ask_id}
     return 400, {"error": "invalid queue fields"}
 
@@ -371,6 +384,7 @@ def ask_rows() -> list:
             "asked": a["asked"][-1],
             "answered": a["answers"][-1]["at"] if a["answers"] else "",
             "answers": len(a["answers"]),
+            "status": a.get("status", ""),
         }
         for a in STATE["asks"]
     ]
@@ -607,6 +621,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             find_ask(query["id"])["answers"].append(
                 {"at": utc(), "text": query["text"]}
             )
+        elif url.path == "/ctl/status":
+            find_ask(query["id"])["status"] = query["text"]
         with CTL.open("a") as f:
             f.write(json.dumps({"t": time.time(), "ctl": url.path, "q": query}) + "\n")
         self.reply(200, {"ok": True, "fixture": STATE["name"]})

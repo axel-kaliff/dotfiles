@@ -24,7 +24,7 @@ RF=$W/home/.local/state/pneuma/asks-read.json
 esc() { $H/key.sh -k Escape; }
 av() { $H/ipc.sh asks | python3 -c "import json,sys; d=json.load(sys.stdin); $1"; }
 tab() { st tab; }
-keys() { [[ $($H/ipc.sh focusItem) == TextField* ]] && echo field || echo panel; }
+keys() { [[ $($H/ipc.sh focusItem) == @(TextField|*TextArea)* ]] && echo field || echo panel; }
 shown() { [[ $($H/ipc.sh where "$1") != none ]] && echo shown || echo absent; }
 colour() { $H/ipc.sh textInfo "$1" | python3 -c 'import json,sys; print(json.load(sys.stdin)["color"])'; }
 reading() { av 'print(d["reading"] or "-")'; }
@@ -34,7 +34,16 @@ ids() { av 'print(" ".join(d["ids"]))'; }
 rtexts() { av "print(json.dumps(d['texts'][:$1], ensure_ascii=False, separators=(',', ':')))"; }
 arr() { jq -cn '$ARGS.positional' --args "$@"; }
 asks_posted() { psince | grep -c '"path": "/api/ask"'; }
-bodies() { psince | python3 -c 'import json,sys; print(" ".join(json.loads(l)["body"] for l in sys.stdin))'; }
+# bodies: the posts' bodies, a well-formed request id written <32 hex>.
+bodies() { psince | python3 -c '
+import json, re, sys
+def shown(body):
+    b = json.loads(body)
+    if re.fullmatch("[0-9a-f]{32}", str(b.get("request", ""))): b["request"] = "<32 hex>"
+    return json.dumps(b, ensure_ascii=False, separators=(",", ":"))
+print(" ".join(shown(json.loads(l)["body"]) for l in sys.stdin))'; }
+# requests: the request ids of the posts' bodies, each once, in order.
+requests() { psince | python3 -c 'import json,sys; r=[json.loads(json.loads(l)["body"]).get("request") for l in sys.stdin]; print(" ".join(dict.fromkeys(x for x in r if x)))'; }
 pidle() { for _ in $(seq 120); do [[ -z $(hst pneuma asking) ]] && break; sleep 0.25; done; sleep 0.4; }
 # settle: the post landed, and the 1 s after it in which a key counts as typed on.
 settle() { pidle; sleep 0.9; }
@@ -79,9 +88,9 @@ log "## 2. the rows"
 toasks
 check "rows-order: newest activity first (by last ask: q3 q4 q2 q1 q5)" "$(ids)" "q1 q3 q4 q2 q5"
 check "  drawn in that order" "$(av 'print(" ".join(r["id"] for r in d["rows"]))')" "q1 q3 q4 q2 q5"
-check "rows-texts: title (a first line only), time of the last ask, waiting or N answers, the host" \
+check "rows-texts: title (a first line only), time of the last ask, waiting or N answers, the host, and the receipt (Answered, or Saved q<n> before the O's line)" \
   "$(av 'print(" | ".join(r["id"] + ": " + " / ".join(r["texts"]) for r in d["rows"]))')" \
-  "q1: Why is the sample plot blue? / $(hm "$(q q1 '.asked[-1]')")  ·  1 answer / pneuma | q3: Check the laptop disk / $(hm "$(q q3 '.asked[-1]')")  ·  waiting / pneuma | q4: Sync the laptop notes / $(hm "$(q q4 '.asked[-1]')")  ·  1 answer  ·  waiting / pneuma | q2: Rename the demo index / $(hm "$(q q2 '.asked[-1]')")  ·  2 answers / pneuma | q5: <b>not bold</b> &amp; <i>not italic</i> / $(hm "$(q q5 '.asked[-1]')")  ·  1 answer / pneuma"
+  "q1: Why is the sample plot blue? / $(hm "$(q q1 '.asked[-1]')")  ·  1 answer / pneuma / Answered | q3: Check the laptop disk / $(hm "$(q q3 '.asked[-1]')")  ·  waiting / pneuma / Saved q3 | q4: Sync the laptop notes / $(hm "$(q q4 '.asked[-1]')")  ·  1 answer  ·  waiting / pneuma / Saved q4 | q2: Rename the demo index / $(hm "$(q q2 '.asked[-1]')")  ·  2 answers / pneuma / Answered | q5: <b>not bold</b> &amp; <i>not italic</i> / $(hm "$(q q5 '.asked[-1]')")  ·  1 answer / pneuma / Answered"
 check "  q5's markup as plain text (0)" "$($H/ipc.sh textInfo '<b>not bold' | jq -r .format)" 0
 check "unread-dots: on answered q1 q4 q2 q5, not on waiting q3" "$(av 'print(" ".join(r["id"] for r in d["rows"] if r["dot"]))')" "q1 q4 q2 q5"
 check "the first row selected, the keys with the panel, the field empty" "$(av 'print(d["sel"])') $(keys) [$(field)]" "q1 panel []"
@@ -201,7 +210,7 @@ esc; $H/ipc.sh refresh; waitfor False hst pneuma stale
 log "## 6. sending"
 pload fixture_asks.json; $H/ipc.sh refresh; sleep 1; toasks
 k n; pmark; $H/key.sh 'Check the backups' -k Return; settle
-check "send: Return: one POST, its body the text alone" "$(asks_posted) $(bodies)" '1 {"text":"Check the backups"}'
+check "send: Return: one POST, its body the text alone" "$(asks_posted) $(bodies)" '1 {"text":"Check the backups","request":"<32 hex>"}'
 check "  the field emptied, the keys with the panel" "[$(field)] $(keys)" "[] panel"
 waitfor q6 av 'print(d["ids"][0])'
 check "  the new ask q6 tops the list, waiting" "$(av 'print(d["rows"][0]["id"], d["rows"][0]["texts"][1][-7:])')" "q6 waiting"
@@ -209,7 +218,7 @@ k n; $H/key.sh 'Held return'; pmark; $H/key.sh -P Return -s 1500 -p Return; sett
 check "send-held: Return held 1.5 s in the field: one POST, no reader" "$(asks_posted) $(reading)" "1 -"
 k n; pmark; $H/key.sh -d 120 'Check the disk' -k Return 'rr]n[g'; pidle
 check "typed-off: the sentence's rest after Return acts on nothing: one POST, no reader, the keys locked" \
-  "$(asks_posted) $(bodies) $(reading) $(st lost) $(keys)" '1 {"text":"Check the disk"} - True panel'
+  "$(asks_posted) $(bodies) $(reading) $(st lost) $(keys)" '1 {"text":"Check the disk","request":"<32 hex>"} - True panel'
 check "lock-ask: the header names the ask, not a card" "$(shown "$CHANGED") $(shown "$LOCK")" "shown absent"
 k n
 check "n-locked: n while the keys are locked: swallowed" "$(keys) $(st lost) $(tab)" "panel True asks"
@@ -318,36 +327,32 @@ k j; k k; $H/key.sh -k Return; sleep 0.5
 check "  j, k and Return act on the reader, post nothing, the draft kept" "$(reading) $(asks_posted) [$(field)]" "q4 0 [a draft]"
 toasks; k n; clearfield; esc
 
-log "## 9. a post that times out, a post that never arrives"
+log "## 9. a post that times out, a post that never arrives: Checking delivery, a retry with the same request id"
 k n; $H/key.sh 'Lost reply'; pmode lost-ask; pmark; $H/key.sh -k Return; sleep 1; pmode get-fail
 for _ in $(seq 120); do [[ -z $(hst pneuma asking) ]] && break; sleep 0.25; done
-check "lost-ask: no reply in 20 s: the field keeps the text, says it may have arrived" \
-  "[$(field)] $(text "Couldn't reach")" "[Lost reply] Couldn't reach pneuma, so it may not have been sent; Return sends again once pneuma's list shows whether it did"
+check "ask-checking-delivery: no reply in 20 s: the field keeps the text, the status says Checking delivery" \
+  "[$(field)] $(text 'Checking delivery')" "[Lost reply] Checking delivery: Lost reply · each good poll of pneuma asks with the same request id"
 pmode ok; $H/ipc.sh refresh
 for _ in $(seq 60); do [[ $(st note) == "pneuma got the ask"* ]] && break; sleep 0.25; done
-check "  the next poll lists it: the field emptied, says so" "[$(field)] $(st note)" "[] pneuma got the ask: q6"
+check "  the next good poll retries it: the first ask's id, the field emptied, says so" "[$(field)] $(st note)" "[] pneuma got the ask: q6"
 sleep 11
-check "  one ask so titled, one POST" "$(av 'print(sum(1 for r in d["rows"] if r["texts"][0] == "Lost reply"))') $(asks_posted)" "1 1"
+check "  one ask so titled; two POSTs, one request id" \
+  "$(av 'print(sum(1 for r in d["rows"] if r["texts"][0] == "Lost reply"))') $(asks_posted) $(requests | wc -w)" "1 2 1"
 k n; $H/key.sh 'Never arrived'; refake stop pneuma; pmark; $H/key.sh -k Return; settle
-refake fixture_asks.json pneuma; $H/ipc.sh refresh; waitfor False hst pneuma stale; sleep 1.2
-[[ $(keys) == field ]] || k n; $H/key.sh -k Return; sleep 0.5
-check "unsent: no connection, pneuma back: Return before its list has settled it sends nothing" \
-  "$(asks_posted) $(text 'The last ask')" "0 The last ask may have reached pneuma; Return sends once its list shows whether it did"
-for _ in $(seq 80); do [[ $(st note) == "pneuma did not get"* ]] && break; sleep 0.25; done
-check "  two good polls without it: says so" "$(st note) [$(field)]" "pneuma did not get the ask; Return sends it [Never arrived]"
-[[ $(keys) == field ]] || k n; $H/key.sh -k Return; settle
-check "  Return then sends it, once" "$(asks_posted) $(bodies)" '1 {"text":"Never arrived"}'
-esc
+check "unsent: no connection: the field keeps the text, the status says Checking delivery" \
+  "$(asks_posted) [$(field)] $(text 'Checking delivery')" "0 [Never arrived] Checking delivery: Never arrived · each good poll of pneuma asks with the same request id"
+esc; refake fixture_asks.json pneuma; $H/ipc.sh refresh; waitfor False hst pneuma stale
+for _ in $(seq 80); do [[ $(st note) == "pneuma got the ask"* ]] && break; sleep 0.25; done
+check "  pneuma back: its first good poll sends it, once, with its request id; the field emptied" \
+  "$(st note) [$(field)] $(asks_posted) $(bodies)" 'pneuma got the ask: q6 [] 1 {"text":"Never arrived","request":"<32 hex>"}'
 # q3, of the same first line as the ask in doubt and listed when it was sent, re-asked meanwhile elsewhere.
 waitfor "" st note; toasks
 k n; $H/key.sh "$(q q3 .text)"; refake stop pneuma; pmark; $H/key.sh -k Return; settle
 jq --arg at "$(date -u +%FT%T.%6NZ)" '(.asks[] | select(.id == "q3") | .asked) += [$at]' "$F" >"$P/fixture_asks_q3_again.json"
 refake fixture_asks_q3_again.json pneuma; $H/ipc.sh refresh; waitfor False hst pneuma stale
-$H/ipc.sh askSelect q1 >/dev/null; sleep 0.5; k r; k r; sleep 0.3
-check "rr-unsure: r r while the last ask is in doubt: nothing posted, says why" \
-  "$(asks_posted) $(text 'The last ask')" "0 The last ask may have reached pneuma; r r again once its list shows whether it did"
 for _ in $(seq 80); do [[ $(st note) == "pneuma "* ]] && break; sleep 0.25; done
-check "same-title: q3, so titled, re-asked since the post began: not taken for the ask" "$(st note) [$(field)]" "pneuma did not get the ask; Return sends it [$(q q3 .text)]"
+check "same-title: q3, so titled, re-asked since the post began: not taken for the ask, which the retry sends as a new one" \
+  "$(st note) [$(field)] $(bodies)" "pneuma got the ask: q6 [] {\"text\":\"$(q q3 .text)\",\"request\":\"<32 hex>\"}"
 k n; clearfield; esc
 
 log "## 10. a re-ask in the same second as the answer before it"
@@ -364,6 +369,36 @@ esc; pload fixture_asks_second_answered.json; $H/ipc.sh refresh; sleep 1
 $H/ipc.sh askSelect q1 >/dev/null; $H/key.sh -k Return; waitfor 1 av 'print(d["version"])'
 check "  answered again: answer 2/2 names that re-ask" "$(rtexts 4 | jq -r '.[3]')" "answer 2/2 · $(hm "$t2") · re-asked $(hm "$s.700000Z")"
 esc
+
+log "## 10. the field and the receipts"
+pload fixture_asks.json; $H/ipc.sh refresh; sleep 1; toasks
+check "ask-field-names-receiver: the field's frame names pneuma-O in full" "$(text 'Ask pneuma-O')" "Ask pneuma-O"
+k n; clearfield; $H/key.sh 'First line'; $H/key.sh -M shift -k Return -m shift; $H/key.sh 'Second line'; sleep 0.3
+check "ask-field-lines: Shift+Return starts a new line in the field and sends nothing" "$(field) | $(asks_posted)" $'First line\nSecond line | 0'
+pmark; $H/key.sh -k Return; settle
+check "  Return sends both lines, once; the row's title is the first" \
+  "$(asks_posted) $(bodies) $(av 'print(d["rows"][0]["texts"][0])')" '1 {"text":"First line\nSecond line","request":"<32 hex>"} First line'
+esc
+CARD=$(jq -r '.cards[0].id' "$P/fixture_pneuma.json")
+jq -s '.[0] + {cards: .[1].cards}' "$F" "$P/fixture_pneuma.json" >"$P/fixture_asks_cards.json"
+pload fixture_asks_cards.json
+curl -s -m 5 -G --data-urlencode id=q3 --data-urlencode "text=waits for $CARD <b>x</b>" "http://127.0.0.1:18766/ctl/status" >/dev/null
+curl -s -m 5 -G --data-urlencode id=q4 --data-urlencode "text=waits for u999999" "http://127.0.0.1:18766/ctl/status" >/dev/null
+$H/ipc.sh refresh; sleep 1; toasks
+check "ask-status-line: under q3 the O's line as written; Saved q<n> or Answered under the others" \
+  "$(av 'print(" | ".join(r["id"] + ": " + r["texts"][-1] for r in d["rows"]))')" \
+  "q1: Answered | q3: waits for $CARD <b>x</b> | q4: waits for u999999 | q2: Answered | q5: Answered"
+check "ask-status-plain: the line's markup as plain text (0)" "$($H/ipc.sh textInfo "waits for $CARD" | jq -r .format)" 0
+$H/ipc.sh askSelect q3 >/dev/null; $H/key.sh -k Return; waitfor -1 av 'print(d["version"])'; sleep 0.3
+check "ask-status-opens-card: the reader ends on q3's line and the listed card it names" "$(text "waits for $CARD")" "waits for $CARD <b>x</b>  ·  Return opens $CARD"
+$H/key.sh -k Return; sleep 0.5
+check "  Return opens that card: the queue tab, the card selected" "$(tab) $(st selectedId)" "queue pneuma/$CARD"
+toasks; $H/ipc.sh askSelect q4 >/dev/null; $H/key.sh -k Return; waitfor -1 av 'print(d["version"])'; sleep 0.3
+check "ask-status-unlisted-card: a line naming a card not listed: no Return opens; Return stays on the ask" \
+  "$(text 'waits for u999999')" "waits for u999999"
+$H/key.sh -k Return; sleep 0.5
+check "  Return there: still reading q4 on the asks tab" "$(tab) $(reading)" "asks q4"
+esc; pload fixture_asks.json; $H/ipc.sh refresh; sleep 1
 
 check "harness log has no QML warnings" "$(qlog | grep -c .)" 0
 mode ok; pmode ok; load fixture.json; pload fixture_pneuma.json; $H/ipc.sh refresh; sleep 1; toqueue

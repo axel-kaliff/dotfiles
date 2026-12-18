@@ -186,7 +186,7 @@ few() { $H/ipc.sh dropDrafts; mode ok; pmode ok; load fixture_few.json; pload fi
 # pick <host/id>: that card in the window, its 400 ms waited out.
 pick() { wv sel "$1"; sleep 0.6; }
 claims() { $H/ipc.sh claims; }
-infield() { [[ $(wv $H/ipc.sh focusItem) == TextField* ]] && echo field || echo keys; }
+infield() { [[ $(wv $H/ipc.sh focusItem) == @(TextField|*TextArea)* ]] && echo field || echo keys; }
 # pane: what the window's queue section shows: both panes, the list alone, or the card alone.
 pane() { wv $H/ipc.sh panes | jq -r 'if .list > 0 and .card > 0 then "both" elif .list > 0 then "list" elif .card > 0 then "card" else "none" end'; }
 # tile: the window tiled beside a terminal, half the output wide, with the keys.
@@ -682,24 +682,27 @@ toasks() { fresh; wk l; wk l; sleep 0.3; }
 
 if want asks-in-window; then
   afix; toasks
-  a="$(wj 'd["section"]') $(wv av 'print(d["shown"], " ".join(d["ids"]), d["rows"][0]["texts"][-1], d["rows"][1]["texts"][-1])') $(wj '[t["text"] for t in d["texts"] if "bar panel" in t["text"]]')"
+  a="$(wj 'd["section"]') $(wv av 'print(d["shown"], " ".join(d["ids"]), d["rows"][0]["texts"][2], d["rows"][1]["texts"][2])') $(wj '[t["text"] for t in d["texts"] if "bar panel" in t["text"]]')"
+  r=$(wv av 'print(" | ".join(r["id"] + ": " + " / ".join(r["texts"][2:]) for r in d["rows"][:2]))')
   wv $H/ipc.sh askSelect r2d2/q1 >/dev/null; wk -k Return; waitask; sleep 0.5
   b=$(wv av 'print(d["reading"], d["answer"]["format"], d["answer"]["text"])')
   wk -k Escape; g=$(canaries); wv $H/ipc.sh askSelect q5 >/dev/null; wk -k Return; waitask; sleep 1
   c="$(($(canaries) - g)) $(wv av 'print(d["answer"]["format"])')"; wk -k Escape
   check "asks-in-window: the third section lists both hosts' asks, the host on each row, and no line sends them to the bar panel" \
     "$a" "2 True q1 r2d2/q1 q3 q4 q2 q5 r2d2/q3 pneuma r2d2 []"
+  check "ask-r2d2-row-unchanged: a receipt under pneuma's ask, none under r2d2's: its row keeps today's look" \
+    "$r" "q1: pneuma / Answered | r2d2/q1: r2d2"
   check "asks-in-window: Return reads r2d2's q1 there, its markdown rendered; q5's images load nothing; Esc closes the reader, not the window" \
     "$b | $c $(wv av 'print(d["reading"] or "-")') $(wj 'd["visible"]')" "r2d2/q1 3 It is green on r2d2. | 0 3 - True"
 fi
 
 if want ask-starts-at-pneuma; then
   afix; toasks; wk n
-  a="$(wv av 'print(d["to"], d["field"]["focus"])') [$(wv text 'to pneuma-O')]"
+  a="$(wv av 'print(d["to"], d["field"]["focus"])') [$(wv text 'Ask pneuma-O')]"
   wk -k Tab; wk -k Escape; toasks; b=$(wv av 'print(d["to"])'); shut
   openp; k n; c=$(av 'print(d["to"], d["field"]["focus"])'); $H/key.sh -k Escape; $H/ipc.sh close
-  check "ask-starts-at-pneuma: n in the window gives the field the keys, its frame saying to pneuma-O; after a Tab there, closed and opened again, it is to pneuma; so in the panel" \
-    "$a | $b | $c" "pneuma True [to pneuma-O] | pneuma | pneuma True"
+  check "ask-starts-at-pneuma: n in the window gives the field the keys, its frame saying Ask pneuma-O; after a Tab there, closed and opened again, it is to pneuma; so in the panel" \
+    "$a | $b | $c" "pneuma True [Ask pneuma-O] | pneuma | pneuma True"
 fi
 
 if want ask-ids-per-host; then
@@ -810,11 +813,27 @@ fi
 
 if want open-settled-says-so; then
   afix; fresh; c=$(wv st selectedId); wk l; wv ssel r2d2/$KCOLD; wk l; q=$(wv av 'print(d["sel"])'); wk h
-  clickw '{"kind":"card","host":"r2d2","id":"u3999"}'; a="$(wj 'd["section"]') $([[ $(wv st selectedId) == "$c" ]] && echo kept) [$(wv st note)]"
-  clickw '{"kind":"session","host":"pneuma","key":"'$KWARM'"}'; a="$a | $(wj 'd["section"]') $(wv ses 'print(d["sel"])') [$(wv st note)]"
-  clickw '{"kind":"ask","host":"pneuma","id":"q9"}'; a="$a | $(wj 'd["section"]') $([[ $(wv av 'print(d["sel"])') == "$q" ]] && echo kept) [$(wv st note)]"
-  check "open-settled-says-so: a card, session or ask no longer listed: its section opens, keeping its selection, and says so" \
+  # noted <start>: until the note starts so (the host's poll after the click), at most 10 s.
+  noted() { for _ in $(seq 40); do [[ $(wv st note) == "$1"* ]] && break; sleep 0.25; done; }
+  clickw '{"kind":"card","host":"r2d2","id":"u3999"}'; noted u3999; a="$(wj 'd["section"]') $([[ $(wv st selectedId) == "$c" ]] && echo kept) [$(wv st note)]"
+  clickw '{"kind":"session","host":"pneuma","key":"'$KWARM'"}'; noted That; a="$a | $(wj 'd["section"]') $(wv ses 'print(d["sel"])') [$(wv st note)]"
+  clickw '{"kind":"ask","host":"pneuma","id":"q9"}'; noted q9; a="$a | $(wj 'd["section"]') $([[ $(wv av 'print(d["sel"])') == "$q" ]] && echo kept) [$(wv st note)]"
+  check "open-settled-says-so: a card, session or ask no longer listed after its host's next poll: its section opens, keeping its selection, and says so" \
     "$a" "0 kept [u3999 is no longer listed.] | 1 r2d2/$KCOLD [That session is no longer listed.] | 2 kept [q9 is no longer listed.]"
+fi
+
+if want open-unlisted-polls; then
+  afix; fresh
+  jq '.cards += [.cards[0] + {id: "u3998"}]' "$S/fake/fixture_asks_both.json" >"$S/fake/fixture_asks_u3998.json"
+  # A card new since the window's last poll: the notice's click polls r2d2 before it says anything.
+  load fixture_asks_u3998.json; GMARK=$(grep -c . $S/fake/gets.log)
+  clickw '{"kind":"card","host":"r2d2","id":"u3998"}'; sleep 1
+  a="$(wj 'd["section"]') $(wv st selectedId) [$(wv st note)] $(($(tail -n +$((GMARK + 1)) $S/fake/gets.log | grep -c /api/widget) > 0))"
+  mode get-fail; clickw '{"kind":"card","host":"r2d2","id":"u3997"}'
+  for _ in $(seq 40); do [[ $(wv st note) == u3997* ]] && break; sleep 0.25; done
+  b="$(wv st selectedId) [$(wv st note)]"; mode ok; load fixture_asks_both.json; $H/ipc.sh refresh
+  check "open-unlisted-polls: a card the list on hand lacks: r2d2 polled, the card found and selected, no word" "$a" "0 u3998 [] 1"
+  check "open-unlisted-polls: r2d2 failing that poll: the selection kept, says it did not answer" "$b" "u3998 [u3997 is not listed; r2d2 did not answer.]"
 fi
 
 if want open-closes-reader; then

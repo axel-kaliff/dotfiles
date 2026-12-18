@@ -22,7 +22,7 @@ echo '{"delay": 600}' > $S/fake/runplan.json; echo '{"delay": 600}' > $P/runplan
 log "## 1. a host down since start (never loaded, no cache) is named in the header"
 mode ok; load fixture_few.json
 refake stop pneuma; stopq >/dev/null; rm -f $XDG_RUNTIME_DIR/pneuma-queue-test/poll-pneuma.json
-restart; sleep 1; waitfor pneuma stale True; openp; [[ $($H/ipc.sh focusItem) == TextField* ]] && esc
+restart; sleep 1; waitfor pneuma stale True; openp; [[ $($H/ipc.sh focusItem) == @(TextField|*TextArea)* ]] && esc
 check "pneuma stale and never loaded; r2d2 has 4 cards" "$(hst pneuma stale) $(hst pneuma loaded) $(hst r2d2 count)" "True False 4"
 check "the header names it: CONNECTING and the countdown" "$(like '·  PNEUMA CONNECTING · RETRYING (IN [0-9]+ S|NOW)' "$(text '·  PNEUMA')")" yes
 check "the tooltip keeps the count and names it" "$(tip)" "4 decisions waiting · queue unreachable on pneuma"

@@ -11,7 +11,7 @@ esc() { $H/key.sh -k Escape; }
 nnew() { since | grep -c .; }
 idle() { for _ in $(seq 80); do [[ -z $(st sending) ]] && break; sleep 0.25; done; sleep 0.3; }
 want() { [[ -z ${IDS:-} || " $IDS " == *" $1 "* ]]; }
-fresh() { mode ok; load fixture.json; $H/ipc.sh refresh; sleep 2; [[ $(st opened) == True ]] || openp; [[ $($H/ipc.sh focusItem) == TextField* ]] && esc; }
+fresh() { mode ok; load fixture.json; $H/ipc.sh refresh; sleep 2; [[ $(st opened) == True ]] || openp; [[ $($H/ipc.sh focusItem) == @(TextField|*TextArea)* ]] && esc; }
 # early <id> <button>: the card selected and shown 500 ms, then shown anew and the button clicked at once.
 early() {
   local xy
