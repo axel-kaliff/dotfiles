@@ -180,8 +180,8 @@ Item {
     var a = split(armed), q = queueOf(a.host)
     armed = ""
     if (q === null || q.stale) return
-    if (q.asking !== "") { error = "An ask is on its way to " + q.host + "; r r again once it lands"; return }
     if (Store.askUnsure !== null) { error = "Checking delivery of the last ask to " + Store.askUnsure.host + "; r r again once it is settled"; return }
+    if (q.asking !== "") { error = "An ask is on its way to " + q.host + "; r r again once it lands"; return }
     error = ""
     Store.ask(root, q, a.id, "", "")
   }
@@ -211,8 +211,8 @@ Item {
   function send() {
     if (!usable || heldElsewhere) return
     error = ""
-    if (queue.asking !== "") { error = "An ask is on its way to pneuma; Return sends once it lands"; return }
     if (Store.askUnsure !== null) { error = "Checking delivery of the last ask to " + Store.askUnsure.host + "; Return sends once it is settled"; return }
+    if (queue.asking !== "") { error = "An ask is on its way to pneuma; Return sends once it lands"; return }
     if (!/\S/.test(field.text)) { error = "an ask needs text"; return }
     if (textBytes > 8000) { error = "not sent: the text is " + textBytes + " bytes, over the limit of 8000"; return }
     if (requestBytes > 8192) { error = "not sent: the request is " + requestBytes + " bytes, over the limit of 8192 (JSON escaping counts)"; return }
