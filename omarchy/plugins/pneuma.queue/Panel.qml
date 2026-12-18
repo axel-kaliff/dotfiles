@@ -122,13 +122,11 @@ Panel {
   }
 
   function say(text) { queueView.say(text) }
-  function handBack() { queueView.handBack() }
   function focusKeys() { queueView.focusKeys() }
 
   // A server timestamp (2026-12-10T21:00:05.123456+01:00) in ms.
   function stamp(t) { return Store.stamp(t) }
   function clock(t) { return queueView.clock(t) }
-  function dayClock(ms) { return queueView.dayClock(ms) }
   function age(created) { return queueView.age(created) }
 
   Instantiator {
@@ -136,13 +134,6 @@ Panel {
     delegate: Connections {
       required property var modelData
       target: modelData
-      function onAskPosted(again, ok, unsure, message) {
-        if (root.typedOff) guard.typedTimer.restart()
-        if (!asksView.posting) return
-        if (ok) herald.show(again !== "" ? "Asked " + again + " again on pneuma" : "Ask sent to pneuma")
-        asksView.posted(again, ok, unsure, message)
-      }
-      function onAskFetched(id, ok, reply) { asksView.fetched(id, ok, reply) }
       function onRunsEnded(ended) {
         if (root.opened) root.announce(ended)
         else root.unheralded = root.unheralded.concat(ended)
@@ -497,8 +488,9 @@ Panel {
           id: asksView
           visible: root.tab === 2
           anchors.fill: parent
-          panel: root
+          cardView: queueView
           ink: tones
+          onHeralded: function (words) { herald.show(words) }
         }
 
         KeyLegend {

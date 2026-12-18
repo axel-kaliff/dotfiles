@@ -2,7 +2,6 @@ import QtQuick
 import QtQuick.Controls as QQC
 import Quickshell
 import qs.Commons
-import "Markdown.js" as Markdown
 
 // The sessions of a view, the panel's tab (Panel.qml) or the window's section:
 // both hosts' Claude Code sessions in one list, grouped by what they need from
@@ -19,14 +18,8 @@ Item {
   required property QueueView cardView
   property Tones ink
   readonly property Guard guard: cardView.guard
-  // The window's reader renders an answer's markdown (Markdown.js); R shows it as written.
+  // The window's reader renders an answer's markdown (AnswerText.qml); R shows it as written.
   property bool markdown: false
-  property bool raw: false
-  // R: the reader's text is empty while its format switches, as Qt parses the
-  // text it holds in the new format at once: an answer as written, parsed as
-  // markdown, would load its images.
-  property bool switching: false
-  function toggleRaw() { switching = true; raw = !raw; switching = false }
   // Too narrow for two panes (the window in a half-width tile): one at a
   // time, the list or the session Return opened from it.
   property bool narrow: false
@@ -391,7 +384,7 @@ Item {
     else if (text === "g") scrollTo(0)
     else if (text === "G") scrollTo(answerView.contentHeight)
     else if (text === "y" && root.reply !== null) Quickshell.clipboardText = answer
-    else if (text === "R" && markdown) toggleRaw()
+    else if (text === "R" && markdown) answerText.toggleRaw()
   }
 
   // ----------------------------------------------------------------- view
@@ -1028,28 +1021,12 @@ Item {
         boundsBehavior: Flickable.StopAtBounds
         QQC.ScrollBar.vertical: Scroll { ink: root.ink }
 
-        TextEdit {
+        AnswerText {
           id: answerText
           width: answerView.width - Style.space(10)
-          readOnly: true
-          selectByMouse: true
-          textFormat: root.markdown && !root.raw ? TextEdit.MarkdownText : TextEdit.PlainText
-          wrapMode: TextEdit.Wrap
-          text: root.switching ? "" : root.markdown && !root.raw ? Markdown.escape(root.answer) : root.answer
-          color: root.ink.text
-          selectionColor: root.ink.alpha(root.ink.gold, 0.35)
-          font.family: root.ink.mono
-          font.pixelSize: Style.font.body
-          // In the window, a click on an address copies it as shown; nothing opens or fetches it.
-          TapHandler {
-            enabled: root.markdown && !root.raw
-            onTapped: function (point) {
-              var p = answerText.positionAt(point.position.x, point.position.y)
-              if (point.position.x < answerText.positionToRectangle(p).x) p--
-              var url = Markdown.urlAt(answerText.getText(0, answerText.length), p)
-              if (url !== "") Quickshell.clipboardText = url
-            }
-          }
+          ink: root.ink
+          answer: root.answer
+          markdown: root.markdown
         }
       }
       Text {
@@ -1078,7 +1055,7 @@ Item {
         anchors.bottom: parent.bottom
         text: root.fieldFocus ? "Return send  ·  Shift+Return new line  ·  Esc keys"
           : (root.canSend(root.session) && !root.heldElsewhere ? "m message  ·  " : "") + "j/k line  ·  Space/b page  ·  g/G top/end  ·  y copy all  ·  "
-            + (root.markdown ? (root.raw ? "R rendered  ·  " : "R as written  ·  ") : "") + "Esc back  ·  ? keys"
+            + (root.markdown ? (answerText.raw ? "R rendered  ·  " : "R as written  ·  ") : "") + "Esc back  ·  ? keys"
         color: root.ink.ash
         font.family: root.ink.mono
         font.pixelSize: Style.font.caption

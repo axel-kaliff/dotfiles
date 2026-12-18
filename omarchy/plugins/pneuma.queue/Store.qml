@@ -123,6 +123,32 @@ Singleton {
     readFile.setText(JSON.stringify(next))
   }
 
+  // The asks' answers read (Asks.qml), {"<ask id>": "<newest answer's time>"},
+  // beside the look file and shared with every view. Ask ids and times only.
+  FileView {
+    id: askReadFile
+    path: Quickshell.env("HOME") + "/.local/state/pneuma/asks-read.json"
+    watchChanges: true
+    printErrors: false
+    onFileChanged: reload()
+  }
+  // A file that does not hold an object counts as nothing read; the next read writes it anew.
+  readonly property var askSeen: {
+    try { var read = JSON.parse(askReadFile.text()) } catch (e) { return {} }
+    return read !== null && typeof read === "object" && !Array.isArray(read) ? read : {}
+  }
+  // Stores the answer's time, dropping the asks pneuma no longer lists; while
+  // pneuma has not been heard from (no good poll, no cache) every mark stays.
+  function markAskRead(id, at) {
+    var next = {}
+    var listed = pneuma.asks.map(function (a) { return a.id })
+    Object.keys(askSeen).forEach(function (k) {
+      if (pneuma.lastGoodAt === 0 || listed.indexOf(k) >= 0) next[k] = root.askSeen[k]
+    })
+    next[id] = at
+    askReadFile.setText(JSON.stringify(next))
+  }
+
   readonly property var queues: [r2d2, pneuma]
   readonly property int count: r2d2.count + pneuma.count
   readonly property var staleQueues: queues.filter(function (q) { return q.stale })

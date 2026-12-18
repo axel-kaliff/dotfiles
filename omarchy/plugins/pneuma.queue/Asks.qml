@@ -1,7 +1,5 @@
 import QtQuick
 import QtQuick.Controls as QQC
-import Quickshell
-import Quickshell.Io
 import qs.Commons
 import qs.Ui
 
@@ -14,23 +12,42 @@ import qs.Ui
 Item {
   id: root
 
-  // Panel.qml, for its queues, clock, keys and time helpers.
-  property var panel
+  // The view's card view (QueueView.qml), for its clock, notice, keys and
+  // Guard.qml; the read marks are the Store's, shared with every view.
+  required property QueueView cardView
   property Tones ink
+  readonly property Guard guard: cardView.guard
 
   // pneuma's queue (Queue.qml): asks go to pneuma's super-O only.
-  readonly property var queue: panel.queues.filter(function (q) { return q.host === "pneuma" })[0] || null
+  readonly property var queue: Store.queues.filter(function (q) { return q.host === "pneuma" })[0] || null
   readonly property bool usable: queue !== null && !queue.stale
   readonly property bool fieldFocus: field.activeFocus
 
+  // An ask post's success, for the view's herald.
+  signal heralded(string words)
+  Instantiator {
+    model: Store.queues
+    delegate: Connections {
+      required property var modelData
+      target: modelData
+      function onAskPosted(again, ok, unsure, message) {
+        if (root.guard.typedOff) root.guard.typedTimer.restart()
+        if (!root.posting) return
+        if (ok) root.heralded(again !== "" ? "Asked " + again + " again on pneuma" : "Ask sent to pneuma")
+        root.posted(again, ok, unsure, message)
+      }
+      function onAskFetched(id, ok, reply) { root.fetched(id, ok, reply) }
+    }
+  }
+
   // A server time in ms, its fraction kept: a re-ask can come in the second of an answer.
-  function stamp(t) { var f = /\.\d+/.exec(t); return panel.stamp(t) + (f ? Number(f[0]) * 1000 : 0) }
+  function stamp(t) { var f = /\.\d+/.exec(t); return Store.stamp(t) + (f ? Number(f[0]) * 1000 : 0) }
   // A row's newest activity: its last ask or its last answer.
   function activity(a) { return Math.max(stamp(a.asked), a.answered !== "" ? stamp(a.answered) : 0) }
   // Waiting for an answer: none yet, or asked again since the last.
   function waiting(a) { return a.answered === "" || stamp(a.asked) > stamp(a.answered) }
   function answers(n) { return n === 1 ? "1 answer" : n + " answers" }
-  function meta(a) { return panel.dayClock(stamp(a.asked)) + "  ·  " + (a.answers === 0 ? "waiting" : answers(a.answers) + (waiting(a) ? "  ·  waiting" : "")) }
+  function meta(a) { return cardView.dayClock(stamp(a.asked)) + "  ·  " + (a.answers === 0 ? "waiting" : answers(a.answers) + (waiting(a) ? "  ·  waiting" : "")) }
 
   readonly property var rows: (queue ? queue.asks.slice() : []).sort(function (a, b) {
     return root.activity(b) - root.activity(a) || Number(b.id.slice(1)) - Number(a.id.slice(1))
@@ -38,33 +55,9 @@ Item {
 
   // --------------------------------------------------------------- unread
 
-  // The answers read, {"<ask id>": "<newest answer's time>"}, beside the look
-  // file and shared with the other monitors' panels. Ask ids and times only.
-  FileView {
-    id: readFile
-    path: Quickshell.env("HOME") + "/.local/state/pneuma/asks-read.json"
-    watchChanges: true
-    printErrors: false
-    onFileChanged: reload()
-  }
-  // A file that does not hold an object counts as nothing read; the next read writes it anew.
-  readonly property var seen: {
-    try { var read = JSON.parse(readFile.text()) } catch (e) { return {} }
-    return read !== null && typeof read === "object" && !Array.isArray(read) ? read : {}
-  }
-  function unread(a) { return a.answered !== "" && seen[a.id] !== a.answered }
+  // The answers read are the Store's (Store.qml).
+  function unread(a) { return a.answered !== "" && Store.askSeen[a.id] !== a.answered }
   readonly property bool anyUnread: rows.some(unread)
-  // Stores the answer's time, dropping the asks pneuma no longer lists; while
-  // pneuma has not been heard from (no good poll, no cache) every mark stays.
-  function markRead(id, at) {
-    var next = {}
-    var listed = rows.map(function (a) { return a.id })
-    Object.keys(seen).forEach(function (k) {
-      if (root.queue.lastGoodAt === 0 || listed.indexOf(k) >= 0) next[k] = root.seen[k]
-    })
-    next[id] = at
-    readFile.setText(JSON.stringify(next))
-  }
 
   // ------------------------------------------------------------ selection
 
@@ -84,14 +77,14 @@ Item {
   Timer { id: armTimer; interval: 2000; onTriggered: root.armed = "" }
 
   function show() { shownAt = Date.now(); armed = "" }
-  function sayChanged() { panel.say("The ask changed. Read it again.") }
+  function sayChanged() { cardView.say("The ask changed. Read it again.") }
 
-  // A user's selection (j/k, a click): the keys are the panel's again.
+  // A user's selection (j/k, a click): the keys are the view's again.
   function select(i) {
     if (i < 0 || i >= rows.length) return
-    if (field.activeFocus) panel.focusKeys()
-    panel.lost = false
-    panel.typedOff = false
+    if (field.activeFocus) cardView.focusKeys()
+    guard.lost = false
+    guard.typedOff = false
     changed = false
     place(i)
   }
@@ -120,7 +113,7 @@ Item {
       }
       return
     }
-    if (readingId !== "") { closeReader(); if (panel.opened && visible) sayChanged() }
+    if (readingId !== "") { closeReader(); if (guard.opened && visible) sayChanged() }
     selectedId = ""
     if (rows.length === 0) return
     changed = true
@@ -189,15 +182,15 @@ Item {
     if (textBytes > 8000) { error = "not sent: the text is " + textBytes + " bytes, over the limit of 8000"; return }
     if (requestBytes > 8192) { error = "not sent: the request is " + requestBytes + " bytes, over the limit of 8192 (JSON escaping counts)"; return }
     // A held Return sends once: the key catcher, which has the keys after the send, takes its release.
-    panel.enterHeld = true
-    panel.handBack()
+    guard.enterHeld = true
+    cardView.handBack()
     sentText = field.text
     sentIds = queue.asks.map(function (a) { return a.id })
     posting = true
     queue.ask("", sentText)
   }
 
-  // Queue.qml's askPosted, through Panel.qml.
+  // Queue.qml's askPosted, for a post of this view's.
   function posted(again, ok, maybe, message) {
     posting = false
     if (again !== "") {
@@ -224,7 +217,7 @@ Item {
       root.unsure = null
       root.error = ""
       if (row && field.text === root.sentText) field.text = ""
-      root.panel.say(row ? "pneuma got the ask: " + row.id : "pneuma did not get the ask; Return sends it")
+      root.cardView.say(row ? "pneuma got the ask: " + row.id : "pneuma did not get the ask; Return sends it")
     }
   }
 
@@ -259,7 +252,7 @@ Item {
     if (!ok) { failure = r; return }
     record = r
     version = r.answers.length - 1
-    if (version >= 0) markRead(id, r.answers[version].at)
+    if (version >= 0) Store.markAskRead(id, r.answers[version].at)
   }
   function closeReader() { readingId = ""; record = null; failure = ""; version = -1 }
   function scrollTo(y) { readView.contentY = Math.max(0, Math.min(readView.contentHeight - readView.height, y)) }
@@ -281,7 +274,7 @@ Item {
     var from = stamp(v > 0 ? r.answers[v - 1].at : r.asked[0])
     var at = stamp(r.answers[v].at)
     var again = r.asked.slice(1).filter(function (t) { return root.stamp(t) > from && root.stamp(t) <= at }).pop()
-    return "answer " + (v + 1) + "/" + r.answers.length + " · " + panel.dayClock(at) + (again ? " · re-asked " + panel.dayClock(stamp(again)) : "")
+    return "answer " + (v + 1) + "/" + r.answers.length + " · " + cardView.dayClock(at) + (again ? " · re-asked " + cardView.dayClock(stamp(again)) : "")
   }
   // The record's last ask, when no answer has come since.
   function waitingSince(r) {
@@ -299,7 +292,7 @@ Item {
     : posting && queue.asking === "new" ? "Sending the ask to pneuma..."
     : posting && queue.asking !== "" ? "Asking " + queue.asking + " again..."
     : armed !== "" ? "r again asks " + armed + " again"
-    : panel.note
+    : cardView.note
 
   // ---- the field, its limits, and the asks
   Column {
@@ -330,16 +323,16 @@ Item {
       onTextChanged: root.error = ""
       // The n that gave the field the keys, held, types nothing until released.
       Keys.onPressed: function (event) {
-        if (event.text === "n" && event.isAutoRepeat && root.panel.nHeld) { event.accepted = true; return }
+        if (event.text === "n" && event.isAutoRepeat && root.guard.nHeld) { event.accepted = true; return }
         if (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter) return
         event.accepted = true
         if (!event.isAutoRepeat) root.send()
       }
-      Keys.onReleased: function (event) { if (event.text === "n" && !event.isAutoRepeat) root.panel.nHeld = false }
-      Keys.onEscapePressed: root.panel.focusKeys()
+      Keys.onReleased: function (event) { if (event.text === "n" && !event.isAutoRepeat) root.guard.nHeld = false }
+      Keys.onEscapePressed: root.cardView.focusKeys()
       // Disabled under the user's typing (pneuma went stale): the keys go back
-      // to the panel, locked, so the rest of the sentence acts on nothing.
-      onEnabledChanged: if (!enabled && focus) { root.panel.focusKeys(); root.panel.lost = true }
+      // to the view, locked, so the rest of the sentence acts on nothing.
+      onEnabledChanged: if (!enabled && focus) { root.cardView.focusKeys(); root.guard.lost = true }
     }
     Text {
       text: "text " + root.textBytes + " of 8000 bytes  ·  request " + root.requestBytes + " of 8192 bytes"
@@ -464,7 +457,7 @@ Item {
         }
         Text {
           anchors.verticalCenter: parent.verticalCenter
-          text: root.record ? "asked " + root.panel.dayClock(root.stamp(root.record.asked[0])) : ""
+          text: root.record ? "asked " + root.cardView.dayClock(root.stamp(root.record.asked[0])) : ""
           color: root.ink.ash
           font.family: root.ink.mono
           font.pixelSize: Style.font.caption
@@ -473,7 +466,7 @@ Item {
       Text {
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
-        text: root.record && root.waitingSince(root.record) !== "" ? "waiting since " + root.panel.dayClock(root.stamp(root.waitingSince(root.record))) : ""
+        text: root.record && root.waitingSince(root.record) !== "" ? "waiting since " + root.cardView.dayClock(root.stamp(root.waitingSince(root.record))) : ""
         color: root.ink.soapstone
         font.family: root.ink.mono
         font.pixelSize: Style.font.caption
