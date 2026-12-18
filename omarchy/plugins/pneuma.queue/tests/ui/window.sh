@@ -836,6 +836,19 @@ if want terminal-args; then
   check "terminal-args: so in the panel's sessions, and the panel closes" "$b" "agents-dropdown[show] agent-board[open][r2d2/000000ca][sample-cold] False"
 fi
 
+if want o-refused-not-running; then
+  # sample-cold stopped, sample-warm done: the board's attach would resume either.
+  python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); [s.update(state={"sample-cold": "stopped", "sample-warm": "done"}[s["name"]]) for s in d["sessions"] if s["name"] in ("sample-cold", "sample-warm")]; json.dump(d, open(sys.argv[2], "w"))' $S/fake/fixture_send.json $S/fake/fixture_send_ended.json
+  sfix fixture_send_ended.json; fresh; wk l; n=$(tlines)
+  wv ssel r2d2/$KCOLD; wk o; sleep 0.8; a="$(tsince "$n" | grep -c .) [$(wv st note)]"
+  wv ssel r2d2/$KWARM; wk o; sleep 0.8; a="$a $(tsince "$n" | grep -c .) [$(wv st note)]"
+  wv ssel pneuma/$KLOCAL; wk o; sleep 0.8; a="$a | $(tsince "$n")$(wj 'd["visible"]')"; shut
+  openps; ssel r2d2/$KCOLD; n=$(tlines); k o; sleep 0.8; b="$(tsince "$n" | grep -c .) $(st opened) [$(st note)]"; $H/ipc.sh close
+  check "o-refused-not-running: o on a stopped or a done session raises no terminal and says why; on a running one it still does" \
+    "$a" "0 [sample-cold is not running; o opens only a running session] 0 [sample-warm is not running; o opens only a running session] | agents-dropdown[show] agent-board[open][pneuma/000000cf][sample-local] True"
+  check "o-refused-not-running: so in the panel, which stays open" "$b" "0 True [sample-cold is not running; o opens only a running session]"
+fi
+
 if want changed-no-f-o; then
   # A poll that drops the selected sample-cold puts another session under the selection.
   python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); d["sessions"]=[s for s in d["sessions"] if s["name"] != "sample-cold"]; json.dump(d, open(sys.argv[2], "w"))' $S/fake/fixture_send.json $S/fake/fixture_send_nocold.json

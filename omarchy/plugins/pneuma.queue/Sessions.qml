@@ -383,9 +383,11 @@ Item {
   // top and the end, y copies the whole text as written, R (markdown) shows
   // it as written or rendered. The narrow list takes none.
   // o: the drop-down terminal on the selected session's tab; whether there was one.
+  // Not on a done or stopped session: the board would resume it (claude attach).
   function terminal() {
     var s = chosen()
     if (s === null) return false
+    if (s.state === "done" || s.state === "stopped") { cardView.say(label(s) + " is not running; o opens only a running session"); return false }
     queueOf(s).terminal(s.id, label(s))
     return true
   }
