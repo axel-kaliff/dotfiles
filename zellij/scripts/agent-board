@@ -161,7 +161,8 @@ def build($host; $r; $l): ($l | INDEX(.id)) as $lk | def rowkey($id): $lk[$id].k
        then ([$n[] | select(.tree and .role == "sub" and .name == $x.orch)][0].key // null) else null end))
    | . as $n | [($n | map(select(.tree and .parent == null)) | sort_by(.role != "sub"))[] | ., (.key as $p | $n[] | select(.parent == $p))]
      + [$n[] | select(.tree | not)]);
-build("r2d2"; $r; []) + (build("pneuma"; $p; $l[0]) as $b | $b + [$l[0][] | select(.id | IN($b[].id) | not)])'
+# pneuma panes come from the local rows, which leave out `claude attach` views.
+build("r2d2"; $r; []) + (build("pneuma"; [$p[0] + {panes: ($l[0] | map(select(.zsession)) | INDEX(.id) | map_values({zsession, pane, busy}))}]; $l[0]) as $b | $b + [$l[0][] | select(.id | IN($b[].id) | not)])'
 
 ROWS='
 . as $all | INDEX(.key) as $by

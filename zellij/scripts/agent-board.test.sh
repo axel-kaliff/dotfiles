@@ -18,6 +18,8 @@ direct=$! pids+=($!)
 printf 'sleep 60\n' >"$T/attach" # run by `bash attach`, so the process reads `claude attach 0000bbbb`
 (cd "$T" && ZELLIJ_SESSION_NAME=agents ZELLIJ_PANE_ID=4 exec -a claude bash attach 0000bbbb) &
 view=$! pids+=($!)
+(cd "$T" && ZELLIJ_SESSION_NAME=agents ZELLIJ_PANE_ID=5 exec -a claude bash attach 0000dddd) &
+laneview=$! pids+=($!)
 ZELLIJ_SESSION_NAME=work ZELLIJ_PANE_ID=1 sleep 60 &
 other=$! pids+=($!)
 sleep 0.5 # until all three have exec'd
@@ -32,6 +34,7 @@ cat <<'JSON'
  {"kind": "interactive", "pid": $view, "sessionId": "0000bbbb-0000-0000-0000-000000000000", "name": "background", "cwd": "/tmp", "startedAt": 1797000000000, "status": "idle"},
  {"kind": "background", "pid": null, "id": "0000bbbb", "sessionId": "0000bbbb-0000-0000-0000-000000000000", "name": "background", "cwd": "/tmp", "startedAt": 1797000000000, "status": "idle", "state": "idle"},
  {"kind": "interactive", "pid": $other, "sessionId": "0000cccc-0000-0000-0000-000000000000", "name": "elsewhere", "cwd": "/tmp", "startedAt": 1797000000000, "status": "idle", "state": "blocked"},
+ {"kind": "interactive", "pid": $laneview, "sessionId": "0000dddd-0000-0000-0000-000000000000", "name": "LANE-1", "cwd": "/tmp", "startedAt": 1797000000000, "status": "idle"},
  {"kind": "background", "pid": null, "id": "0000dddd", "sessionId": "0000dddd-0000-0000-0000-000000000000", "name": "LANE-1", "cwd": "/tmp", "startedAt": 1797000000000, "status": "idle", "state": "blocked"},
  {"kind": "background", "pid": null, "id": "0000eeee", "sessionId": "0000eeee-0000-0000-0000-000000000000", "name": "LANE-2", "cwd": "/tmp", "startedAt": 1797000000000, "status": "busy", "state": "working"}]
 JSON
@@ -83,6 +86,8 @@ pneuma/agents/3 pneuma-O SUPER -
 pneuma/0000dddd LANE-1 WORK ├─
 pneuma/0000eeee LANE-2 WORK └─
 pneuma/0000ffff LANE-0 WORK -"
+check "an hq lane open in a claude attach tab takes no pane from that view, so open attaches as before" \
+  "$(jq -r '.[] | select(.key == "pneuma/0000dddd") | .zsession // "none"' "$S")" none
 check "a failed pneuma session is listed as r2d2's are: in its section, or with the old ones after a day" \
   "$(rows | awk -F'\t' '/^hdr\// { g = $2 } $2 ~ /^(LANE-0|LANE-OLD|W-F)$/ { print g, $2, $3 }')" \
   "r2d2 W-F failed
