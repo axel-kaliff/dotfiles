@@ -6,15 +6,17 @@ Run with the system python, which has gi for the window:
 
 Each test starts its own Hyprland as a window of the parent, on the parent's hidden special workspace rcq, with its
 own HOME and config and HYPRLAND_NO_SD_VARS=1, so it never writes the user manager's environment. Real: Hyprland,
-hyprctl, the hq CLI and the dashboard server (from hq's checkout) on a test store and token, the window,
-omarchy-shell, quickshell and systemd's main pid of a unit. Double: `systemctl --user show-environment`, which names
-the nested Hyprland as the desktop.
+hyprctl, the hq CLI, store, card runner and dashboard server (from hq's checkout) on a test store and token, the
+window, omarchy-shell, quickshell, systemd's main pid of a unit, and root's listener on 127.0.0.1 (cups) as another
+user's port. Double: `systemctl --user show-environment`, which names the nested Hyprland as the desktop.
 """
 
+import contextlib
 import json
 import os
 import secrets
 import shlex
+import socket
 import subprocess
 import sys
 import tempfile
@@ -81,6 +83,16 @@ def open_titles() -> list[str]:
     return [row["title"] for row in listed() if row["status"] == "open"]
 
 
+def root_port() -> int | None:
+    """Return a port root listens on at 127.0.0.1, if any."""
+    for line in Path("/proc/net/tcp").read_text().splitlines()[1:]:
+        fields = line.split()
+        address, port = fields[1].split(":")
+        if fields[3] == "0A" and address == "0100007F" and fields[7] == "0":
+            return int(port, 16)
+    return None
+
+
 class Recovery(unittest.TestCase):
     """A nested Hyprland named as the desktop, a dashboard on a test store and token, a watcher."""
 
@@ -90,6 +102,7 @@ class Recovery(unittest.TestCase):
         if not PARENT:
             self.skipTest("QUEUE_RECOVER_TEST_PARENT names no Hyprland to nest in")
         self.watcher = queue_recover.Watcher()
+        self.watchers = [self.watcher]
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory(prefix="queue-recover-")))
         self.sig, self.pid, self.wl = self.nest()
         self.omarchy = self.root / "omarchy"
@@ -171,14 +184,14 @@ class Recovery(unittest.TestCase):
             hyprctl("-i", sig, "dispatch", "hl.dsp.exit()")
         wait_for("the nested Hyprland to exit", lambda: not Path(f"/proc/{pid}").exists())
 
-    def dashboard(self, store: Path) -> int:
+    def dashboard(self, store: Path, port: int = 0) -> int:
         """Serve hq's real /queue page and API from its checkout, on the test store and token."""
         sys.path.insert(0, str(HQ))
         from hq.dash.collect import Collector
         from hq.dash.server import make_server
 
         collector = Collector(None, None)
-        server = make_server(0, collector, self.token, store)
+        server = make_server(port, collector, self.token, store)
         thread = Thread(target=server.serve_forever)
         thread.start()
         self.addCleanup(collector.close)
@@ -188,13 +201,26 @@ class Recovery(unittest.TestCase):
         return server.server_port
 
     def window_ends(self) -> None:
-        """The window ends with its display."""
-        if self.watcher.window:
-            self.watcher.window.wait(timeout=20)
+        """Each window ends with its display."""
+        for watcher in self.watchers:
+            if watcher.window:
+                watcher.window.wait(timeout=20)
 
-    def wait_signed_in(self, count: int) -> None:
-        title = f"Queue recovery · hq · Your queue ({count})"
-        wait_for(f"a window titled {title}", lambda: title in titles(self.sig), 60)
+    def wait_signed_in(self, count: int, watcher: queue_recover.Watcher | None = None) -> None:
+        """Wait for the watcher's own window to show the queue signed in, with count open cards."""
+        window = (watcher or self.watcher).window
+        if window is None:
+            self.fail("the watcher opened no window")
+        pid, title = window.pid, f"Queue recovery · hq · Your queue ({count})"
+
+        def shown() -> bool:
+            clients = json.loads(hyprctl("-i", self.sig, "-j", "clients"))
+            return any(client["pid"] == pid and client["title"] == title for client in clients)
+
+        wait_for(f"a window titled {title}", shown, 60)
+
+    def window_titles(self) -> list[str]:
+        return [title for title in titles(self.sig) if title.startswith("Queue recovery")]
 
 
 class SafeMode(Recovery):
@@ -255,6 +281,88 @@ class SafeMode(Recovery):
             if written and token in path.read_bytes():
                 leaks.append(str(path))
         self.assertEqual(leaks, [])
+
+    def test_restarted_watcher_takes_over_its_open_cards_and_closes_what_is_no_longer_needed(self) -> None:
+        self.watcher.tick()
+        self.wait_signed_in(3)
+        load = next(row for row in listed() if row["title"].startswith("Recovery: load"))
+        subprocess.run(["bash", "-c", load["command"]], cwd=load["cwd"], timeout=30, check=True)
+        restarted = queue_recover.Watcher()  # as systemd starts it again after a crash
+        self.watchers.append(restarted)
+        restarted.tick()
+        self.assertEqual(
+            open_titles(),
+            [
+                f"Recovery: restore the bar on {self.wl}",
+                f"Recovery: end the graphical session on {self.wl}",
+            ],
+        )
+        self.assertEqual(len(listed()), 3)
+        self.wait_signed_in(2, restarted)
+
+    def test_card_that_ran_is_staged_again_while_needed_and_a_rejected_one_is_not(self) -> None:
+        from hq.dash import queue
+
+        (self.root / "home/.config/hypr/hyprland.lua").write_text('error("a broken config")\n')
+        self.watcher.tick()
+        store = self.root / "state/hq-dash/queue"
+        first = {row["title"]: row for row in listed()}
+        load = first[f"Recovery: load my desktop config on {self.wl}"]
+        end = first[f"Recovery: end the graphical session on {self.wl}"]
+        self.assertEqual(queue.reject(store, end["id"])[0], 200)
+        self.assertEqual(queue.run(store, load["id"], load["sha256"])[0], 202)
+
+        def ran() -> bool:
+            return next(row for row in listed() if row["id"] == load["id"])["status"] != "approved"
+
+        wait_for("the load card to end", ran)
+        option = json.loads(hyprctl("-i", self.sig, "-j", "getoption", "autogenerated"))
+        self.assertEqual(option["int"], 1)
+        self.watcher.tick()
+        self.assertEqual(
+            open_titles(),
+            [
+                f"Recovery: restore the bar on {self.wl}",
+                f"Recovery: load my desktop config on {self.wl}",
+            ],
+        )
+        self.assertEqual(len(listed()), 4)
+
+
+class Window(Recovery):
+    safe = True
+
+    def test_window_loads_nothing_from_a_port_another_user_listens_on(self) -> None:
+        port = root_port()
+        if port is None:
+            self.skipTest("root listens on no port at 127.0.0.1")
+        self.enterContext(mock.patch.dict(os.environ, {"QUEUE_RECOVER_PORT": str(port)}))
+        self.watcher.tick()
+        wait_for("the window", lambda: self.window_titles() != [])
+        time.sleep(5)
+        self.assertEqual(self.window_titles(), ["Queue recovery"])
+
+    def test_window_tries_again_after_a_failed_load_and_signs_in_once_the_dashboard_answers(self) -> None:
+        listener = socket.create_server(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+
+        def hang_up() -> None:
+            with contextlib.suppress(OSError):  # the listener shut down
+                while True:
+                    listener.accept()[0].close()
+
+        thread = Thread(target=hang_up)
+        thread.start()
+        self.enterContext(mock.patch.dict(os.environ, {"QUEUE_RECOVER_PORT": str(port)}))
+        self.watcher.tick()
+        wait_for("the window", lambda: self.window_titles() != [])
+        time.sleep(3)
+        self.assertNotIn("Queue recovery · hq · Your queue (3)", self.window_titles())
+        listener.shutdown(socket.SHUT_RDWR)
+        thread.join(5)
+        listener.close()
+        self.dashboard(self.root / "state/hq-dash/queue", port)
+        self.wait_signed_in(3)
 
 
 class Shell(Recovery):

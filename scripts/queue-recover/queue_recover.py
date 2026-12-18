@@ -3,7 +3,8 @@
 Every few seconds it looks at the desktop the user manager names. When Hyprland runs its Safe Mode config, or the
 Omarchy shell has not answered for two minutes, it stages the recovery actions as command cards in hq's queue and
 opens the queue recovery window. It runs none of them: each is a card the user approves on the queue page. When an
-action is no longer needed, it closes that action's card if the card is still open.
+action is no longer needed, it closes that action's card if the card is still open; a card that ran is staged again
+while its action is still needed. It reads its cards back from the queue, so a restart stages no second set.
 """
 
 import json
@@ -17,10 +18,14 @@ from pathlib import Path
 from typing import NamedTuple
 
 TICK_S = 5
-GRACE_S = 120  # covers `omarchy restart shell`: a 30 s kill, then up to 60 s for the new shell to answer
+# Covers `omarchy restart shell` with two shells running: up to 30 s to stop each, 30 s for them to exit and 60 s for
+# the new one to answer.
+GRACE_S = 150
 WINDOW = Path(__file__).with_name("queue_recover_window.py")
-NO_DRY = "a recovery action on the running desktop has no dry run"
+NO_DRY = "a recovery action on the running desktop has no dry run"  # also tells this watcher's cards from others
 CLOSED = "The queue recovery watcher no longer sees what this card was staged for."
+# A card in one of these still answers its action: approved is running. One done, failed or closed is staged again.
+KEPT = ("open", "approved", "rejected")
 
 
 def run(*args: str, env: dict[str, str] | None = None, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -116,9 +121,9 @@ def card(found: Desktop, action: str) -> Card:
     raise ValueError(action)
 
 
-def stage(found: Desktop, action: str) -> str:
-    """Stage an action's card through hq's CLI; return its id."""
-    title, why, command = card(found, action)
+def stage(staged: Card) -> str:
+    """Stage a card through hq's CLI; return its id."""
+    title, why, command = staged
     home = str(Path.home())
     return run(
         "hq", "q", "add", "command", "--title", title, "--why", why, "--cwd", home, "--risk", "other",
@@ -127,10 +132,11 @@ def stage(found: Desktop, action: str) -> str:
 
 
 def close(card_id: str) -> None:
-    """Close a card the queue still shows open; one the user ran, rejected or is running stays as it is."""
-    rows = [json.loads(line) for line in run("hq", "q", "list").stdout.splitlines()]
-    if any(row["id"] == card_id and row["status"] == "open" for row in rows):
-        run("hq", "q", "close", card_id, "--reason", CLOSED)
+    """Close a card this tick's listing showed open."""
+    done = run("hq", "q", "close", card_id, "--reason", CLOSED, check=False)
+    # The user may run or reject it after the listing; hq then refuses the close, and the card stays as they left it.
+    if done.returncode != 0 and done.stderr != f"{card_id}: not an open question or command\n":
+        done.check_returncode()
 
 
 @dataclass
@@ -154,15 +160,28 @@ class Watcher:
 
     def tick(self) -> None:
         found = desktop()
-        wanted = [(found.sig, action) for action in self.needed(found)] if found else []
-        for key in [key for key in self.cards if key not in wanted]:
-            close(self.cards.pop(key))
-        if found is None:
-            return
+        rows = [json.loads(line) for line in run("hq", "q", "list").stdout.splitlines()]
+        status = {row["id"]: row["status"] for row in rows}
+        # The open cards of this watcher, or of one before a restart: taken over while needed, closed when not.
+        shown = {
+            (row["title"], row["command"]): row["id"]
+            for row in rows
+            if row["status"] == "open" and row.get("dry") == {"none": NO_DRY}
+        }
+        cards = {(found.sig, action): card(found, action) for action in ("bar", "load", "end")} if found else {}
+        for key, staged in cards.items():
+            if key not in self.cards and (staged.title, staged.command) in shown:
+                self.cards[key] = shown[staged.title, staged.command]
+        wanted = {(found.sig, action): cards[found.sig, action] for action in self.needed(found)} if found else {}
+        self.cards = {key: card_id for key, card_id in self.cards.items() if key in wanted and status[card_id] in KEPT}
+        for card_id in shown.values():
+            if card_id not in self.cards.values():
+                close(card_id)
         new = [key for key in wanted if key not in self.cards]
         for key in new:
-            self.cards[key] = stage(found, key[1])
-        if new and (self.window is None or self.window.poll() is not None):
+            self.cards[key] = stage(wanted[key])
+        # A new card opens the window again after the user closed it; a restarted watcher opens it for its taken cards.
+        if found and wanted and (self.window is None or (new and self.window.poll() is not None)):
             names = {**os.environ, "WAYLAND_DISPLAY": found.wl, "GDK_BACKEND": "wayland"}
             self.window = subprocess.Popen([sys.executable, "-I", str(WINDOW)], env=names, stdin=subprocess.DEVNULL)
 
