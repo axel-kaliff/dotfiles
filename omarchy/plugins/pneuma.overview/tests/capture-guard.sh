@@ -5,7 +5,9 @@
 # lost to an unplug even after that output comes back. This builds such a
 # window in a nested Hyprland, which this desktop's Hyprland starts on the
 # hidden special workspace qtest, with the plugin already running; then opens
-# the plugin's thumbnails and fails if the nested Hyprland died. What it starts
+# the plugin's thumbnails and fails if the nested Hyprland died, the other
+# window went uncaptured, the overview waits for the lost window, or a monitor
+# change does not hold the captures. What it starts
 # ends by itself (timeout, or the nested exit dispatch); its files stay in the
 # temp dir it prints.
 set -uo pipefail
@@ -65,7 +67,8 @@ sleep 1
 hn output create headless QB
 sleep 2
 lost=$(hyprctl -i "$NSIG" clients -j | jq '[.[] | select(.class == "wb" and .monitor == -1)] | length')
-[[ $lost == 1 ]] || { echo "ABORT: the pinned window kept its monitor, nothing to test"; exit 1; }
+wa=$(hyprctl -i "$NSIG" clients -j | jq -r '.[] | select(.class == "wa") | .address | ltrimstr("0x")')
+[[ $lost == 1 && -n $wa ]] || { echo "ABORT: the pinned window kept its monitor, nothing to test"; exit 1; }
 
 [[ $(ipc "$1" "$open") == ok ]] || { echo "ABORT: $1 did not open"; exit 1; }
 sleep 3
@@ -75,8 +78,21 @@ if [[ ! -d /proc/$pid ]]; then
   exit 1
 fi
 # The trace log names each new capture session by its window's address.
-wa=$(hyprctl -i "$NSIG" clients -j | jq -r '.[] | select(.class == "wa") | .address | ltrimstr("0x")')
-captured=$(grep -c "Created screenshare session for .*$wa" "$XDG_RUNTIME_DIR/hypr/$NSIG/hyprland.log")
+log=$XDG_RUNTIME_DIR/hypr/$NSIG/hyprland.log
+captured=$(grep -c "Created screenshare session for .*$wa" "$log")
+# The overview slides in once every screen has the thumbnails it waits for.
+ready=$(ipc "$1" state | jq '[.screens[]?.ready] | all')
+# A monitor change holds every capture for a second, so the other window's
+# capture stops and starts again.
+stops=$(grep -c "Stopped screenshare session" "$log") starts=$(grep -c "Started screenshare session" "$log")
+hn output create headless QC
+held=0
+for _ in $(seq 40); do
+  (( $(grep -c "Stopped screenshare session" "$log") > stops && $(grep -c "Started screenshare session" "$log") > starts )) && { held=1; break; }
+  sleep 0.2
+done
 hn dispatch 'hl.dsp.exit()'
 [[ $captured -gt 0 ]] || { echo "FAIL: $1 did not capture the window that kept its monitor"; exit 1; }
-echo "PASS: $1 skipped the window with no monitor and captured the other; the nested Hyprland is alive"
+[[ $ready == true ]] || { echo "FAIL: $1 waits for a thumbnail it will never get"; exit 1; }
+[[ $held == 1 ]] || { echo "FAIL: $1 did not hold its capture through a monitor change"; exit 1; }
+echo "PASS: $1 skipped the window with no monitor, captured the other, and held it through a monitor change"

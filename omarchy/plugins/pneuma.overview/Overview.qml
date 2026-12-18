@@ -416,7 +416,7 @@ Item {
           var entry = {
             toplevel: all[i],
             // Waited on only if it can be seen and can be captured at all.
-            counted: counted && Model.onMonitor(ipc.at, ipc.size, panel.hyprMonitor),
+            counted: counted && ipc.monitor !== -1 && Model.onMonitor(ipc.at, ipc.size, panel.hyprMonitor),
             depth: ipc.floating ? 1 : 0,
             rect: Model.windowRect(ipc.at, ipc.size, panel.hyprMonitor, area)
           }
@@ -444,7 +444,7 @@ Item {
           var ipc = all[i].lastIpcObject
           if (!ipc || !ipc.at || !ipc.size) continue
           described.push({ toplevel: all[i], at: ipc.at, size: ipc.size,
-            counted: Model.onMonitor(ipc.at, ipc.size, panel.hyprMonitor) })
+            counted: ipc.monitor !== -1 && Model.onMonitor(ipc.at, ipc.size, panel.hyprMonitor) })
         }
 
         var screen = { x: 0, y: 0, width: panel.width, height: panel.height }
