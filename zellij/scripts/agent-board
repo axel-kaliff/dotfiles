@@ -309,7 +309,7 @@ open)
   nav='j,k,n,r,q,?,/,tab'
   leave="clear-query+disable-search+change-prompt(  )+hide-input+rebind($nav)"
   next="f=; [[ -e \$C/needs ]] && f=--needs; $self rows \$f | awk -F'\\t' -v p=\$FZF_POS '\$3 == \"needs\" || \$3 == \"failed\" { n[++m] = NR } END { for (i = 1; i <= m; i++) if (n[i] > p) { print \"pos(\" n[i] \")\"; exit } if (m) print \"pos(\" n[1] \")\" }'"
-  enter="if [[ \$FZF_PROMPT == '/ ' && -z \$FZF_QUERY ]]; then echo \"$leave\"; else IFS=\$'\\t' read -r k n _ <<<\"\$FZF_CURRENT_ITEM\"; case \$k in hdr/*) echo down;; gone/*) ;; *) echo \"change-header(opening \$n…)+execute-silent($self open {1} {2})+transform-header($self header)\";; esac; fi"
+  enter="if [[ \$FZF_PROMPT == '/ ' && -z \$FZF_QUERY ]]; then echo \"$leave\"; else IFS=\$'\\t' read -r k _ <<<\"\$FZF_CURRENT_ITEM\"; case \$k in hdr/*) echo down;; gone/*) ;; *) echo \"transform-header(printf 'opening %s…' \\{2})+execute-silent($self open \\{1} \\{2})+transform-header($self header)\";; esac; fi"
   esc="f=; [[ -e \$C/needs ]] && f=--needs; if [[ \$FZF_PROMPT == '/ ' ]]; then echo \"$leave+reload($self rows \$f)\"; else echo \"execute-silent($hide)\"; fi"
   toggle="if [[ -e \$C/needs ]]; then rm \$C/needs; else : >\$C/needs; fi; $rows"
   key() { printf '\e[1m%s\e[0m \e[2m%s\e[0m  ' "$1" "$2"; }

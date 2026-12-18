@@ -9,7 +9,7 @@ set -euo pipefail
 board=$(dirname "$(realpath "$0")")/agent-board
 T=$(mktemp -d)
 pids=()
-trap 'kill "${pids[@]}" 2>/dev/null; rm -r "$T"' EXIT
+trap 'tmux -f /dev/null -S "$T/tmux.sock" kill-server 2>/dev/null; kill "${pids[@]}" 2>/dev/null; rm -r "$T"' EXIT
 mkdir -p "$T/bin" "$T/run" "$T/home/.config/hypr/bin" "$T/home/.local"
 ln -s "$T/bin" "$T/home/.local/bin" # first on the PATH the hq script sets
 
@@ -113,6 +113,36 @@ check "opening it shows its tab and pane in agents" "$(<"$T/zellij.log")" "-s ag
 -s agents action go-to-tab-by-id 7
 -s agents action focus-pane-id terminal_3"
 check "and shows the drop-down" "$(<"$T/dropdown.log")" show
+
+# Names come from hq, claude agents and r2d2's data. Return on a row whose name holds
+# `)`, `+`, a quote or `$(`, pressed in the board's own fzf in a private tmux, opens that
+# row with the name as given and runs no other fzf action or shell command.
+cat >"$T/bin/zellij" <<EOF
+#!/bin/bash
+echo "\$*" >>$T/zellij.log
+if [[ \$* == *list-clients* ]]; then printf 'CLIENT\n1\n'; fi
+EOF
+names=("x)+execute(touch $T/injected)+change-header(y" "x'y" 'x"y' "\$(touch $T/injected)")
+jq -n '{tree: "super-O: none alive", sessions: [], agents: [$ARGS.positional | to_entries[] | {id: "2222000\(.key)", name: .value}]}' \
+  --args "${names[@]}" >"$T/r2d2.json"
+"$board" fetch
+: >"$T/zellij.log"
+tm() { tmux -f /dev/null -S "$T/tmux.sock" "$@"; }
+tm new-session -d -s b -x 200 -y 50 -e ZELLIJ=0 "$board </dev/null"
+for _ in {1..100}; do tm capture-pane -p -t b | grep -q 22220000 && break; sleep 0.1; done
+want= p=1
+for i in "${!names[@]}"; do
+  at=$("$board" rows | awk -F'\t' -v k="r2d2/2222000$i" '$1 == k { print NR }')
+  while ((p < at)); do tm send-keys -t b j; p=$((p + 1)); done
+  while ((p > at)); do tm send-keys -t b k; p=$((p - 1)); done
+  tm send-keys -t b Enter
+  for _ in {1..50}; do (($(grep -c new-tab "$T/zellij.log") > i)) && break; sleep 0.1; done
+  want+="${names[i]:0:24} 2222000$i"$'\n'
+done
+got=$(sed -n 's/.*new-tab --close-on-exit -n \(.*\) -- .*claude attach \(.*\)$/\1 \2/p' "$T/zellij.log")
+[[ -e $T/injected ]] && got+=$'\nan action from a name ran'
+check "Return on a row whose name holds ) + a quote or \$( opens it with that name and runs nothing else" \
+  "$got" "${want%$'\n'}"
 
 printf '#!/bin/bash\necho "ssh: connect to host r2d2: No route to host" >&2\nexit 255\n' >"$T/bin/ssh"
 export XDG_RUNTIME_DIR=$T/run2
