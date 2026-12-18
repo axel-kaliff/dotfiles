@@ -29,6 +29,7 @@ Item {
     ["m", "", "write a message to the session", ""],
     ["i i", "", "send its queued message now, cutting its turn", ""],
     ["x", "", "cancel its queued message", ""],
+    ["o", "", "open it in the drop-down terminal", ""],
     ["h/l", "switch tabs", "switch tabs", "switch tabs"],
     ["w", "open the web page", "open the web page", "open the web page"],
     ["t", "switch the look", "switch the look", "switch the look"],

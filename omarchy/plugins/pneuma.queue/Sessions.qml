@@ -94,17 +94,23 @@ Item {
     stopped: { word: "stopped", group: 3, tone: "ash" }
   })
   readonly property var groups: ["NEEDS YOU", "WORKING", "IDLE", "FINISHED"]
+  // A row's group: a failed or stalled session needs the user only while it is
+  // a super or sub orchestrator; any other is FINISHED, keeping its word.
+  function group(s) {
+    var gone = (s.state === "failed" || s.state === "stale") && s.role !== "super" && s.role !== "sub"
+    return gone ? 3 : states[s.state].group
+  }
 
   // Both hosts' sessions by group: NEEDS YOU waiting longest first, WORKING and
   // IDLE by name, FINISHED unread first, then newest answer first.
   readonly property var rows: Store.sessions().sort(function (a, b) {
-    var g = root.states[a.state].group, h = root.states[b.state].group
+    var g = root.group(a), h = root.group(b)
     if (g !== h) return g - h
     if (g === 0) return Store.stamp(a.since) - Store.stamp(b.since)
     if (g === 3) return (root.unread(b) - root.unread(a)) || (root.answerTime(b) - root.answerTime(a))
     return root.label(a).localeCompare(root.label(b))
   })
-  readonly property int needYou: rows.filter(function (s) { return root.states[s.state].group === 0 }).length
+  readonly property int needYou: rows.filter(function (s) { return root.group(s) === 0 }).length
   // Each host's accounts, r2d2's first, each with its host.
   readonly property var quota: Store.queues.reduce(function (all, q) {
     return all.concat(q.quota.map(function (a) { return Object.assign({ host: q.host }, a) }))
@@ -375,6 +381,12 @@ Item {
   // m gives the message field the keys; the reader's letters: b, g and G the
   // top and the end, y copies the whole text as written, R (markdown) shows
   // it as written or rendered. The narrow list takes none.
+  // o: the drop-down terminal on the selected session's tab; whether there was one.
+  function terminal() {
+    if (session === null) return false
+    queueOf(session).terminal(session.id, label(session))
+    return true
+  }
   function key(text) {
     if (listOnly) return
     if (text === "m") focusField()
@@ -420,6 +432,7 @@ Item {
           required property int index
           readonly property string rowKey: root.keyOf(modelData)
           readonly property var look: root.states[modelData.state]
+          readonly property int group: root.group(modelData)
           readonly property bool selected: rowKey === root.selectedKey
           // Selected with an answer: the chip that reads it stands in for the
           // cells, all of which the detail beside the list shows.
@@ -428,11 +441,11 @@ Item {
 
           // A group's name above its first row, so it scrolls with its rows.
           Text {
-            visible: row.index === 0 || root.states[root.rows[row.index - 1].state].group !== row.look.group
+            visible: row.index === 0 || root.group(root.rows[row.index - 1]) !== row.group
             height: Style.space(24)
             verticalAlignment: Text.AlignBottom
             bottomPadding: Style.space(5)
-            text: root.groups[row.look.group]
+            text: root.groups[row.group]
             color: root.ink.ash
             font.family: root.ink.serif
             font.pixelSize: Style.font.caption
@@ -460,7 +473,7 @@ Item {
             opacity: root.stale(row.modelData) ? 0.6 : 1
 
             Rectangle {
-              visible: row.look.group === 0
+              visible: row.group === 0
               x: 1; y: 1
               width: root.ink.eva ? 6 : 3
               height: parent.height - 2
@@ -503,7 +516,7 @@ Item {
                 visible: !row.offers
                 width: Style.space(28)
                 horizontalAlignment: Text.AlignRight
-                text: root.cardView.age(row.look.group === 0 ? row.modelData.since : row.modelData.started)
+                text: root.cardView.age(row.group === 0 ? row.modelData.since : row.modelData.started)
               }
               Cell { visible: !row.offers; width: Style.space(32); horizontalAlignment: Text.AlignRight; text: root.context(row.modelData) }
               Cell {
@@ -624,7 +637,7 @@ Item {
           spacing: Style.space(16)
           Text {
             text: root.session ? root.word(root.session) + (root.stale(root.session) ? "?" : "")
-              + (root.states[root.session.state].group === 0 ? " " + root.cardView.age(root.session.since) : "") : ""
+              + (root.group(root.session) === 0 ? " " + root.cardView.age(root.session.since) : "") : ""
             color: root.session ? root.ink[root.states[root.session.state].tone] : root.ink.ash
             font.family: root.ink.serif
             font.pixelSize: Style.font.body

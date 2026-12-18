@@ -568,10 +568,10 @@ if want sessions-narrow; then
 fi
 
 if want sessions-legend; then
-  sfix; fresh; wk l; wk '?'; a=$(legend 30); wk '?'
+  sfix; fresh; wk l; wk '?'; a=$(legend 32); wk '?'
   tile; wk '?'; b=$(legend 12); wk '?'; wk -k Return; wk '?'; c=$(legend 2); wk '?'
   check "sessions-legend: ? on the sessions section lists its keys, wide" "$a" \
-    "['Return', 'read the full answer (after a failure: retry)', 'j/k', 'move; in the reader, a line', 'Space/b', 'a page down/up in the reader', 'g/G', \"the reader's top/end\", 'y', 'copy the whole answer as written', 'R', 'show the answer as written, or rendered', 'click an address', 'copy it', 'm', 'write a message to the session', 'i i', 'send its queued message now, cutting its turn', 'x', 'cancel its queued message', 'f', 'write an ask about the session', 'h/l', 'switch sections', 'w', 'open the web page', 't', 'switch the look', 'Esc', 'close the reader, else the window']"
+    "['Return', 'read the full answer (after a failure: retry)', 'j/k', 'move; in the reader, a line', 'Space/b', 'a page down/up in the reader', 'g/G', \"the reader's top/end\", 'y', 'copy the whole answer as written', 'R', 'show the answer as written, or rendered', 'click an address', 'copy it', 'm', 'write a message to the session', 'i i', 'send its queued message now, cutting its turn', 'x', 'cancel its queued message', 'f', 'write an ask about the session', 'o', 'open it in the drop-down terminal', 'h/l', 'switch sections', 'w', 'open the web page', 't', 'switch the look', 'Esc', 'close the reader, else the window']"
   check "sessions-legend: narrow, the list's keys, and in a session Esc goes back" "$b | $c" \
     "['j/k', 'move through the sessions', 'Return', 'open the session', 'h/l', 'switch sections', 'w', 'open the web page', 't', 'switch the look', 'Esc', 'close'] | ['Esc', 'close the reader, else back to the list']"
   undecoy
@@ -761,6 +761,99 @@ if want ask-same-both-views; then
     "$a" '[from the panel] False [Being written in the panel on QLAPTOP] ["ask the panel on QLAPTOP"] 0'
   check "ask-same-both-views: while the window's ask is posted the open panel names the window, its field off, and sends nothing; the one ask sent empties both" \
     "$b" "[Being written in the window] False 1 from the panel and the window [] []"
+fi
+
+# ---- A notice's click, o to the terminal, and what NEEDS YOU holds (row 11).
+TL=$W/logs/terminal.log
+# clickw <payload>: the window summoned as a notice's click summons it (queue.sh notify).
+clickw() { osh shell summon $ID "$1" >/dev/null; opened; sleep 0.5; }
+tlines() { grep -c . "$TL" 2>/dev/null || echo 0; }
+tsince() { tail -n +$(($1 + 1)) "$TL" 2>/dev/null | tr '\n' ' '; }
+# gw <name>...: each session's group and word, in the shown view's sessions.
+gw() { $H/ipc.sh sessions | python3 -c 'import json,sys; d=json.load(sys.stdin); print(" | ".join(n + " " + d["groups"][d["names"].index(n)] + " " + d["words"][d["names"].index(n)] for n in sys.argv[1:]))' "$@"; }
+# cfix: the message fixtures and five more r2d2 sessions, failed, stalled or blocked, each in a role.
+cfix() {
+  python3 - "$S/fake" <<'EOF'
+import datetime, json, sys
+d = json.load(open(sys.argv[1] + "/fixture_send.json"))
+t = d["sessions"][0]
+now = datetime.datetime.now().astimezone()
+rows = [("c5-lane-failed", "lane", "failed"), ("c5-old-o", "", "stale"), ("c5-o-failed", "super", "failed"), ("c5-sub-stalled", "sub", "stale"), ("c5-lane-blocked", "lane", "input")]
+for n, (name, role, state) in enumerate(rows):
+    d["sessions"].append(t | {"key": f"00000000-0000-4000-8000-{0x301 + n:012x}", "id": f"{0x301 + n:08x}", "name": name, "role": role,
+                              "state": state, "since": (now - datetime.timedelta(minutes=10 * (n + 1))).isoformat(), "answer": None})
+json.dump(d, open(sys.argv[1] + "/fixture_c5.json", "w"))
+EOF
+  sfix fixture_c5.json
+}
+
+if want open-selects; then
+  afix; shut; mark; pmark
+  clickw '{"kind":"card","host":"r2d2","id":"u3003"}'; a="$(wj 'd["section"]') $(wv st selectedId)"
+  clickw '{"kind":"session","host":"r2d2","key":"'$KWARM'"}'; a="$a | $(wj 'd["section"]') $(wv ses 'print(d["sel"])')"
+  clickw '{"kind":"ask","host":"r2d2","id":"q3"}'; a="$a | $(wj 'd["section"]') $(wv av 'print(d["sel"], d["reading"] or "-", d["field"]["focus"])')"
+  clickw '{"kind":"sessions"}'; a="$a | $(wj 'd["section"]')"
+  check "open-selects: a notice's click opens the window, closed or open, on its card, session or ask, selected; the limit's on the sessions" \
+    "$a" "0 u3003 | 1 r2d2/$KWARM | 2 r2d2/q3 - False | 1"
+  check "open-selects: and does nothing else: nothing posted, one window" "$(since | grep -c .) $(psince | grep -c .) $(clients Queue)" "0 0 1"
+fi
+
+if want open-bad-ignored; then
+  afix; fresh; wk l; wv ssel r2d2/$KCOLD; mark
+  for p in 'not json' 'null' '[1]' '{"kind":"card","host":"evil","id":"u3003"}' '{"kind":"card","host":"r2d2","id":"u3003; touch x"}' \
+    '{"kind":"session","host":"r2d2","key":"'$KWARM'x"}' '{"kind":"ask","host":"r2d2","id":["q3"]}' '{"kind":"run","host":"r2d2","id":"u3003"}'; do
+    clickw "$p"
+  done
+  check "open-bad-ignored: an item not JSON, of another host or kind, of another shape or failing its pattern changes nothing: section, selection, no word" \
+    "$(wj 'd["section"]') $(wv ses 'print(d["sel"])') [$(wv st note)] $(since | grep -c .)" "1 r2d2/$KCOLD [] 0"
+fi
+
+if want open-settled-says-so; then
+  afix; fresh; c=$(wv st selectedId); wk l; wv ssel r2d2/$KCOLD; wk l; q=$(wv av 'print(d["sel"])'); wk h
+  clickw '{"kind":"card","host":"r2d2","id":"u3999"}'; a="$(wj 'd["section"]') $([[ $(wv st selectedId) == "$c" ]] && echo kept) [$(wv st note)]"
+  clickw '{"kind":"session","host":"pneuma","key":"'$KWARM'"}'; a="$a | $(wj 'd["section"]') $(wv ses 'print(d["sel"])') [$(wv st note)]"
+  clickw '{"kind":"ask","host":"pneuma","id":"q9"}'; a="$a | $(wj 'd["section"]') $([[ $(wv av 'print(d["sel"])') == "$q" ]] && echo kept) [$(wv st note)]"
+  check "open-settled-says-so: a card, session or ask no longer listed: its section opens, keeping its selection, and says so" \
+    "$a" "0 kept [u3999 is no longer listed.] | 1 r2d2/$KCOLD [That session is no longer listed.] | 2 kept [q9 is no longer listed.]"
+fi
+
+if want terminal-args; then
+  afix; fresh; wk l; n=$(tlines)
+  wv ssel r2d2/$KWARM; wk o; sleep 0.8; wv ssel pneuma/$KLOCAL; wk o; sleep 0.8
+  a="$(tsince "$n")$(wj 'd["visible"]')"; shut
+  openps; ssel r2d2/$KCOLD; n=$(tlines); k o; sleep 0.8; b="$(tsince "$n")$(st opened)"
+  check "terminal-args: o on a session in the window brings the drop-down terminal up on its tab, r2d2's or pneuma's; the window stays" \
+    "$a" "agents-dropdown[show] agent-board[open][r2d2/000000c9][sample-warm] agents-dropdown[show] agent-board[open][pneuma/000000cf][sample-local] True"
+  check "terminal-args: so in the panel's sessions, and the panel closes" "$b" "agents-dropdown[show] agent-board[open][r2d2/000000ca][sample-cold] False"
+fi
+
+if want o-in-field-types; then
+  afix; fresh; wk l; wv ssel r2d2/$KWARM; n=$(tlines)
+  wk m; wk o; a="[$(wv sfld 'print(d["text"])')]"; wk -k Escape
+  wk n; wk o; a="$a [$(wv av 'print(d["field"]["text"])')]"; wk -k Escape; sleep 0.8
+  check "o-in-field-types: o in a session's message field or in the ask field types an o and raises no terminal" "$a $(tsince "$n" | grep -c .)" "[o] [o] 0"
+fi
+
+if want failed-lane-not-needing; then
+  cfix; fresh; wk l
+  check "failed-lane-not-needing: a failed lane moves to FINISHED, keeping its word" "$(wv gw c5-lane-failed)" "c5-lane-failed FINISHED FAILED"
+fi
+
+if want replaced-o-not-needing; then
+  cfix; fresh; wk l
+  check "replaced-o-not-needing: a stalled session with no role, an O that was replaced, moves to FINISHED, keeping its word" "$(wv gw c5-old-o)" "c5-old-o FINISHED STALLED"
+fi
+
+if want failed-o-needs-you; then
+  cfix; fresh; wk l
+  check "failed-o-needs-you: a failed super-O and a stalled sub-O stay in NEEDS YOU" "$(wv gw c5-o-failed c5-sub-stalled)" "c5-o-failed NEEDS YOU FAILED | c5-sub-stalled NEEDS YOU STALLED"
+fi
+
+if want blocked-lane-needs-you; then
+  cfix; fresh; wk l; a="$(wv gw c5-lane-blocked sample-limit) $(wv ses 'print(d["needYou"])')"; shut
+  openps; b="$(gw c5-lane-failed c5-lane-blocked) $(ses 'print(d["needYou"])')"; $H/ipc.sh close
+  check "blocked-lane-needs-you: a blocked lane and one at the limit stay in NEEDS YOU; five need the user" "$a" "c5-lane-blocked NEEDS YOU BLOCKED | sample-limit NEEDS YOU LIMIT 5"
+  check "blocked-lane-needs-you: so in the panel" "$b" "c5-lane-failed FINISHED FAILED | c5-lane-blocked NEEDS YOU BLOCKED 5"
 fi
 
 shut

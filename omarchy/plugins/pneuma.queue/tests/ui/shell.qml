@@ -526,6 +526,8 @@ ShellRoot {
       walk(view)
       rows.sort(function (a, b) { return a.y - b.y })
       return JSON.stringify({ names: view.rows.map(function (s) { return view.label(s) }), sel: view.selectedKey, needYou: view.needYou,
+        groups: view.rows.map(function (s) { return view.groups[view.group ? view.group(s) : view.states[s.state].group] }),
+        words: view.rows.map(function (s) { return view.word(s) }),
         shown: view.visible, rows: rows, quota: lines })
     }
     // The sessions tab's message field: shown, on, holding the keys, its text,

@@ -37,9 +37,28 @@ Item {
     Store.viewsOpen += on ? 1 : -1
   }
 
-  function open() {
+  function open(payload) {
     // A summon of the open window asks the compositor to raise it.
     Qt.callLater(function () { keys.Window.window.requestActivate(); keys.forceActiveFocus() })
+    // A notice's click (queue.sh notify) names a host and a card, session or ask:
+    // its section shows with it selected, and nothing more. Any other payload is
+    // ignored; an item no longer listed is said so.
+    var p
+    try { p = JSON.parse(payload) } catch (e) { return }
+    if (p === null || typeof p !== "object") return
+    if (p.kind === "sessions") { root.legend = false; root.section = 1; return }
+    function checked(v, re) { return typeof v === "string" && re.test(v) }
+    var to = p.kind === "card" && checked(p.id, /^[ug][0-9]{1,9}$/) ? { section: 0, keys: queueView.entries.map(guard.keyOf), view: queueView, id: p.id, name: p.id }
+      : p.kind === "session" && checked(p.key, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
+        ? { section: 1, keys: sessionsView.rows.map(sessionsView.keyOf), view: sessionsView, id: p.key, name: "That session" }
+      : p.kind === "ask" && checked(p.id, /^q[0-9]{1,9}$/) ? { section: 2, keys: asksView.rows.map(asksView.keyOf), view: asksView, id: p.id, name: p.id }
+      : null
+    if (to === null || (p.host !== "r2d2" && p.host !== "pneuma")) return
+    root.legend = false
+    root.section = to.section
+    var i = to.keys.indexOf(p.host + "/" + to.id)
+    if (i >= 0) to.view.select(i)
+    else queueView.say(to.name + " is no longer listed.")
   }
 
   // The host closing it (`shell hide`): the host already knows.
@@ -153,6 +172,8 @@ Item {
           var s = sessionsView.session
           if (s !== null && asksView.addressable(s.host)) { root.section = 2; asksView.followUp(sessionsView.label(s)) }
         }
+        // o on a session: the drop-down terminal on its tab; the window stays.
+        else if (text === "o" && root.section === 1) sessionsView.terminal()
         else if (root.section === 0) queueView.key(text)
         else if (root.section === 1) sessionsView.key(text)
         else if (text !== "r") asksView.key(text)
@@ -302,7 +323,8 @@ Item {
           ["m", "write a message to the session"],
           ["i i", "send its queued message now, cutting its turn"],
           ["x", "cancel its queued message"],
-          ["f", "write an ask about the session"]
+          ["f", "write an ask about the session"],
+          ["o", "open it in the drop-down terminal"]
         ]) : (queueView.narrow && !queueView.reading ? [
           ["j/k", "move through the cards and runs"],
           ["Return", "open the card"]

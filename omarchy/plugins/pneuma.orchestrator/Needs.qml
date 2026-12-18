@@ -37,7 +37,6 @@ Item {
     return rows
   }
 
-  property bool r2d2Baselined: false
   property bool localBaselined: false
 
   Process {
@@ -46,9 +45,9 @@ Item {
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
-        var rows = root.apply("r2d2", text, root.r2d2Rows, root.r2d2Baselined)
+        var rows = root.apply("r2d2", text, root.r2d2Rows, false)
         root.r2d2Stale = rows === null
-        if (rows !== null) { root.r2d2Rows = rows; root.r2d2Baselined = true }
+        if (rows !== null) root.r2d2Rows = rows
       }
     }
   }
@@ -79,15 +78,10 @@ Item {
 
   // ----------------------------------------------------------------- toast
 
-  function actionArgv(row) {
-    return row.where === "r2d2"
-      ? [root.shellBin, "pneuma.orchestrator", "goRemote", row.id, row.name]
-      : [root.shellBin, "pneuma.orchestrator", "goLocal", row.session, row.id]
-  }
-
+  // Local panes only: the queue app's notices cover r2d2's sessions.
   function toast(row) {
     Quickshell.execDetached([root.notifyBin, "--app-name", "My Agents", "-u", "normal", "-g", "󱚣",
-      row.name + " needs you", row.where + ": " + row.wait, "--exec"].concat(root.actionArgv(row)))
+      row.name + " needs you", row.where + ": " + row.wait, "--exec", root.shellBin, "pneuma.orchestrator", "goLocal", row.session, row.id])
   }
 
   // ----------------------------------------------------------------- click

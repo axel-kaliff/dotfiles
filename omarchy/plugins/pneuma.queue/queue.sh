@@ -26,6 +26,7 @@
 #   queue.sh <host> ask <id>            that ask again, with the same text
 #   queue.sh <host> asked <id>          {"text", "asked", "answers"}: the whole ask, every answer
 #   queue.sh <host> web                 r2d2's page through the local forward of 8765, pneuma's on 8766
+#   queue.sh <host> terminal <id> <name>  the drop-down terminal on session <id>'s tab (8 hex digits)
 # Exit 0; 10 an HTTP error (answer, post, ask, asked), body {"error": ...} on stdout; 11 ssh
 # or network failure, an HTTP error (poll) or a dashboard without /api/widget
 # ("dashboard too old"), the reason on stderr; 12 refused here before any request.
@@ -38,7 +39,7 @@ host=${1:-}
 case $host in
 r2d2) port=8765 ;;
 pneuma) port=8766 ;;
-*) echo "usage: queue.sh r2d2|pneuma poll|cached|answer|post|ask|asked|web" >&2; exit 12 ;;
+*) echo "usage: queue.sh r2d2|pneuma poll|cached|answer|post|ask|asked|web|terminal" >&2; exit 12 ;;
 esac
 test_url=QUEUE_TEST_URL_$host test_token=QUEUE_TEST_TOKEN_FILE_$host
 CACHE_DIR=${XDG_RUNTIME_DIR:-/tmp}/pneuma-queue${!test_url:+-test}
@@ -113,33 +114,42 @@ REMOTE
 # notify <poll reply>: one desktop notice for each condition in the reply that
 # was not in the last one: a session at a permission prompt, a blocked session,
 # sessions at the limit (one notice for all), a quota window at 90 % or more,
-# an open card, a session that answered a message sent to it. The body is the
-# host; the summary holds no ask, answer, title or message.
+# an open card, a session that answered a message sent to it, an ask's new
+# answer. The body is the host; the summary holds no ask, answer, title or
+# message. A click on it opens the queue window with its item selected: the
+# summon's payload holds only the host and a pattern-checked number or key.
 # The lock and the file of the last reply's keys keep two Queues, or two polls,
 # from sending one twice. With no such file (the first poll after a boot: it is
-# on tmpfs) the open cards and the answered sessions are recorded without a
-# notice. Under a test override
+# on tmpfs) the open cards, the answered sessions and the answered asks are
+# recorded without a notice. Under a test override
 # only a stub in HOME is run.
 notify() {
-  local notifier=notify-send known=$CACHE_DIR/notified-$host.json notices key summary first keep
-  [[ -z ${!test_url:-} ]] || notifier=$HOME/.local/bin/notify-send
-  notices=$(jq -c 'def name: if (.name // "") != "" then .name else .id end;
-    [ (.sessions[] | select(.state == "prompt") | {key: "prompt/\(.key)", summary: "\(name) waits: \(.waitingFor)"}),
-      (.sessions[] | select(.state == "input") | {key: "blocked/\(.key)", summary: "\(name) is blocked"}),
+  local notifier=omarchy-notification-send known=$CACHE_DIR/notified-$host.json notices key summary open args first keep
+  [[ -z ${!test_url:-} ]] || notifier=$HOME/.local/bin/omarchy-notification-send
+  # The notifier has no `--`: a name it would take for an option (--image=...) shows as the session's id.
+  notices=$(jq -c --arg host "$host" --arg uuid "$UUID" 'def name: if (.name // "") != "" and (.name | test("^--.*=") | not) then .name else .id end;
+    def session: if .key | test($uuid) then {kind: "session", host: $host, key} else null end;
+    [ (.sessions[] | select(.state == "prompt") | {key: "prompt/\(.key)", summary: "\(name) waits: \(.waitingFor)", open: session}),
+      (.sessions[] | select(.state == "input") | {key: "blocked/\(.key)", summary: "\(name) is blocked", open: session}),
       ([.sessions[] | select(.state == "limited")] | length | select(. > 0)
-        | {key: "limited", summary: (if . == 1 then "1 session waits" else "\(.) sessions wait" end) + " at the limit"}),
+        | {key: "limited", summary: (if . == 1 then "1 session waits" else "\(.) sessions wait" end) + " at the limit", open: {kind: "sessions"}}),
       (.quota[] as $a | ["fiveHour", "5-hour"], ["sevenDay", "7-day"] | . as [$window, $label]
         | $a[$window] | select(. != null and .used >= 90)
-        | {key: "quota/\($a.account)/\($window)", summary: "\($a.account): \($label) use at \(.used | floor) %"}),
-      (.open[] | {key: "card/\(.id)", summary: "New \(.kind) card \(.id)"}),
-      (.sessions[] | select(.sent.state? == "answered") | {key: "reply/\(.key)/\(.sent.id)", summary: "\(name) answered"}) ]' <<<"$1")
+        | {key: "quota/\($a.account)/\($window)", summary: "\($a.account): \($label) use at \(.used | floor) %", open: {kind: "sessions"}}),
+      (.open[] | {key: "card/\(.id)", summary: "New \(.kind) card \(.id)",
+        open: (if .id | test("^[ug][0-9]{1,9}$") then {kind: "card", host: $host, id} else null end)}),
+      (.sessions[] | select(.sent.state? == "answered") | {key: "reply/\(.key)/\(.sent.id)", summary: "\(name) answered", open: session}),
+      ((.asks // [])[] | select(.answered != "" and (.id | test("^q[0-9]{1,9}$")))
+        | {key: "ask/\(.id)/\(.answered)", summary: "\(.id) answered", open: {kind: "ask", host: $host, id}}) ]' <<<"$1")
   first=false
   [[ -e $known ]] || first=true
-  while IFS=$'\t' read -r key summary; do
-    timeout 5 "$notifier" -a "hq queue" -u normal -- "$summary" "$host" || echo "notice not sent: $key" >&2
+  while IFS=$'\t' read -r key summary open; do
+    args=(--app-name "hq queue" -u normal "$summary" "$host")
+    [[ -z $open ]] || args+=(--exec omarchy-shell -q shell summon pneuma.queue-window "$open")
+    timeout 5 "$notifier" "${args[@]}" || echo "notice not sent: $key" >&2
   done < <(jq -r --slurpfile known <(cat "$known" 2>/dev/null || echo '[]') --argjson first "$first" \
-    '.[] | select(.key | IN($known[0][]) | not) | select($first and (.key | test("^(card|reply)/")) | not)
-      | [.key, .summary] | @tsv' <<<"$notices")
+    '.[] | select(.key | IN($known[0][]) | not) | select($first and (.key | test("^(card|reply|ask)/")) | not)
+      | [.key, .summary, (.open | if . == null then "" else tojson end)] | @tsv' <<<"$notices")
   # A session listing that failed or came back empty (a dashboard just
   # restarted) keeps the sessions' keys known before, so its waiting and
   # answered sessions are not announced again when it lists them.
@@ -267,6 +277,16 @@ REMOTE
   printf '%s\n' "$out"
 }
 
+# The drop-down terminal brought up on session <id>'s tab, through the older
+# widget's two scripts; the name only labels a tab. Under a test override, stubs in HOME.
+cmd_terminal() {
+  [[ ${1:-} =~ ^[0-9a-f]{8}$ ]] || { echo "bad session id" >&2; exit 12; }
+  local hypr=$HOME/.config/hypr/bin zellij=$HOME/.config/zellij/scripts
+  [[ -z ${!test_url:-} ]] || hypr=$HOME/.local/bin zellij=$HOME/.local/bin
+  timeout 10 "$hypr/agents-dropdown" show
+  timeout 10 "$zellij/agent-board" open "$host/$1" "${2:-$1}"
+}
+
 case ${2:-} in
 poll) cmd_poll "${3:-}" ;;
 cached) [[ ! -f $CACHE_DIR/poll-$host.json ]] ||
@@ -276,5 +296,6 @@ post) shift 2; cmd_post "$@" ;;
 ask) cmd_ask "${3:-}" ;;
 asked) cmd_asked "${3:-}" ;;
 web) exec xdg-open "http://127.0.0.1:$port/queue" ;;
-*) echo "usage: queue.sh r2d2|pneuma poll|cached|answer|post|ask|asked|web" >&2; exit 12 ;;
+terminal) cmd_terminal "${3:-}" "${4:-}" ;;
+*) echo "usage: queue.sh r2d2|pneuma poll|cached|answer|post|ask|asked|web|terminal" >&2; exit 12 ;;
 esac

@@ -235,6 +235,8 @@ Panel {
           if (s !== null && asksView.addressable(s.host)) { root.tab = 2; asksView.followUp(sessionsView.label(s)) }
           return
         }
+        // o on a session: the drop-down terminal on its tab, in the panel's place.
+        if (text === "o" && root.tab === 1) { if (sessionsView.terminal()) root.close(); return }
         // The queue's keys act on the queue tab only, the readers' on their tabs; w and t on all.
         if (root.tab === 1 && text !== "w" && text !== "t") { sessionsView.key(text); return }
         if (root.tab === 2 && text !== "w" && text !== "t") {
