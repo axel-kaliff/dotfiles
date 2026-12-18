@@ -699,10 +699,10 @@ fi
 if want ask-starts-at-pneuma; then
   afix; toasks; wk n
   a="$(wv av 'print(d["to"], d["field"]["focus"])') [$(wv text 'Ask pneuma-O')]"
-  wk -k Tab; wk -k Escape; toasks; b=$(wv av 'print(d["to"])'); shut
+  wk -k Tab; t=$(wv av 'print(repr(d["field"]["text"]))'); wk -k Escape; toasks; b=$(wv av 'print(d["to"])'); shut
   openp; k n; c=$(av 'print(d["to"], d["field"]["focus"])'); $H/key.sh -k Escape; $H/ipc.sh close
-  check "ask-starts-at-pneuma: n in the window gives the field the keys, its frame saying Ask pneuma-O; after a Tab there, closed and opened again, it is to pneuma; so in the panel" \
-    "$a | $b | $c" "pneuma True [Ask pneuma-O] | pneuma | pneuma True"
+  check "ask-starts-at-pneuma: n in the window gives the field the keys, its frame saying Ask pneuma-O; a Tab there types nothing; closed and opened again, it is to pneuma; so in the panel" \
+    "$a | $t $b | $c" "pneuma True [Ask pneuma-O] | '' pneuma | pneuma True"
 fi
 
 if want ask-ids-per-host; then

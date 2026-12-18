@@ -386,6 +386,9 @@ Item {
           }
           Keys.onReleased: function (event) { if (event.text === "n" && !event.isAutoRepeat) root.guard.nHeld = false }
           Keys.onEscapePressed: root.cardView.focusKeys()
+          // As the one-line field did: Tab types nothing into an ask.
+          Keys.onTabPressed: function (event) { event.accepted = true }
+          Keys.onBacktabPressed: function (event) { event.accepted = true }
           // Disabled under the user's typing (pneuma went stale): the keys go back
           // to the view, locked, so the rest of the sentence acts on nothing.
           onEnabledChanged: if (!enabled && focus) { root.cardView.focusKeys(); root.guard.lost = true }
