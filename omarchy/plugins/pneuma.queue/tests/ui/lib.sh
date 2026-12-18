@@ -56,6 +56,12 @@ qlog() { WAYLAND_DISPLAY=$NEST qs log -p $Q 2>/dev/null | grep -E "WARN|ERROR|Ty
 text() { $H/ipc.sh textInfo "$1" | python3 -c 'import json,sys; s=sys.stdin.read().strip(); print("none" if s == "none" else json.loads(s)["text"])'; }
 # like <regex> <text>: "yes" when the whole text matches, else "no: <text>".
 like() { python3 -c 'import re,sys; print("yes" if re.fullmatch(sys.argv[1], sys.argv[2]) else "no: " + sys.argv[2])' "$1" "$2"; }
+# dayclock <time>: as QueueView.dayClock writes it: HH:MM, after MM-DD when not today, after YYYY-MM-DD when not this year.
+dayclock() { python3 -c '
+import datetime, sys
+t = datetime.datetime.fromisoformat(sys.argv[1]).astimezone()
+n = datetime.datetime.now().astimezone()
+print(("" if t.date() == n.date() else t.strftime("%m-%d " if t.year == n.year else "%Y-%m-%d ")) + t.strftime("%H:%M"))' "$1"; }
 # The empty state's word in the panel's current look.
 idleword() { [[ $($H/ipc.sh theme | python3 -c 'import json,sys; print(json.load(sys.stdin).get("panel"))') == True ]] && echo STANDBY || echo 'NOTHING TO DECIDE'; }
 pmode() { echo "$1" > $P/mode; }

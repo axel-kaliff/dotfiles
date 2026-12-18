@@ -27,7 +27,7 @@ a = [a for a in d["quota"] if a["account"] == sys.argv[2]][0]
 t = datetime.datetime.fromisoformat(a[sys.argv[3]]["resetsAt"]).astimezone()
 today = t.date() == datetime.datetime.now().astimezone().date()
 print("resets " + ("" if today else t.strftime("%a ")) + t.strftime("%H:%M"))' "$S/fake/$1" "$2" "$3"; }
-asof() { python3 -c 'import datetime,json,sys; d=json.load(open(sys.argv[1])); print(datetime.datetime.fromisoformat([a for a in d["quota"] if a["account"] == sys.argv[2]][0]["at"]).astimezone().strftime("%H:%M"))' "$S/fake/$1" "$2"; }
+asof() { dayclock "$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print([a for a in d["quota"] if a["account"] == sys.argv[2]][0]["at"])' "$S/fake/$1" "$2")"; }
 
 log ""
 log "## Sessions tab ($(date +%T)); plugin $PLUGIN; look $($H/ipc.sh theme)"
@@ -76,6 +76,12 @@ check "pneuma default, failing: reset due past its reset, grey, as of the last r
   "pneuma default|5h|reset due|7d|30 %|$(resets fixture_sessions_pneuma.json default sevenDay)|as of $(asof fixture_sessions_pneuma.json default) · login expired"
 check "  its meters grey, the bar of the due window hidden" "$(ses 'print([(m["tint"], m["shown"]) for m in d["quota"][2]["meters"]])')" "[('$($H/ipc.sh tone ash)', False), ('$($H/ipc.sh tone ash)', True)]"
 check "pneuma spare, never read: — for both" "$(ses 'print("|".join(d["quota"][3]["texts"]))')" "pneuma spare|5h|—|7d|—|offline"
+# Its last read at 23:58 yesterday: the "as of" carries its date.
+python3 -c 'import datetime,json,sys; d=json.load(open(sys.argv[1])); [a for a in d["quota"] if a["account"] == "default"][0]["at"] = (datetime.datetime.now().astimezone().replace(hour=23, minute=58, second=0, microsecond=0) - datetime.timedelta(days=1)).isoformat(); json.dump(d, open(sys.argv[2], "w"))' $S/fake/fixture_sessions_pneuma.json $S/fake/fixture_sessions_pneuma_late.json
+python3 -c 'import json,sys; json.dump(json.load(open(sys.argv[1])), open(sys.argv[2], "w"))' $S/fake/fixture_sessions_pneuma_late.json $P/fixture_sessions_pneuma_late.json
+pload fixture_sessions_pneuma_late.json; $H/ipc.sh refresh; sleep 2
+check "as-of-yesterday: read before midnight, the as of has its date" "$(ses 'print(d["quota"][2]["texts"][-1])')" "as of $(asof fixture_sessions_pneuma_late.json default) · login expired"
+pload fixture_sessions_pneuma.json; $H/ipc.sh refresh; sleep 2
 
 log "## 5. a host that cannot be reached"
 # A laptop session with an answer selected: its chip stands in for its cells.

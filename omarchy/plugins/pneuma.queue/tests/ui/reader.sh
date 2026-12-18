@@ -36,6 +36,8 @@ shown() { [[ $($H/ipc.sh where "$1") != none ]] && echo shown || echo absent; }
 # waitread: until the reader shows a text or a failure (10 s at most).
 waitread() { for _ in $(seq 40); do [[ $(rd 'print(d["text"] != "" or any("Return retries" in t for t in d["texts"]))') == True ]] && return 0; sleep 0.25; done; return 1; }
 head2() { rd 'print([t for t in d["texts"] if " KB · line " in t][0])'; }
+# answerat <key>: the time of r2d2's answer to that session as the header writes it.
+answerat() { dayclock "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["at"])' "$S/fake/answers/$1.json")"; }
 # lines <head>: "a b n" from "... line a-b of n".
 lines() { python3 -c 'import re,sys; print(" ".join(re.search(r"line ([0-9]+)-([0-9]+) of ([0-9]+)$", sys.argv[1]).groups()))' "$1"; }
 
@@ -58,12 +60,14 @@ pick sit-lane
 check "a session with an answer: the hint offers Return" "$(shown 'Return reads the full answer')" shown
 
 log "## 2. markup shows as typed"
+# Its answer written at 23:58 yesterday: the header's time has its date.
+python3 -c 'import datetime,json,sys; d=json.load(open(sys.argv[1])); d["at"] = (datetime.datetime.now().astimezone().replace(hour=23, minute=58, second=0, microsecond=0) - datetime.timedelta(days=1)).isoformat(timespec="microseconds"); json.dump(d, open(sys.argv[1], "w"))' $S/fake/answers/$KSIT.json
 n=$(grep -c . $S/fake/gets.log)
 $H/key.sh -k Return; waitread
 check "Return opens the reader on sit-lane, the list and detail hidden" "$(rd 'print(d["open"])') $(shown 'Return reads the full answer')" "True absent"
 rd 'sys.stdout.write(d["text"])' > $W/shown.txt
 check "the text is the answer as written: <img>, <b>, &amp; and the markdown image as characters" "$(same $S/fake $KSIT $W/shown.txt)" same
-check "the header: name, host; time, size, lines" "$(rd 'print(d["texts"][:2])') $(like '[0-9]{2}:[0-9]{2} · 0\.[0-9] KB · line 1-[0-9]+ of [0-9]+' "$(head2)")" "['sit-lane', 'r2d2'] yes"
+check "the header: name, host; time, size, lines" "$(rd 'print(d["texts"][:2])') $(like "$(answerat $KSIT)"' · 0\.[0-9] KB · line 1-[0-9]+ of [0-9]+' "$(head2)")" "['sit-lane', 'r2d2'] yes"
 check "the footer names the keys" "$(shown 'j/k line  ·  Space/b page  ·  g/G top/end  ·  y copy all  ·  Esc back  ·  ? keys')" shown
 check "the fake saw only API calls: the answer once, nothing for the image links" \
   "$(tail -n +$((n + 1)) $S/fake/gets.log | python3 -c 'import json,sys; p=[json.loads(l)["path"] for l in sys.stdin]; print(all(x.split("?")[0] in ("/api/answer", "/api/widget") for x in p), sum("/api/answer" in x for x in p), sum("canary" in x for x in p))')" \
@@ -88,7 +92,7 @@ ms=$($H/ipc.sh readMs)
 check "it opens in under 500 ms (Return to the text laid out: ${ms} ms)" "$(( ms >= 0 && ms < 500 ))" 1
 check "the whole answer, then the cut line" "$(rd 'import json; t=d["text"]; print(len(t), t.endswith("\n'"$CUT"'"))') $(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["text"]))' $S/fake/answers/$KBIG.json)" \
   "$((65536 + 1 + ${#CUT})) True 65536"
-check "the header says 64.0 KB, from line 1" "$(like '[0-9]{2}:[0-9]{2} · 64\.0 KB · line 1-[0-9]+ of [0-9]+' "$(head2)")" yes
+check "the header says 64.0 KB, from line 1" "$(like "$(answerat $KBIG)"' · 64\.0 KB · line 1-[0-9]+ of [0-9]+' "$(head2)")" yes
 read -r line page end < <(rd 'print(d["line"], d["page"], d["end"])')
 k j; sleep 0.2
 check "j: one line down" "$(rd 'print(abs(d["top"] - '"$line"') <= 1)') $(lines "$(head2)" | cut -d' ' -f1)" "True 2"
