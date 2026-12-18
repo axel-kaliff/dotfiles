@@ -57,7 +57,8 @@ Item {
     root.legend = false
     root.section = to.section
     var i = to.keys.indexOf(p.host + "/" + to.id)
-    if (i >= 0) to.view.select(i)
+    // A reader left open on another item would show it while the keys act on this one.
+    if (i >= 0) { if (to.view !== queueView) to.view.closeReader(); to.view.select(i) }
     else queueView.say(to.name + " is no longer listed.")
   }
 
@@ -169,7 +170,7 @@ Item {
         // As in the bar panel: n, in any section, the asks' field with the keys; f on a session or an ask, the field starting an ask about it.
         else if (text === "n") { guard.nHeld = true; root.section = 2; asksView.focusField() }
         else if (text === "f" && root.section === 1) {
-          var s = sessionsView.session
+          var s = sessionsView.chosen()
           if (s !== null && asksView.addressable(s.host)) { root.section = 2; asksView.followUp(sessionsView.label(s)) }
         }
         // o on a session: the drop-down terminal on its tab; the window stays.

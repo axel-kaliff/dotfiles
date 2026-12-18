@@ -197,7 +197,7 @@ fi
 
 if want notice-click-args; then
   echo "## 10. each notice's click: the window, with its item selected"
-  fresh; vary r2d2 sessions.json '.items |= .[:1]'; n=$(count); q r2d2 poll >/dev/null
+  fresh; vary r2d2 sessions.json '.items |= .[:1] | .asks = []'; n=$(count); q r2d2 poll >/dev/null
   seed r2d2 sessions.json; q r2d2 poll >/dev/null
   asks "[$(ans 3)]" '[]'; q r2d2 poll >/dev/null
   check "notice-click-args: a session's notice opens it, the limit's and a quota window's the sessions, a card's and an ask's that item" \
@@ -212,14 +212,27 @@ EOF
 )"
   n=$(count)
   vary r2d2 sessions.json '.sessions[0] |= (.key = "00000000-0000-4000-8000-000000000016" | .name = "--image=/tmp/canary.png" | .state = "input")
-    | .sessions[1] |= (.key = "x; touch canary-key" | .name = "odd-key") | .items[1].id = "u4003 x" | .quota = []'
+    | .sessions[1] |= (.key = "x; touch canary-key" | .name = "odd-key") | .items[1].id = "u4003 x" | .quota[0].account = "--image=/tmp/canary-q.png"'
   q r2d2 poll >/dev/null
-  check "notice-click-args: a name the notifier would take for an option: the id; a key or a card number that fails its pattern: no click" \
+  WJ=$(printf '\xe2\x81\xa0')
+  check "notice-click-args: a summary the notifier would take for an option starts with a word joiner; a key or a card number that fails its pattern: no click" \
     "$(tail -n +$((n + 1)) "$N" | sort)" "$(sort <<EOF
-$(line "00000000 is blocked")$(click '{"kind":"session","host":"r2d2","key":"00000000-0000-4000-8000-000000000016"}')
+$(line "$WJ--image=/tmp/canary.png is blocked")$(click '{"kind":"session","host":"r2d2","key":"00000000-0000-4000-8000-000000000016"}')
 $(line "odd-key is blocked")
 $(line "New command card u4003 x")
+$(line "$WJ--image=/tmp/canary-q.png: 5-hour use at 91 %")$(click '{"kind":"sessions"}')
 EOF
 )"
+fi
+
+if want notice-ask-baseline; then
+  echo "## 11. answered asks first listed to a file of keys written without them, and a reply without asks"
+  fresh; vary r2d2 sessions.json '.sessions = [] | .quota = [] | del(.asks)'; q r2d2 poll >/dev/null; n=$(count)
+  asks "[$(ans 3)]" "[$(ans 4)]"; q r2d2 poll >/dev/null; a=$(since "$n" | grep -c .)
+  vary r2d2 sessions.json '.sessions = [] | .quota = [] | del(.asks)'; q r2d2 poll >/dev/null
+  asks "[$(ans 3)]" "[$(ans 4)]"; q r2d2 poll >/dev/null; b=$(since "$n" | grep -c .)
+  asks "[$(ans 3),$(ans 5)]" "[$(ans 4)]"; q r2d2 poll >/dev/null
+  check "notice-ask-baseline: answered asks first listed after the file of keys was written are recorded without a notice and kept through a reply without asks; a new answer then notifies" \
+    "$a $b $(since "$n")" "0 0 $(line "q1 answered")"
 fi
 finish "notices (queue.sh)"

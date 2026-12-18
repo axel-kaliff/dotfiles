@@ -126,8 +126,7 @@ REMOTE
 notify() {
   local notifier=omarchy-notification-send known=$CACHE_DIR/notified-$host.json notices key summary open args first keep
   [[ -z ${!test_url:-} ]] || notifier=$HOME/.local/bin/omarchy-notification-send
-  # The notifier has no `--`: a name it would take for an option (--image=...) shows as the session's id.
-  notices=$(jq -c --arg host "$host" --arg uuid "$UUID" 'def name: if (.name // "") != "" and (.name | test("^--.*=") | not) then .name else .id end;
+  notices=$(jq -c --arg host "$host" --arg uuid "$UUID" 'def name: if (.name // "") != "" then .name else .id end;
     def session: if .key | test($uuid) then {kind: "session", host: $host, key} else null end;
     [ (.sessions[] | select(.state == "prompt") | {key: "prompt/\(.key)", summary: "\(name) waits: \(.waitingFor)", open: session}),
       (.sessions[] | select(.state == "input") | {key: "blocked/\(.key)", summary: "\(name) is blocked", open: session}),
@@ -140,7 +139,9 @@ notify() {
         open: (if .id | test("^[ug][0-9]{1,9}$") then {kind: "card", host: $host, id} else null end)}),
       (.sessions[] | select(.sent.state? == "answered") | {key: "reply/\(.key)/\(.sent.id)", summary: "\(name) answered", open: session}),
       ((.asks // [])[] | select(.answered != "" and (.id | test("^q[0-9]{1,9}$")))
-        | {key: "ask/\(.id)/\(.answered)", summary: "\(.id) answered", open: {kind: "ask", host: $host, id}}) ]' <<<"$1")
+        | {key: "ask/\(.id)/\(.answered)", summary: "\(.id) answered", open: {kind: "ask", host: $host, id}}) ]
+    # The notifier has no `--`: a summary it would take for an option (--image=...) starts with a word joiner.
+    | map(.summary |= if startswith("-") then "⁠" + . else . end)' <<<"$1")
   first=false
   [[ -e $known ]] || first=true
   while IFS=$'\t' read -r key summary open; do
@@ -148,14 +149,20 @@ notify() {
     [[ -z $open ]] || args+=(--exec omarchy-shell -q shell summon pneuma.queue-window "$open")
     timeout 5 "$notifier" "${args[@]}" || echo "notice not sent: $key" >&2
   done < <(jq -r --slurpfile known <(cat "$known" 2>/dev/null || echo '[]') --argjson first "$first" \
-    '.[] | select(.key | IN($known[0][]) | not) | select($first and (.key | test("^(card|reply|ask)/")) | not)
+    '.[] | select(.key | IN($known[0][]) | not)
+      | select($first and (.key | test("^(card|reply)/")) or (.key | startswith("ask/")) and ("asks" | IN($known[0][]) | not) | not)
       | [.key, .summary, (.open | if . == null then "" else tojson end)] | @tsv' <<<"$notices")
   # A session listing that failed or came back empty (a dashboard just
   # restarted) keeps the sessions' keys known before, so its waiting and
   # answered sessions are not announced again when it lists them.
+  # The mark "asks" records that the file holds the asks' keys: answered asks a
+  # reply lists to a file without it are recorded without a notice, and a
+  # reply without asks keeps their keys.
   keep=$(jq '(.sessionsError // "") != "" or .sessions == []' <<<"$1")
-  jq -c --slurpfile known <(cat "$known" 2>/dev/null || echo '[]') --argjson keep "$keep" \
-    'map(.key) + (if $keep then $known[0] | map(select(test("^(prompt|blocked|reply)/") or . == "limited")) else [] end) | unique' \
+  asks=$(jq 'has("asks")' <<<"$1")
+  jq -c --slurpfile known <(cat "$known" 2>/dev/null || echo '[]') --argjson keep "$keep" --argjson asks "$asks" \
+    'map(.key) + (if $keep then $known[0] | map(select(test("^(prompt|blocked|reply)/") or . == "limited")) else [] end)
+      + (if $asks then ["asks"] else $known[0] | map(select(startswith("ask/") or . == "asks")) end) | unique' \
     <<<"$notices" >"$known.tmp"
   mv "$known.tmp" "$known"
 }

@@ -817,6 +817,15 @@ if want open-settled-says-so; then
     "$a" "0 kept [u3999 is no longer listed.] | 1 r2d2/$KCOLD [That session is no longer listed.] | 2 kept [q9 is no longer listed.]"
 fi
 
+if want open-closes-reader; then
+  afix; fresh; wk l; wv ssel r2d2/$KWARM; wk -k Return; waitread
+  clickw '{"kind":"session","host":"r2d2","key":"'$KCOLD'"}'; a="$(wv ses 'print(d["sel"])') $(wv rd 'print(d["open"])')"
+  wk l; wv $H/ipc.sh askSelect r2d2/q1 >/dev/null; wk -k Return; waitask
+  clickw '{"kind":"ask","host":"pneuma","id":"q2"}'; a="$a | $(wv av 'print(d["sel"], d["reading"] or "-")')"
+  check "open-closes-reader: a click on another session or ask closes the reader open on the first, so the keys act on the one shown" \
+    "$a" "r2d2/$KCOLD False | q2 -"
+fi
+
 if want terminal-args; then
   afix; fresh; wk l; n=$(tlines)
   wv ssel r2d2/$KWARM; wk o; sleep 0.8; wv ssel pneuma/$KLOCAL; wk o; sleep 0.8
@@ -825,6 +834,19 @@ if want terminal-args; then
   check "terminal-args: o on a session in the window brings the drop-down terminal up on its tab, r2d2's or pneuma's; the window stays" \
     "$a" "agents-dropdown[show] agent-board[open][r2d2/000000c9][sample-warm] agents-dropdown[show] agent-board[open][pneuma/000000cf][sample-local] True"
   check "terminal-args: so in the panel's sessions, and the panel closes" "$b" "agents-dropdown[show] agent-board[open][r2d2/000000ca][sample-cold] False"
+fi
+
+if want changed-no-f-o; then
+  # A poll that drops the selected sample-cold puts another session under the selection.
+  python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); d["sessions"]=[s for s in d["sessions"] if s["name"] != "sample-cold"]; json.dump(d, open(sys.argv[2], "w"))' $S/fake/fixture_send.json $S/fake/fixture_send_nocold.json
+  nocold() { load fixture_send_nocold.json; $H/ipc.sh refresh; for _ in $(seq 20); do [[ $($1 ses 'print(d["sel"])') != "r2d2/$KCOLD" ]] && break; sleep 0.25; done; }
+  sfix; fresh; wk l; wv ssel r2d2/$KCOLD; nocold wv; n=$(tlines); wk o; sleep 0.8; wk f; sleep 0.3
+  a="$(tsince "$n" | grep -c .) $(wj 'd["section"]') [$(wv st note)]"; shut
+  sfix; openps; ssel r2d2/$KCOLD; nocold; n=$(tlines); k o; sleep 0.8; k f; sleep 0.3
+  b="$(tsince "$n" | grep -c .) $(st opened) $(st tab) [$(st note)]"; $H/ipc.sh close
+  check "changed-no-f-o: on a session a poll put under the selection, o raises no terminal and f opens no ask field; the window says so" \
+    "$a" "0 1 [The session changed. Read it again.]"
+  check "changed-no-f-o: so in the panel, which stays open" "$b" "0 True sessions [The session changed. Read it again.]"
 fi
 
 if want o-in-field-types; then

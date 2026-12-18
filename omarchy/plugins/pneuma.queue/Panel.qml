@@ -231,7 +231,7 @@ Panel {
         if (text === "e") { Store.openWindow(); root.close(); return }
         // f on a session: the asks tab, its field starting an ask about it.
         if (text === "f" && root.tab === 1) {
-          var s = sessionsView.session
+          var s = sessionsView.chosen()
           if (s !== null && asksView.addressable(s.host)) { root.tab = 2; asksView.followUp(sessionsView.label(s)) }
           return
         }

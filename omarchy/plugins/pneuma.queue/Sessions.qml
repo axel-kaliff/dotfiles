@@ -383,9 +383,15 @@ Item {
   // it as written or rendered. The narrow list takes none.
   // o: the drop-down terminal on the selected session's tab; whether there was one.
   function terminal() {
-    if (session === null) return false
-    queueOf(session).terminal(session.id, label(session))
+    var s = chosen()
+    if (s === null) return false
+    queueOf(s).terminal(s.id, label(s))
     return true
+  }
+  // The selected session if the user chose it; else null, saying so when a poll put it under the selection.
+  function chosen() {
+    if (changed) { sayChanged(); return null }
+    return session
   }
   function key(text) {
     if (listOnly) return
