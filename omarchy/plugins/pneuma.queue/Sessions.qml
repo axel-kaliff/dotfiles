@@ -102,12 +102,13 @@ Item {
   }
 
   // Both hosts' sessions by group: NEEDS YOU waiting longest first, WORKING and
-  // IDLE by name, FINISHED unread first, then newest answer first.
+  // IDLE by name, FINISHED unread first, then newest answer first, then by name.
   readonly property var rows: Store.sessions().sort(function (a, b) {
     var g = root.group(a), h = root.group(b)
     if (g !== h) return g - h
     if (g === 0) return Store.stamp(a.since) - Store.stamp(b.since)
     if (g === 3) return (root.unread(b) - root.unread(a)) || (root.answerTime(b) - root.answerTime(a))
+      || root.label(a).localeCompare(root.label(b))
     return root.label(a).localeCompare(root.label(b))
   })
   readonly property int needYou: rows.filter(function (s) { return root.group(s) === 0 }).length
