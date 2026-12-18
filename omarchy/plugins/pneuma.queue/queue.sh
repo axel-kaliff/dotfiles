@@ -124,7 +124,7 @@ REMOTE
 # recorded without a notice. Under a test override
 # only a stub in HOME is run.
 notify() {
-  local notifier=omarchy-notification-send known=$CACHE_DIR/notified-$host.json notices key summary open args first keep failed=()
+  local notifier=omarchy-notification-send known=$CACHE_DIR/notified-$host.json notices key summary open args first keep failed=() rc
   [[ -z ${!test_url:-} ]] || notifier=$HOME/.local/bin/omarchy-notification-send
   notices=$(jq -c --arg host "$host" --arg uuid "$UUID" 'def name: if (.name // "") != "" then .name else .id end;
     def session: if .key | test($uuid) then {kind: "session", host: $host, key} else null end;
@@ -147,7 +147,7 @@ notify() {
   while IFS=$'\t' read -r key summary open; do
     args=(--app-name "hq queue" -u normal "$summary" "$host")
     [[ -z $open ]] || args+=(--exec omarchy-shell -q shell summon pneuma.queue-window "$open")
-    timeout 5 "$notifier" "${args[@]}" || { echo "notice not sent: $key" >&2; failed+=("$key"); }
+    timeout 5 "$notifier" "${args[@]}" || { rc=$?; echo "notice not sent: $key" >&2; ((rc == 124)) || failed+=("$key"); }
   done < <(jq -r --slurpfile known <(cat "$known" 2>/dev/null || echo '[]') --argjson first "$first" \
     '.[] | select(.key | IN($known[0][]) | not)
       | select($first and (.key | test("^(card|reply)/")) or (.key | startswith("ask/")) and ("asks" | IN($known[0][]) | not) | not)
@@ -158,7 +158,9 @@ notify() {
   # The mark "asks" records that the file holds the asks' keys: answered asks a
   # reply lists to a file without it are recorded without a notice, and a
   # reply without asks keeps their keys. A notice that failed to send stays out,
-  # so the next poll sends it again.
+  # so the next changed reply sends it again (a 304 sends no notices). One that
+  # timed out goes in: its call is already on the bus, which delivers it once the
+  # stalled server wakes.
   keep=$(jq '(.sessionsError // "") != "" or .sessions == []' <<<"$1")
   asks=$(jq 'has("asks")' <<<"$1")
   jq -c --slurpfile known <(cat "$known" 2>/dev/null || echo '[]') --argjson keep "$keep" --argjson asks "$asks" \
