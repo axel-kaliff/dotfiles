@@ -345,7 +345,7 @@ check "retry-keys: the retry landed: a key acts again, n gives the field the key
 # Every ask's reply lost (lose-reply), each retry's too: pneuma stays listed and the field usable, the ask in doubt.
 $H/key.sh 'Doubtful'; pmode lose-reply; pmark; $H/key.sh -k Return
 for _ in $(seq 40); do [[ $(text 'Checking delivery') == Checking* ]] && break; sleep 0.25; done
-# The second after the post, and after a poll's retry landing in it, a key is the rest of the sentence.
+# For a second after the post a key is the rest of the sentence; the retries do not draw it out.
 sleep 2.5
 k n; $H/key.sh -k Return; sleep 0.5
 check "send-gate-unsure: Return meanwhile sends nothing, says why" "$(text 'Checking delivery of')" "Checking delivery of the last ask to pneuma; Return sends once it is settled"

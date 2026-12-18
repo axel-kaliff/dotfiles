@@ -146,6 +146,7 @@ QtObject {
   readonly property Timer armTimer: Timer { interval: 2000; onTriggered: root.armed = false }
   readonly property Timer earlyTimer: Timer { onTriggered: root.early = false }
   // Ends typedOff 1 s after the reply or ask field's Return, or after the send
-  // it started settles (onPosted and onAskPosted restart it).
-  readonly property Timer typedTimer: Timer { interval: 1000; onTriggered: if (!Store.queues.some(function (q) { return q.sending !== "" || q.asking !== "" })) root.typedOff = false }
+  // it started settles (onPosted and onAskSettled restart it). An ask in flight
+  // while one is unsure is its retry, which no Return started.
+  readonly property Timer typedTimer: Timer { interval: 1000; onTriggered: if (!Store.queues.some(function (q) { return q.sending !== "" || (q.asking !== "" && Store.askUnsure === null) })) root.typedOff = false }
 }

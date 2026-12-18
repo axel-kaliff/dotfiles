@@ -34,6 +34,7 @@ Item {
   Connections {
     target: Store
     function onAskSettled(view, host, again, ok, maybe, message) {
+      if (root.guard.typedOff) root.guard.typedTimer.restart()
       if (view !== root) return
       if (ok) root.heralded(again !== "" ? "Asked " + again + " again on " + host : "Ask sent to " + host)
       root.posted(host, again, ok, maybe, message)
@@ -52,8 +53,6 @@ Item {
       required property var modelData
       target: modelData
       function onAskFetched(id, ok, reply) { root.fetched(modelData.host, id, ok, reply) }
-      // Every ask post's landing, an unsure ask's retry too, restarts the typed-on second.
-      function onAskPosted() { if (root.guard.typedOff) root.guard.typedTimer.restart() }
     }
   }
 
