@@ -824,7 +824,7 @@ fi
 
 if want open-unlisted-polls; then
   afix; fresh
-  jq '.cards += [.cards[0] + {id: "u3998"}]' "$S/fake/fixture_asks_both.json" >"$S/fake/fixture_asks_u3998.json"
+  jq '.items += [.items[0] + {id: "u3998"}]' "$S/fake/fixture_asks_both.json" >"$S/fake/fixture_asks_u3998.json"
   # A card new since the window's last poll: the notice's click polls r2d2 before it says anything.
   load fixture_asks_u3998.json; GMARK=$(grep -c . $S/fake/gets.log)
   clickw '{"kind":"card","host":"r2d2","id":"u3998"}'; sleep 1
@@ -838,7 +838,7 @@ fi
 
 if want open-unlisted-typing-kept; then
   afix; fresh; c=$(wv st selectedId)
-  jq '.cards += [.cards[0] + {id: "u3996"}]' "$S/fake/fixture_asks_both.json" >"$S/fake/fixture_asks_u3996.json"
+  jq '.items += [.items[0] + {id: "u3996"}]' "$S/fake/fixture_asks_both.json" >"$S/fake/fixture_asks_u3996.json"
   # The click's poll held 30 s by the fake; meanwhile the user goes to the asks and types.
   load fixture_asks_u3996.json; mode slow; mark; pmark
   clickw '{"kind":"card","host":"r2d2","id":"u3996"}'; wk l; wk l; wk n; wk 'still typing'
