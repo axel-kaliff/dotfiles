@@ -236,6 +236,14 @@ ipc ask - "A second ask" "${R2/f/e}"
 for _ in $(seq 40); do (($(ipc posted | jq length) > m)) && break; sleep 0.25; done
 sleep 1
 check "a second ask while the first is in flight: one post, one outcome" "$(($(grep -c . "$F/posts.log") - n)) $(($(ipc posted | jq length) - m))" "1 1"
+echo lose-reply >"$F/mode"
+# Just after a poll, so the next one on time is 5 s off.
+n=$(grep -c . "$F/gets.log")
+for _ in $(seq 40); do (($(grep -c . "$F/gets.log") > n)) && break; sleep 0.25; done
+n=$(grep -c . "$F/gets.log")
+check "an ask whose reply is lost: unsure, it may have been sent" "$(outcome - "A doubtful ask" "${R2/f/d}")" \
+  '["",false,true,"Couldn'"'"'t reach r2d2, so it may not have been sent"]'
+check "  and no poll on its heels, as each good poll retries it" "$(sleep 1; echo $(($(grep -c . "$F/gets.log") - n)))" 0
 echo ok >"$F/mode"
 ipc fetchAsks "q3 q999"
 for _ in $(seq 40); do [[ $(ipc asked | jq length) == 2 ]] && break; sleep 0.25; done

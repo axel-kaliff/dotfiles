@@ -225,7 +225,8 @@ Item {
       else if (code === 10) root.askPosted(again, false, false, reply && reply.error ? reply.error : "request refused")
       else if (code === 11) root.askPosted(again, false, true, "Couldn't reach " + root.host + ", so it may not have been sent")
       else root.askPosted(again, false, false, askErr.text.trim() || "not sent")
-      root.refresh()
+      // Each good poll retries an unsure ask (Store.settleUnsure): the next one on time, not one at once.
+      if (code !== 11) root.refresh()
     }
   }
 
