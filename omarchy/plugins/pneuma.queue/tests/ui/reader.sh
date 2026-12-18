@@ -51,7 +51,7 @@ both fixture_sessions.json fixture_sessions_pneuma.json
 
 log "## 1. unread answers"
 check "the four answers are unread: a dot on each row" "$(dots)" "adipiscing-local ipsum-lane sample-super sit-lane"
-check "FINISHED: unread first, newest answer first" "$(ses 'print(" ".join(d["names"][-2:]))')" "sit-lane adipiscing-local"
+check "FINISHED: unread first, newest answer first" "$(ses 'print(" ".join(d["names"][-4:]))')" "sit-lane adipiscing-local amet-lane consectetur-local"
 pick demo-lane-b
 n=$(grep -c . $S/fake/gets.log)
 $H/key.sh -k Return; sleep 1
@@ -82,7 +82,7 @@ check "y puts the whole text on the clipboard" "$(same $S/fake $KSIT $W/clip.txt
 check "  and leaves nothing selected" "$(rd 'print(repr(d["selected"]))')" "''"
 esc; sleep 0.3
 check "Esc: the reader closed, its text dropped, the same row selected, the panel open" "$(rd 'print(d["open"], repr(d["text"]))') $(selname) $(st opened)" "False '' sit-lane True"
-check "its dot is gone; FINISHED now has the unread one first" "$(dots) | $(ses 'print(" ".join(d["names"][-2:]))')" "adipiscing-local ipsum-lane sample-super | adipiscing-local sit-lane"
+check "its dot is gone; FINISHED now has the unread one first" "$(dots) | $(ses 'print(" ".join(d["names"][-4:]))')" "adipiscing-local ipsum-lane sample-super | adipiscing-local sit-lane amet-lane consectetur-local"
 
 log "## 3. a 64 KiB answer"
 pick ipsum-lane

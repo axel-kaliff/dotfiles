@@ -56,8 +56,7 @@ check "the bar's tooltip says so" "$(tip)" "4 decisions waiting · 3 sessions ne
 $H/shot.sh S1-sessions 990x720+935+30 >/dev/null
 
 log "## 3. the selected session's detail"
-k j; k j
-check "j j: demo-lane-b" "$(ses 'print([r["texts"][0] for r in d["rows"] if r["selected"]])')" "['demo-lane-b']"
+check "the first: demo-lane-b" "$(ses 'print([r["texts"][0] for r in d["rows"] if r["selected"]])')" "['demo-lane-b']"
 check "its state, prompt kind, start and context" "$(like 'BLOCKED [0-9]+m' "$(text 'BLOCKED ')") $(shown 'input needed') $(shown 'started 3h ago') $(shown 'context 96k')" "yes shown shown shown"
 check "what it waits for, as written" "$(shown 'Waiting for: Which colour should the sample plot use?')" shown
 check "role, host and id beside its name" "$(shown 'lane  ·  r2d2  ·  00000002')" shown
@@ -96,7 +95,7 @@ check "back: none does" "$(ses 's=[r["texts"] for r in d["rows"] if r["key"].sta
 log "## 6. a dashboard that could not list its sessions"
 python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); d["sessionsError"]="claude agents failed"; json.dump(d, open(sys.argv[2], "w"))' $S/fake/fixture_sessions.json $S/fake/fixture_sessions_err.json
 both fixture_sessions_err.json fixture_sessions_pneuma.json
-check "the tab's count is marked" "$(shown "$([[ $(eva) == True ]] && echo 05 || echo 5) !")" shown
+check "the tab's count is marked" "$(shown "$([[ $(eva) == True ]] && echo 03 || echo 3) !")" shown
 check "the bottom line says why, the rows stay" "$(shown 'r2d2: sessions not listed (claude agents failed); these are the last listed') $(ses 'print(len(d["names"]))')" "shown 9"
 
 log "## 7. no session on either host"
