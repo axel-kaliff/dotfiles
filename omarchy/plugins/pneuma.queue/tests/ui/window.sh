@@ -878,6 +878,28 @@ if want blocked-lane-needs-you; then
   check "blocked-lane-needs-you: so in the panel" "$b" "c5-lane-failed FINISHED FAILED | c5-lane-blocked NEEDS YOU BLOCKED 5"
 fi
 
+if want asks-shots; then
+  # The asks section: wide with an answer rendered and the field addressed; in a half-width tile the list, an answer and the field; the panel's tab.
+  afix; toasks; wv $H/ipc.sh askSelect r2d2/q1 >/dev/null; log "    shot $($H/shot.sh asks-wide)"
+  wk -k Return; waitask; sleep 0.5; log "    shot $($H/shot.sh asks-reader)"
+  wk -k Escape; wv $H/ipc.sh askSelect q3 >/dev/null; wk f; wk 'check it'; sleep 0.3; log "    shot $($H/shot.sh asks-field)"
+  wk -k Escape; tile; log "    shot $($H/shot.sh asks-narrow-list)"
+  wv $H/ipc.sh askSelect q1 >/dev/null; wk -k Return; waitask; sleep 0.5; log "    shot $($H/shot.sh asks-narrow-reader)"
+  wk -k Escape; wk f; sleep 0.3; log "    shot $($H/shot.sh asks-narrow-field)"
+  c=$(wv clipped); wk -k Escape; undecoy; shut
+  openp; k l; k l; sleep 0.5; log "    shot $($H/shot.sh asks-panel)"; $H/ipc.sh close
+  check "asks-shots: seven shots taken, nothing cut in the narrow field" "$(find "$W/shots" -name '*asks-*.png' | grep -c .) $c" "7 []"
+fi
+
+if want needs-you-shots; then
+  # NEEDS YOU with both hosts' sessions: the window wide and in a half-width tile, and the panel's tab.
+  mode ok; pmode ok; load fixture_sessions.json; pload fixture_sessions_pneuma.json; $H/ipc.sh refresh; sleep 2
+  fresh; wk l; sleep 0.5; log "    shot $($H/shot.sh needs-you-wide)"
+  tile; log "    shot $($H/shot.sh needs-you-narrow)"; undecoy; shut
+  openps; sleep 0.5; log "    shot $($H/shot.sh needs-you-panel)"; $H/ipc.sh close
+  check "needs-you-shots: three shots taken" "$(find "$W/shots" -name '*needs-you-*.png' | grep -c .)" 3
+fi
+
 shut
 check "harness log has no QML warnings" "$(qlog | grep -c .)" 0
 log "## end of queue window: $(sed -n "$(grep -n "^## Queue window" $R | tail -1 | cut -d: -f1),\$p" $R | grep -c '^  PASS ') PASS, $(sed -n "$(grep -n "^## Queue window" $R | tail -1 | cut -d: -f1),\$p" $R | grep -c '^  FAIL ') FAIL"
