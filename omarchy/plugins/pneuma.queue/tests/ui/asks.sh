@@ -360,7 +360,7 @@ waitfor "" st note
 k n; $H/key.sh 'Never arrived'; refake stop pneuma; pmark; $H/key.sh -k Return; settle
 check "unsent: no connection: the field keeps the text, the status says Checking delivery" \
   "$(asks_posted) [$(field)] $(text 'Checking delivery')" "0 [Never arrived] Checking delivery: Never arrived · each good poll of pneuma asks with the same request id"
-esc; refake fixture_asks.json pneuma; $H/ipc.sh refresh; waitfor False hst pneuma stale
+refake fixture_asks.json pneuma; $H/ipc.sh refresh; waitfor False hst pneuma stale
 for _ in $(seq 80); do [[ $(st note) == "pneuma got the ask"* ]] && break; sleep 0.25; done
 check "  pneuma back: its first good poll sends it, once, with its request id; the field emptied" \
   "$(st note) [$(field)] $(asks_posted) $(bodies)" 'pneuma got the ask: q6 [] 1 {"text":"Never arrived","request":"<32 hex>"}'

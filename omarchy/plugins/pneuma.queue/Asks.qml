@@ -360,6 +360,7 @@ Item {
       border.color: field.activeFocus ? root.ink.focus : root.ink.alpha(root.ink.border, 0.9)
       FontMetrics { id: fieldMetrics; font: field.font }
       QQC.ScrollView {
+        id: scroller
         anchors.fill: parent
         QQC.TextArea {
           id: field
@@ -391,8 +392,9 @@ Item {
           Keys.onTabPressed: function (event) { event.accepted = true }
           Keys.onBacktabPressed: function (event) { event.accepted = true }
           // Disabled under the user's typing (pneuma went stale): the keys go back
-          // to the view, locked, so the rest of the sentence acts on nothing.
-          onEnabledChanged: if (!enabled && focus) { root.cardView.focusKeys(); root.guard.lost = true }
+          // to the view, locked, so the rest of the sentence acts on nothing. The
+          // field keeps its focus in the scroller, a focus scope, once the keys go back.
+          onEnabledChanged: if (!enabled && focus && scroller.focus) { root.cardView.focusKeys(); root.guard.lost = true }
         }
       }
       // The frame names, in full, the orchestrator the field's asks go to.
