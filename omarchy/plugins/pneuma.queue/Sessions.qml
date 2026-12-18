@@ -383,11 +383,11 @@ Item {
   // top and the end, y copies the whole text as written, R (markdown) shows
   // it as written or rendered. The narrow list takes none.
   // o: the drop-down terminal on the selected session's tab; whether there was one.
-  // Not on a done or stopped session: the board would resume it (claude attach).
+  // Not on a done, stopped or failed session: the board would resume it (claude attach).
   function terminal() {
     var s = chosen()
     if (s === null) return false
-    if (s.state === "done" || s.state === "stopped") { cardView.say(label(s) + " is not running; o opens only a running session"); return false }
+    if (s.state === "done" || s.state === "stopped" || s.state === "failed") { cardView.say(label(s) + " is not running; o opens only a running session"); return false }
     queueOf(s).terminal(s.id, label(s))
     return true
   }
@@ -1143,7 +1143,7 @@ Item {
     rightPadding: Style.space(16)
     bottomPadding: Style.space(10)
     spacing: Style.space(4)
-    visible: root.quota.length > 0 || root.listErrors !== ""
+    visible: root.quota.length > 0 || root.listErrors !== "" || stripNote.text !== ""
 
     Rectangle {
       width: parent.width - Style.space(32)
@@ -1163,6 +1163,19 @@ Item {
       textFormat: Text.PlainText
       elide: Text.ElideRight
       color: root.ink.soapstone
+      font.family: root.ink.serif
+      font.pixelSize: Style.font.caption
+    }
+    // The panel's notice (say) while the reader or the narrow list hides the detail that shows it.
+    Text {
+      id: stripNote
+      objectName: "sessionNote"
+      visible: text !== ""
+      width: parent.width - Style.space(32)
+      text: detail.visible ? "" : root.cardView.note
+      textFormat: Text.PlainText
+      wrapMode: Text.Wrap
+      color: root.ink.muted
       font.family: root.ink.serif
       font.pixelSize: Style.font.caption
     }

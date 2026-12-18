@@ -837,15 +837,22 @@ if want terminal-args; then
 fi
 
 if want o-refused-not-running; then
-  # sample-cold stopped, sample-warm done: the board's attach would resume either.
-  python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); [s.update(state={"sample-cold": "stopped", "sample-warm": "done"}[s["name"]]) for s in d["sessions"] if s["name"] in ("sample-cold", "sample-warm")]; json.dump(d, open(sys.argv[2], "w"))' $S/fake/fixture_send.json $S/fake/fixture_send_ended.json
+  # sample-cold stopped, sample-warm done, sample-new a failed lane: the board's attach would resume each.
+  python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); to={"sample-cold": {"state": "stopped"}, "sample-warm": {"state": "done"}, "sample-new": {"state": "failed", "role": "lane"}}; [s.update(to[s["name"]]) for s in d["sessions"] if s["name"] in to]; json.dump(d, open(sys.argv[2], "w"))' $S/fake/fixture_send.json $S/fake/fixture_send_ended.json
   sfix fixture_send_ended.json; fresh; wk l; n=$(tlines)
   wv ssel r2d2/$KCOLD; wk o; sleep 0.8; a="$(tsince "$n" | grep -c .) [$(wv st note)]"
   wv ssel r2d2/$KWARM; wk o; sleep 0.8; a="$a $(tsince "$n" | grep -c .) [$(wv st note)]"
+  wv ssel r2d2/00000000-0000-4000-8000-0000000000cb; wk o; sleep 0.8; a="$a $(tsince "$n" | grep -c .) [$(wv st note)]"
   wv ssel pneuma/$KLOCAL; wk o; sleep 0.8; a="$a | $(tsince "$n")$(wj 'd["visible"]')"; shut
   openps; ssel r2d2/$KCOLD; n=$(tlines); k o; sleep 0.8; b="$(tsince "$n" | grep -c .) $(st opened) [$(st note)]"; $H/ipc.sh close
-  check "o-refused-not-running: o on a stopped or a done session raises no terminal and says why; on a running one it still does" \
-    "$a" "0 [sample-cold is not running; o opens only a running session] 0 [sample-warm is not running; o opens only a running session] | agents-dropdown[show] agent-board[open][pneuma/000000cf][sample-local] True"
+  # Where the reader or the narrow list hides the detail, the bottom strip shows why; beside the detail, only the detail does.
+  fresh; wk l; wv ssel r2d2/$KWARM; wk -k Return; waitread; wk o; sleep 0.3; c="$(spane) [$(wv $H/ipc.sh sessionPanes | jq -r .note)]"
+  wk -k Escape; c="$c $(spane) [$(wv $H/ipc.sh sessionPanes | jq -r .note)]"
+  fresh; tile; wk l; wv ssel r2d2/$KCOLD; wk o; sleep 0.3; c="$c $(spane) [$(wv $H/ipc.sh sessionPanes | jq -r .note)]"; undecoy
+  check "o-refused-not-running: o refused in the reader or the narrow list says why in the bottom strip" \
+    "$c" "reader [sample-warm is not running; o opens only a running session] both [] list [sample-cold is not running; o opens only a running session]"
+  check "o-refused-not-running: o on a stopped, a done or a failed session raises no terminal and says why; on a running one it still does" \
+    "$a" "0 [sample-cold is not running; o opens only a running session] 0 [sample-warm is not running; o opens only a running session] 0 [sample-new is not running; o opens only a running session] | agents-dropdown[show] agent-board[open][pneuma/000000cf][sample-local] True"
   check "o-refused-not-running: so in the panel, which stays open" "$b" "0 True [sample-cold is not running; o opens only a running session]"
 fi
 

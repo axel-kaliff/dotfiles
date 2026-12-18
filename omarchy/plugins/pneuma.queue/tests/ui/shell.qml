@@ -659,7 +659,8 @@ ShellRoot {
     }
     // The view whose message field holds the selected session, "" when none or this one.
     function sessionHolder(): string { var v = shell.sessionsView(); return v && v.heldElsewhere ? v.holder.viewName() : "" }
-    // The sessions' panes shown: the list's and the detail's widths (0 when hidden), the reader open, the width.
+    // The sessions' panes shown: the list's and the detail's widths (0 when hidden), the reader open, the width,
+    // and the notice the bottom strip shows ("" for none).
     function sessionPanes(): string {
       var v = shell.sessionsView()
       if (!v) return "{}"
@@ -672,9 +673,10 @@ ShellRoot {
           for (var i = 0; i < kids.length; i++) walk(kids[i])
         }
         walk(v)
-        return found ? Math.round(found.width) : 0
+        return found
       }
-      return JSON.stringify({ list: shown("sessionList"), detail: shown("sessionDetail"), reader: v.reading !== null, width: Math.round(v.width) })
+      var l = shown("sessionList"), d = shown("sessionDetail"), n = shown("sessionNote")
+      return JSON.stringify({ list: l ? Math.round(l.width) : 0, detail: d ? Math.round(d.width) : 0, reader: v.reading !== null, width: Math.round(v.width), note: n ? n.text : "" })
     }
     // The reader's text as shown (a markdown answer's `text` is Qt's markdown of it, not what shows).
     function readerShown(): string { var e = shell.answerEdit(); return e ? e.getText(0, e.length) : "" }
