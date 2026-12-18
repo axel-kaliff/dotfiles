@@ -64,6 +64,30 @@ Item {
     commit()
   }
 
+  // Hyprland 0.56 segfaults capturing a window whose monitor has gone (upstream
+  // #16373), and a pinned window keeps the monitor an unplug took from it, IPC
+  // monitor -1, even once that output is back: such a window is never captured.
+  // The IPC view is only as fresh as its last refresh, so a monitor change asks
+  // for it again and holds every capture until the answer has had time to land.
+  function capturable(toplevel) {
+    var hypr = Hyprland.toplevels.values.find(function (t) { return t.wayland === toplevel })
+    return !monitorChange.running && !(hypr && hypr.lastIpcObject.monitor === -1)
+  }
+
+  Timer {
+    id: monitorChange
+    interval: 1000
+  }
+
+  Connections {
+    target: Hyprland
+    function onRawEvent(event) {
+      if (String(event.name).indexOf("monitor") !== 0) return
+      Hyprland.refreshToplevels()
+      monitorChange.restart()
+    }
+  }
+
   Connections {
     target: ToplevelManager
     function onActiveToplevelChanged() { root.noteActivated(ToplevelManager.activeToplevel) }
@@ -199,7 +223,7 @@ Item {
 
               toplevel: modelData
               selected: root.firstCard + index === root.index
-              capturing: panel.visible
+              capturing: panel.visible && root.capturable(modelData)
               onChosen: root.choose(root.firstCard + index)
             }
           }
