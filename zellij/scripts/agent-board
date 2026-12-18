@@ -1,13 +1,13 @@
 #!/bin/bash
-# Agent board: every live Claude agent session on r2d2 (super-O > sub-O > worker,
-# from `hq tree`) and on this machine, as one fzf tree. Runs in a zellij pane.
+# Agent board: every live Claude agent session on r2d2 and on this machine (super-O >
+# sub-O > worker, from each host's `hq tree`), as one fzf tree. Runs in a zellij pane.
 #   agent-board                      the board (inside zellij only)
 #   agent-board fetch                one refresh into the cache
 #   agent-board rows [--needs]       fzf rows from the cache
 #   agent-board header               summary and status lines from the cache
 #   agent-board preview <key> [title]  detail (or panel title) for one row from the cache
 #   agent-board open <key> <name>    focus or create the tab in session `agents` (a client must be attached)
-# The hq token is read on r2d2 and never crosses the wire.
+# Each host's hq token is read on that host and never crosses the wire.
 # shellcheck disable=SC2016  # jq programs are single-quoted on purpose
 set -euo pipefail
 
@@ -28,7 +28,7 @@ def wrapw($n): split("\n")[] | reduce split(" ")[] as $w ({l: [], c: ""};
 def secs: if (.since // "") == "" then null else now - (.since | sub("\\.[0-9]+"; "") | fromdateiso8601) end;
 def needs: .state | IN("needs", "failed");
 # A session waiting over a day is old: dimmed, counted apart, skipped by tab.
-def old: needs and .host == "r2d2" and ((secs // 0) > 86400);
+def old: needs and .role != "local" and ((secs // 0) > 86400);
 def d($c): if old then "2;" + $c else $c end;
 def mk($s): {needs: "●", failed: "✖", working: "◐", idle: "○", stale: "–"}[$s];
 def word: {needs: " NEEDS ", failed: " FAILED ", working: "working", idle: "idle", stale: "stale"}[.state];
@@ -37,7 +37,7 @@ def markc: d({needs: "1;93", failed: "1;91", working: "32", idle: "2", stale: "2
 def namec: d({needs: "1;93", failed: "1;91", working: "0", idle: "0", stale: "2"}[.state]);
 def role: {super: {w: "SUPER", g: "\uf005", c: "1;34", wc: "1;34"}, sub: {w: "SUB", g: "\uf0e8", c: "34", wc: "1;34"},
   worker: {w: "WORK", g: "\uf013", c: "39", wc: "2"}, local: {w: "LOCAL", g: "\uf120", c: "36", wc: "2"}}[.role];
-def group: if .host == "pneuma" then "pneuma" elif .tree then "r2d2" else "Waiting over a day, or stale" end;
+def group: if .tree or .role == "local" then .host else "Waiting over a day, or stale" end;
 def ago: secs | if . == null then "" elif . < 60 then "\(floor)s" elif . < 3600 then "\(. / 60 | floor)m"
     elif . < 86400 then "\(. / 3600 | floor)h" else "\(. / 86400 | floor)d" end;
 def cpaint: . as $x | .t | paint($x.c);
@@ -76,16 +76,19 @@ show_pane() {
   "$HOME/.config/hypr/bin/agents-dropdown" hide
 }
 
+# A host's hq tree, sessions and panes, read on that host: over ssh on r2d2, under local bash here.
 remote() {
-  timeout 20 ssh -o BatchMode=yes -o ConnectTimeout=5 r2d2 bash -s <<REMOTE
+  local port=8765 run=(ssh -o BatchMode=yes -o ConnectTimeout=5 r2d2)
+  if [[ $1 == pneuma ]]; then port=8766 run=(); fi
+  timeout 20 "${run[@]}" bash -s <<REMOTE
 export PATH=$REMOTE_PATH
 set -o pipefail
 $(declare -f panes)
-tree=\$(hq tree)
-agents=\$(timeout 10 claude agents --json)
+tree=\$(hq tree) || exit
+agents=\$(timeout 10 claude agents --json | sed -n '/^\[/,\$p')
 panes=\$(panes <<<"\$agents")
 printf 'Authorization: Bearer %s' "\$(cat ~/.local/state/hq-dash/token)" |
-  curl -fsS -m 5 -H @- http://127.0.0.1:8765/api/snapshot |
+  curl -fsS -m 5 -H @- http://127.0.0.1:$port/api/snapshot |
   jq -c --arg tree "\$tree" --argjson panes "\$panes" --argjson agents "\$agents" '(\$tree | [scan("\\\\(([0-9a-f]{8})\\\\)") | .[0]]) as \$ids
     | {tree: \$tree, panes: \$panes,
        agents: [\$agents[] | {id: (.id // .sessionId[0:8]), name, cwd, startedAt, status, state, waitingFor}], sessions: [.sessions[]
@@ -108,28 +111,31 @@ local_json() {
     | ($panes[.sessionId[0:8]] // {}) as $p | (.id // .sessionId[0:8]) as $id
     | {key: (if .id then "pneuma/\(.id)" elif $p.zsession then "pneuma/\($p.zsession)/\($p.pane)" else "gone/\($id)" end),
        host: "pneuma", id: $id, name: (.name // $id), role: "local", cwd, since: (.startedAt / 1000 | todate),
-       state: (if .waitingFor or .status == "blocked" then "needs" elif .status == "busy" then "working" else "idle" end),
+       state: (if .waitingFor or .status == "blocked" or .state == "blocked" then "needs" elif .status == "busy" then "working" else "idle" end),
        waiting: (.waitingFor // "" | if type == "string" then . else tojson end)} + $p]' <<<"$agents"
 }
 
 # Join the tree to the snapshot by short id. The role comes from the tree: line 0 is
 # the super-O, a child marked `alive` is a sub-O, any other child is a worker, and an
 # `exited` parent (no id) is a stale row that keeps its children. Every other live
-# session follows, lanes under the orchestrator whose folder they run in.
+# session follows, lanes under the orchestrator whose folder they run in. On pneuma a
+# live session keeps its local row's key, and one hq does not list stays a local row.
 BUILD='
 def board: {prompt: "needs", input: "needs", failed: "failed", working: "working", idle: "idle", stale: "stale"}[.];
 def parse: capture("^(?<ind> *)(?<name>.*) \\((?<id>[0-9a-f]{8})\\)(?: (?<st>[a-z]+))?$")
   // capture("^(?<ind> *)(?<name>.*) (?<st>exited)$");
+def build($host; $r; $l): ($l | INDEX(.id)) as $lk | def rowkey($id): $lk[$id].key // "\($host)/\($id)";
 ($r[0].tree | split("\n") | map(select(length > 0))) as $lines
 | ($lines[0] | ltrimstr("super-O: ")) as $head
 | ([(if $head == "none alive" then empty else $head | parse | . + {depth: 0} end)]
-   + [$lines[1:][] | parse | . + {depth: (.ind | length / 2)}]
-   | to_entries | map(.value + {i: .key, key: (if .value.id then "r2d2/\(.value.id)" else "gone/\(.key)" end)})) as $t
+   + [$lines[1:][] | parse | select(.id == null or .id != ([$head | parse | .id][0])) | . + {depth: (.ind | length / 2)}]
+   | to_entries | map(.value + {i: .key, key: (if .value.id then rowkey(.value.id)
+       else "gone/\(if $host == "r2d2" then "" else "\($host)/" end)\(.key)" end)})) as $t
 | ($r[0].sessions | INDEX(.shortId)) as $s
 | def rec: {id: .shortId, name, since, cwd, branch, waiting, lastText, lastTool: .lastTool.name, lastTarget: .lastTool.target};
   [range(0; $t | length) as $i | $t[$i] as $n | ($s[$n.id // ""] // {}) as $x
    | ([range(0; $i) | select($t[.].depth == $n.depth - 1)] | last) as $p
-   | {key: $n.key, host: "r2d2", tree: true}
+   | {key: $n.key, host: $host, tree: true}
      + ($r[0].panes[$n.id // ""] // {}) + ($x | rec | with_entries(select(.value != null))) + {id: $n.id, name: $n.name,
       role: (if $n.depth == 0 then "super" elif $n.st == "alive" or ($n.id | not) then "sub" else "worker" end),
       parent: (if $p == null then null else $t[$p].key end),
@@ -137,9 +143,9 @@ def parse: capture("^(?<ind> *)(?<name>.*) \\((?<id>[0-9a-f]{8})\\)(?: (?<st>[a-
               // (if $n.st == "busy" then "working" else "idle" end))
               | if . == "idle" and $r[0].panes[$n.id // ""].busy then "working" else . end end)}]
 + (($r[0].agents // [] | INDEX(.id)) as $a
-   | [(($a | keys) + [$r[0].sessions[] | select(.state | IN("prompt", "input", "failed")) | .shortId] | unique) - ($t | map(.id // ""))
+   | [(($a | keys) + [$r[0].sessions[] | select(.state | IN("prompt", "input", "failed")) | .shortId] | unique) - ($t | map(.id // "")) - ($l | map(.id))
    | .[] | . as $id | ($s[$id] // {}) as $x | ($a[$id] // {}) as $g
-   | {key: "r2d2/\($id)", host: "r2d2", parent: null}
+   | {key: rowkey($id), host: $host, parent: null}
      + ($x | rec | with_entries(select(.value != null)))
      + {id: $id, name: ($x.name // $g.name), cwd: ($x.cwd // $g.cwd),
         since: ($x.since // (if $g.startedAt then $g.startedAt / 1000 | todate else null end)),
@@ -154,8 +160,8 @@ def parse: capture("^(?<ind> *)(?<name>.*) \\((?<id>[0-9a-f]{8})\\)(?: (?<st>[a-
    | . as $n | map(. as $x | .parent = (if $x.tree and $x.role == "worker" and $x.orch
        then ([$n[] | select(.tree and .role == "sub" and .name == $x.orch)][0].key // null) else null end))
    | . as $n | [($n | map(select(.tree and .parent == null)) | sort_by(.role != "sub"))[] | ., (.key as $p | $n[] | select(.parent == $p))]
-     + [$n[] | select(.tree | not)])
-+ $l[0]'
+     + [$n[] | select(.tree | not)]);
+build("r2d2"; $r; []) + (build("pneuma"; $p; $l[0]) as $b | $b + [$l[0][] | select(.id | IN($b[].id) | not)])'
 
 ROWS='
 . as $all | INDEX(.key) as $by
@@ -218,14 +224,16 @@ needs_flag() { [[ -e $C/needs ]] && echo --needs || true; }
 case ${1:-} in
 fetch)
   mkdir -p "$C"
-  remote >"$C/r2d2.new" 2>"$C/status.new" &
+  remote r2d2 >"$C/r2d2.new" 2>"$C/status.new" &
   remote_pid=$!
   local_json >"$C/local.json"
+  # Without its hq (dashboard down, hq broken) pneuma's sessions show as local rows only.
+  remote pneuma >"$C/pneuma.json" 2>/dev/null || echo '{"tree":"super-O: none alive","sessions":[]}' >"$C/pneuma.json"
   if wait "$remote_pid"; then mv "$C/r2d2.new" "$C/r2d2.json"; echo ok >"$C/status"
   else tr '\n' ' ' <"$C/status.new" >"$C/status"; fi
   [[ -f $C/r2d2.json ]] || echo '{"tree":"","sessions":[]}' >"$C/r2d2.json.empty"
   jq -n --slurpfile r "$( [[ -f $C/r2d2.json ]] && echo "$C/r2d2.json" || echo "$C/r2d2.json.empty")" \
-    --slurpfile l "$C/local.json" "$LIB $BUILD" >"$C/sessions.tmp"
+    --slurpfile p "$C/pneuma.json" --slurpfile l "$C/local.json" "$LIB $BUILD" >"$C/sessions.tmp"
   mv "$C/sessions.tmp" "$C/sessions.json"
   ;;
 rows) jq -r --argjson needs "$([[ ${2:-} == --needs ]] && echo true || echo false)" "$LIB $ROWS" "$C/sessions.json" ;;
