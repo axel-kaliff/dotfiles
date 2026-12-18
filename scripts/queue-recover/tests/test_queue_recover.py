@@ -101,6 +101,7 @@ class Recovery(unittest.TestCase):
     """A nested Hyprland named as the desktop, a dashboard on a test store and token, a watcher."""
 
     safe = False
+    more_names = ""  # more lines of the user manager's environment
 
     def setUp(self) -> None:
         if not PARENT:
@@ -114,7 +115,7 @@ class Recovery(unittest.TestCase):
         (self.omarchy / "shell/shell.qml").write_text(SHELL)
         bin_dir = self.root / "bin"
         bin_dir.mkdir()
-        manager = f"HYPRLAND_INSTANCE_SIGNATURE={self.sig}\nOMARCHY_PATH={self.omarchy}\n"
+        manager = f"HYPRLAND_INSTANCE_SIGNATURE={self.sig}\nOMARCHY_PATH={self.omarchy}\n{self.more_names}"
         (bin_dir / "systemctl").write_text(
             '#!/bin/sh\ncase "$*" in\n'
             f'"--user show-environment") printf %s {shlex.quote(manager)} ;;\n'
@@ -408,6 +409,15 @@ class Window(Recovery):
         wait_for("the window to leave the page", lambda: self.window_titles() == ["Queue recovery"], 10)
         self.dashboard(self.root / "state/hq-dash/queue", self.server.server_port)
         self.wait_signed_in(3)
+
+
+class ManagerNames(Recovery):
+    safe = True
+    more_names = "NOTE=a\N{LINE SEPARATOR}b\n"
+
+    def test_watcher_reads_a_manager_name_whose_value_holds_a_line_separator(self) -> None:
+        self.watcher.tick()
+        self.assertEqual(len(open_titles()), 3)
 
 
 class Shell(Recovery):

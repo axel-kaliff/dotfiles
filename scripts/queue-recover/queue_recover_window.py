@@ -3,8 +3,8 @@
 It reads the dashboard token from the file hq dash serve keeps it in and hands it to the page in memory only: a
 script WebKit runs before the page's own sets it in the page's sessionStorage, where queue.js reads it. The token is
 in no address, argument, environment or file of this window, and the web context is ephemeral. The page sends the
-token with every poll, so the window shows it only while this user's own process alone listens on the port, checked
-each second, and shows a blank page otherwise; after a failed load it tries again.
+token with every poll, so the window shows it only while this user's own process alone listens on the port, and a
+blank page within 0.1 s of that changing; after a failed load it tries again.
 """
 
 import json
@@ -72,7 +72,7 @@ def main() -> None:
                 view.load_uri("about:blank")
         elif view.get_uri() != page:
             view.load_uri(page)
-        return True  # GLib calls it again in 1 s
+        return True  # GLib calls it again in 0.1 s
 
     def failed(_view: object, _event: object, uri: str, _error: object) -> bool:
         if uri == page:
@@ -81,7 +81,7 @@ def main() -> None:
 
     view.connect("load-failed", failed)
     tend()
-    GLib.timeout_add_seconds(1, tend)
+    GLib.timeout_add(100, tend)
     window.show_all()
     Gtk.main()
 

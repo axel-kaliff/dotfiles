@@ -48,7 +48,8 @@ class Card(NamedTuple):
 
 def desktop() -> Desktop | None:
     """Return the Hyprland the user manager names, if it runs."""
-    names = dict(line.split("=", 1) for line in run("systemctl", "--user", "show-environment").stdout.splitlines())
+    shown = run("systemctl", "--user", "show-environment").stdout
+    names = dict(line.split("=", 1) for line in shown.split("\n") if line)  # a value may hold U+2028: see tick()
     sig = names.get("HYPRLAND_INSTANCE_SIGNATURE")
     if sig is None:  # no Hyprland has named itself to the user manager since boot
         return None
