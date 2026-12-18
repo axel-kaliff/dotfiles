@@ -330,17 +330,23 @@ toasks; k n; clearfield; esc
 log "## 9. a post that times out, a post that never arrives: Checking delivery, a retry with the same request id"
 k n; $H/key.sh 'Lost reply'; pmode lost-ask; pmark; $H/key.sh -k Return; sleep 1; pmode get-fail
 for _ in $(seq 120); do [[ -z $(hst pneuma asking) ]] && break; sleep 0.25; done
+# The retry starts within the second after the post settled, in which a key counts as typed on, and
+# lands 5 s later (slow-post): that second ends while it is in flight.
+pmode slow-post; $H/ipc.sh refresh
 check "ask-checking-delivery: no reply in 20 s: the field keeps the text, the status says Checking delivery" \
   "[$(field)] $(text 'Checking delivery')" "[Lost reply] Checking delivery: Lost reply · each good poll of pneuma asks with the same request id"
-pmode ok; $H/ipc.sh refresh
 for _ in $(seq 60); do [[ $(st note) == "pneuma got the ask"* ]] && break; sleep 0.25; done
 check "  the next good poll retries it: the first ask's id, the field emptied, says so" "[$(field)] $(st note)" "[] pneuma got the ask: q6"
-sleep 11
+pmode ok; sleep 11
 check "  one ask so titled; two POSTs, one request id" \
   "$(av 'print(sum(1 for r in d["rows"] if r["texts"][0] == "Lost reply"))') $(asks_posted) $(requests | wc -w)" "1 2 1"
+k n
+check "retry-keys: the retry landed: a key acts again, n gives the field the keys" "$(keys) $(st lost)" "field False"
 # Every ask's reply lost (lose-reply), each retry's too: pneuma stays listed and the field usable, the ask in doubt.
-k n; $H/key.sh 'Doubtful'; pmode lose-reply; pmark; $H/key.sh -k Return
+$H/key.sh 'Doubtful'; pmode lose-reply; pmark; $H/key.sh -k Return
 for _ in $(seq 40); do [[ $(text 'Checking delivery') == Checking* ]] && break; sleep 0.25; done
+# The second after the post, and after a poll's retry landing in it, a key is the rest of the sentence.
+sleep 2.5
 k n; $H/key.sh -k Return; sleep 0.5
 check "send-gate-unsure: Return meanwhile sends nothing, says why" "$(text 'Checking delivery of')" "Checking delivery of the last ask to pneuma; Return sends once it is settled"
 esc; $H/ipc.sh askSelect q1 >/dev/null; sleep 0.5; k r; k r; sleep 0.5
