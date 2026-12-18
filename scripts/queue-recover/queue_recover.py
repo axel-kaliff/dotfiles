@@ -1,7 +1,7 @@
 """Queue recovery watcher (card u106 A).
 
 Every few seconds it looks at the desktop the user manager names. When Hyprland runs its Safe Mode config, or the
-Omarchy shell has not answered for two minutes, it stages the recovery actions as command cards in hq's queue and
+Omarchy shell has not answered for 150 s, it stages the recovery actions as command cards in hq's queue and
 opens the queue recovery window. It runs none of them: each is a card the user approves on the queue page. When an
 action is no longer needed, it closes that action's card if the card is still open; a card that ran is staged again
 while its action is still needed. It reads its cards back from the queue, so a restart stages no second set.
@@ -160,7 +160,8 @@ class Watcher:
 
     def tick(self) -> None:
         found = desktop()
-        rows = [json.loads(line) for line in run("hq", "q", "list").stdout.splitlines()]
+        # One JSON row per "\n": hq prints U+2028 and the like raw (ensure_ascii=False), and splitlines() cuts there.
+        rows = [json.loads(line) for line in run("hq", "q", "list").stdout.split("\n") if line]
         status = {row["id"]: row["status"] for row in rows}
         # The open cards of this watcher, or of one before a restart: taken over while needed, closed when not.
         shown = {

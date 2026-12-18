@@ -25,9 +25,13 @@ import unittest
 from collections.abc import Callable
 from pathlib import Path
 from threading import Thread
+from typing import TYPE_CHECKING
 from unittest import mock
 
 import queue_recover
+
+if TYPE_CHECKING:
+    from http.server import ThreadingHTTPServer
 
 PARENT = os.environ.get("QUEUE_RECOVER_TEST_PARENT", "")
 HQ = Path.home() / ".local/share/r1-harness/hq"
@@ -76,7 +80,7 @@ def titles(sig: str) -> list[str]:
 def listed() -> list[dict[str, str]]:
     """Return the test store's cards, through the real hq CLI."""
     out = subprocess.run(["hq", "q", "list"], capture_output=True, text=True, timeout=30, check=True).stdout
-    return [json.loads(line) for line in out.splitlines()]
+    return [json.loads(line) for line in out.split("\n") if line]
 
 
 def open_titles() -> list[str]:
@@ -123,7 +127,7 @@ class Recovery(unittest.TestCase):
         state.mkdir(parents=True, mode=0o700)
         (state / "token").write_text(self.token + "\n")
         (state / "token").chmod(0o600)
-        port = self.dashboard(state / "queue")
+        self.server = self.dashboard(state / "queue")
         self.enterContext(
             mock.patch.dict(
                 os.environ,
@@ -133,7 +137,7 @@ class Recovery(unittest.TestCase):
                     "XDG_CONFIG_HOME": str(self.root / "home/.config"),
                     "XDG_CACHE_HOME": str(self.root / "cache"),
                     "XDG_DATA_HOME": str(self.root / "data"),
-                    "QUEUE_RECOVER_PORT": str(port),
+                    "QUEUE_RECOVER_PORT": str(self.server.server_port),
                 },
             )
         )
@@ -184,7 +188,7 @@ class Recovery(unittest.TestCase):
             hyprctl("-i", sig, "dispatch", "hl.dsp.exit()")
         wait_for("the nested Hyprland to exit", lambda: not Path(f"/proc/{pid}").exists())
 
-    def dashboard(self, store: Path, port: int = 0) -> int:
+    def dashboard(self, store: Path, port: int = 0) -> "ThreadingHTTPServer":
         """Serve hq's real /queue page and API from its checkout, on the test store and token."""
         sys.path.insert(0, str(HQ))
         from hq.dash.collect import Collector
@@ -198,7 +202,7 @@ class Recovery(unittest.TestCase):
         self.addCleanup(server.server_close)
         self.addCleanup(thread.join, 5)
         self.addCleanup(server.shutdown)
-        return server.server_port
+        return server
 
     def window_ends(self) -> None:
         """Each window ends with its display."""
@@ -328,6 +332,38 @@ class SafeMode(Recovery):
         )
         self.assertEqual(len(listed()), 4)
 
+    def test_watcher_reads_a_queue_row_whose_output_holds_a_line_separator(self) -> None:
+        from hq.dash import queue
+
+        add = ["hq", "q", "add", "command", "--title", "prints U+2028", "--why", "a test card", "--cwd", str(self.root)]
+        add += ["--risk", "other", "--no-dry", "a test card", r"printf '\342\200\250'"]
+        card_id = subprocess.run(add, capture_output=True, text=True, timeout=30, check=True).stdout.strip()
+        staged = next(row for row in listed() if row["id"] == card_id)
+        self.assertEqual(queue.run(self.root / "state/hq-dash/queue", card_id, staged["sha256"])[0], 202)
+
+        def ran() -> bool:
+            return next(row for row in listed() if row["id"] == card_id)["status"] == "done"
+
+        wait_for("the card to run", ran)
+        self.watcher.tick()
+        self.assertEqual(
+            open_titles(),
+            [
+                f"Recovery: restore the bar on {self.wl}",
+                f"Recovery: load my desktop config on {self.wl}",
+                f"Recovery: end the graphical session on {self.wl}",
+            ],
+        )
+
+    def test_close_leaves_a_card_the_user_rejected_first(self) -> None:
+        from hq.dash import queue
+
+        self.watcher.tick()
+        end = next(row for row in listed() if row["title"].startswith("Recovery: end"))
+        self.assertEqual(queue.reject(self.root / "state/hq-dash/queue", end["id"])[0], 200)
+        queue_recover.close(end["id"])
+        self.assertEqual(next(row for row in listed() if row["id"] == end["id"])["status"], "rejected")
+
 
 class Window(Recovery):
     safe = True
@@ -362,6 +398,15 @@ class Window(Recovery):
         thread.join(5)
         listener.close()
         self.dashboard(self.root / "state/hq-dash/queue", port)
+        self.wait_signed_in(3)
+
+    def test_window_leaves_the_page_while_the_dashboard_is_down_and_signs_in_again(self) -> None:
+        self.watcher.tick()
+        self.wait_signed_in(3)
+        self.server.shutdown()
+        self.server.server_close()
+        wait_for("the window to leave the page", lambda: self.window_titles() == ["Queue recovery"], 10)
+        self.dashboard(self.root / "state/hq-dash/queue", self.server.server_port)
         self.wait_signed_in(3)
 
 

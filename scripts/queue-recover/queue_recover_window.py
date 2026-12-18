@@ -2,8 +2,9 @@
 
 It reads the dashboard token from the file hq dash serve keeps it in and hands it to the page in memory only: a
 script WebKit runs before the page's own sets it in the page's sessionStorage, where queue.js reads it. The token is
-in no address, argument, environment or file of this window, and the web context is ephemeral. The window loads the
-page only while this user's own process listens on the port, and tries again 2 s after a load fails.
+in no address, argument, environment or file of this window, and the web context is ephemeral. The page sends the
+token with every poll, so the window shows it only while this user's own process alone listens on the port, checked
+each second, and shows a blank page otherwise; after a failed load it tries again.
 """
 
 import json
@@ -38,6 +39,7 @@ def main() -> None:
     token = (state / "hq-dash/token").read_text().strip()
     port = int(os.environ.get("QUEUE_RECOVER_PORT", "8766"))
     origin = f"http://127.0.0.1:{port}"
+    page = f"{origin}/queue"
     # WebKit's allow-list patterns cannot name a port (webkit.org/b/112476): the script checks the origin itself.
     script = (
         f"if (location.origin === {json.dumps(origin)}) sessionStorage.setItem('hq-dash-token', {json.dumps(token)});"
@@ -55,23 +57,31 @@ def main() -> None:
     view = WebKit2.WebView(web_context=WebKit2.WebContext.new_ephemeral(), user_content_manager=contents)
     window = Gtk.Window(title=TITLE)
     window.set_default_size(720, 900)
-    view.connect("notify::title", lambda page, _: window.set_title(f"{TITLE} · {page.get_title()}"))
+
+    def titled(*_: object) -> None:
+        shown = view.get_title()  # none on the blank page
+        window.set_title(f"{TITLE} · {shown}" if shown else TITLE)
+
+    view.connect("notify::title", titled)
     window.add(view)
     window.connect("destroy", Gtk.main_quit)
 
-    def load() -> bool:
-        if owned(port):
-            view.load_uri(f"{origin}/queue")
-        else:  # hq-dash is starting, or another user holds its port
-            GLib.timeout_add_seconds(2, load)
-        return False  # GLib calls a timeout again only on True
+    def tend() -> bool:
+        if not owned(port):
+            if view.get_uri() == page:  # hq-dash stopped, or another user holds its port
+                view.load_uri("about:blank")
+        elif view.get_uri() != page:
+            view.load_uri(page)
+        return True  # GLib calls it again in 1 s
 
-    def failed(*_: object) -> bool:
-        GLib.timeout_add_seconds(2, load)
-        return False  # WebKit shows its error page until then
+    def failed(_view: object, _event: object, uri: str, _error: object) -> bool:
+        if uri == page:
+            view.load_uri("about:blank")  # the next tend() loads the page again
+        return True  # no error page
 
     view.connect("load-failed", failed)
-    load()
+    tend()
+    GLib.timeout_add_seconds(1, tend)
     window.show_all()
     Gtk.main()
 
