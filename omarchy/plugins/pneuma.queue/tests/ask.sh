@@ -1,7 +1,8 @@
 #!/bin/bash
 # queue.sh ask, ask <id> and asked <id> against the fake's /api/ask (contract.sh
-# holds the fake to the installed hq): a new ask and its id, the same ask
-# again, one whole record with its answers, and the asks in the poll; the
+# holds the fake to the installed hq): a new ask and its id, a retry with its
+# request id that returns that id, the same ask again, one whole record with its
+# answers, and the asks in the poll with the O's status line; the
 # refusals made here before any request (a bad id, no text, a text or a
 # request over the dashboard's limits, with the numbers) and the server's own
 # (400, 404, 413) with their reasons; the token and the text in no process's
@@ -12,19 +13,28 @@ seed pneuma asks.json
 F=${STORE[pneuma]}
 count() { if [[ -f $1 ]]; then grep -c . "$1"; else echo 0; fi; }
 requests() { echo "$(count "$F/posts.log") posts, $(count "$F/gets.log") gets"; }
-ask() { q pneuma ask <<<"$(jq -cn --arg t "$1" '{text: $t}')"; }
+# ask <text> [<request id>]: a new ask, with a fresh request id unless given.
+ask() { q pneuma ask <<<"$(jq -cn --arg t "$1" --arg r "${2:-$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')}" '{text: $t, request: $r}')"; }
+R1=0123456789abcdef0123456789abcdef
 last() { tail -1 "$F/posts.log" | jq -c '[.path, .status, .body]'; }
 reply() { curl -fsS -m 5 -o /dev/null -G --data-urlencode "id=$1" --data-urlencode "text=$2" "${URL[pneuma]}/ctl/reply"; }
+# status <ask id> <line>: the O's status line, as `hq q status` writes it.
+status() { curl -fsS -m 5 -o /dev/null -G --data-urlencode "id=$1" --data-urlencode "text=$2" "${URL[pneuma]}/ctl/status"; }
 # refusal: queue.sh ask with the caller's stdin, its stderr and exit status.
 refusal() { q pneuma ask 2>&1 >/dev/null; echo "exit $?"; }
 echo "## Asks: queue.sh against the fake (${URL[pneuma]})"
 
 echo "## 1. a new ask, the same ask again, one whole record"
-o=$(ask "Why is the sample plot blue?")
+o=$(ask "Why is the sample plot blue?" "$R1")
 check "ask: exit 0, the next number of the counter cards share (u1 and u2 are cards)" "$? $o" '0 {"id": "q3"}'
-check "  posted to /api/ask: the text alone" "$(last)" '["/api/ask",200,"{\"text\":\"Why is the sample plot blue?\"}"]'
+check "  posted to /api/ask: the text and the request id" "$(last)" "[\"/api/ask\",200,\"{\\\"text\\\":\\\"Why is the sample plot blue?\\\",\\\"request\\\":\\\"$R1\\\"}\"]"
+o=$(ask "Why is the sample plot blue?" "$R1")
+check "the same ask sent again with its request id (a retry): exit 0, the first ask's id" "$? $o" '0 {"id": "q3"}'
 o=$(q pneuma poll)
-check "poll: the ask's row" "$(jq -c '[.asks[] | {id, title, answered, answers}]' <<<"$o")" '[{"id":"q3","title":"Why is the sample plot blue?","answered":"","answers":0}]'
+check "poll: one row for the ask and its retry, no status line yet" "$(jq -c '[.asks[] | {id, title, answered, answers, status}]' <<<"$o")" \
+  '[{"id":"q3","title":"Why is the sample plot blue?","answered":"","answers":0,"status":""}]'
+status q3 'waits for <b>u106</b> & $(id)'
+check "  the O's status line, as written" "$(q pneuma poll | jq -r '.asks[0].status')" 'waits for <b>u106</b> & $(id)'
 check "  no card for it: the open cards are the cards alone" "$(jq -c '[.open[].id]' <<<"$o")" '["u1"]'
 o=$(q pneuma ask q3)
 check "ask q3: exit 0, the same id" "$? $o" '0 {"id": "q3"}'
@@ -53,16 +63,20 @@ q pneuma asked >/dev/null 2>&1
 check "asked with no id: exit 12" "$?" 12
 check "ask with no input: exit 12" "$(refusal </dev/null)" $'bad ask input\nexit 12'
 check "ask with input that is not JSON: exit 12" "$(refusal <<<'Why is the plot blue?')" $'bad ask input\nexit 12'
-check "ask with a text that is not a string: exit 12" "$(refusal <<<'{"text":1}')" $'bad ask input\nexit 12'
-check "ask with an empty text: exit 12" "$(refusal <<<'{"text":""}')" $'an ask needs text\nexit 12'
-check "ask with only spaces, a tab and a newline: exit 12" "$(refusal <<<'{"text":"  \t\n "}')" $'an ask needs text\nexit 12'
-check "ask with 8001 bytes: exit 12, the numbers" "$(refusal < <(jq -cn --arg t "$(head -c 8001 /dev/zero | tr '\0' x)" '{text: $t}'))" \
+check "ask with a text that is not a string: exit 12" "$(refusal <<<"{\"text\":1,\"request\":\"$R1\"}")" $'bad ask input\nexit 12'
+check "ask with no request id: exit 12" "$(refusal <<<'{"text":"x"}')" $'bad ask input\nexit 12'
+for r in "${R1:1}" "${R1}0" "${R1^^}" "${R1:1}g" 1; do
+  check "ask with the request id '$r': exit 12" "$(refusal <<<"$(jq -cn --arg r "$r" '{text: "x", request: (if $r == "1" then 1 else $r end)}')")" $'bad ask input\nexit 12'
+done
+check "ask with an empty text: exit 12" "$(refusal <<<"{\"text\":\"\",\"request\":\"$R1\"}")" $'an ask needs text\nexit 12'
+check "ask with only spaces, a tab and a newline: exit 12" "$(refusal <<<"{\"text\":\"  \\t\\n \",\"request\":\"$R1\"}")" $'an ask needs text\nexit 12'
+check "ask with 8001 bytes: exit 12, the numbers" "$(refusal < <(jq -cn --arg t "$(head -c 8001 /dev/zero | tr '\0' x)" --arg r "$R1" '{text: $t, request: $r}'))" \
   $'ask too long: the text is 8001 bytes, limit 8000\nexit 12'
-check "ask with 2667 euro signs (8001 bytes in 2667 characters): exit 12" "$(refusal < <(jq -cn --arg t "$(printf '€%.0s' $(seq 2667))" '{text: $t}'))" \
+check "ask with 2667 euro signs (8001 bytes in 2667 characters): exit 12" "$(refusal < <(jq -cn --arg t "$(printf '€%.0s' $(seq 2667))" --arg r "$R1" '{text: $t, request: $r}'))" \
   $'ask too long: the text is 8001 bytes, limit 8000\nexit 12'
-check "ask with 8000 bytes, 200 of them quotes, so an 8211-byte request: exit 12, the numbers" \
-  "$(refusal < <(jq -cn --arg t "$(head -c 7800 /dev/zero | tr '\0' x)$(head -c 200 /dev/zero | tr '\0' '"')" '{text: $t}'))" \
-  $'ask too long: the request is 8211 bytes, limit 8192\nexit 12'
+check "ask with 8000 bytes, 200 of them quotes, so an 8256-byte request with its id: exit 12, the numbers" \
+  "$(refusal < <(jq -cn --arg t "$(head -c 7800 /dev/zero | tr '\0' x)$(head -c 200 /dev/zero | tr '\0' '"')" --arg r "$R1" '{text: $t, request: $r}'))" \
+  $'ask too long: the request is 8256 bytes, limit 8192\nexit 12'
 check "  none of them reached the server" "$(requests)" "$n"
 o=$(ask "$(head -c 8000 /dev/zero | tr '\0' x)")
 check "ask with exactly 8000 bytes: sent" "$? $o" '0 {"id": "q5"}'
@@ -87,7 +101,7 @@ traced() {
     QUEUE_TEST_URL_pneuma="${URL[pneuma]}" QUEUE_TEST_TOKEN_FILE_pneuma="${TOKEN[pneuma]}" timeout 40 "$PLUGIN/queue.sh" "$@"
   cat "$T/trace" >>"$T/traces"
 }
-body=$(jq -cn --arg t "Is $SAID in the notes?" '{text: $t}')
+body=$(jq -cn --arg t "Is $SAID in the notes?" '{text: $t, request: "fedcba9876543210fedcba9876543210"}')
 o=$(traced pneuma ask <<<"$body")
 check "a traced ask: exit 0" "$? $o" '0 {"id": "q6"}'
 traced pneuma ask q6 >/dev/null

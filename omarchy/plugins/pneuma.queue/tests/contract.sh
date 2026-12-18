@@ -167,12 +167,21 @@ else
   same "GET an ask, no id" GET /api/ask ""
   same "GET an ask, two ids" GET "/api/ask?id=q3&id=q3" ""
   same "GET an ask, eleven fields" GET "/api/ask?$(printf 'f%d=1&' $(seq 10))id=q3" ""
+  R=0123456789abcdef0123456789abcdef
+  with=$(jq -cn --arg r "$R" '{text: "Asked with a request id", request: $r}')
+  same "POST an ask with a request id" POST /api/ask "$with"
+  same "POST it again with the same request id (a retry)" POST /api/ask "$with"
+  for bad in "${R:1}" "${R}0" "${R^^}" "${R:1}g" ""; do
+    same "POST an ask, the request id '$bad'" POST /api/ask "$(jq -cn --arg r "$bad" '{text: "x", request: $r}')"
+  done
+  same "POST an ask, a request id that is a number" POST /api/ask '{"text":"x","request":1}'
+  same "POST an ask again, with a request id" POST /api/ask "{\"id\":\"q3\",\"request\":\"$R\"}"
   # replied <server> <body>: that server's reply to an ask POST of the body, the reason the widget shows.
   replied() {
     printf %s "$2" | curl -sS -m 10 -H @<(printf 'Authorization: Bearer %s' "$(cat "${TOKEN[$1]}")") -H "Origin: ${URL[$1]}" \
       -H 'Content-Type: application/json' --data-binary @- "${URL[$1]}/api/ask" | jq -c .
   }
-  for body in "$(text "")" "$(text $'a\u200bb')" '{"text":"a\ud800b"}' "$(text "$(head -c 8001 /dev/zero | tr '\0' x)")" "$over" '{"id":"q999"}' '{"id":"u1"}'; do
+  for body in "$(text "")" "$(text $'a\u200bb')" '{"text":"a\ud800b"}' "$(text "$(head -c 8001 /dev/zero | tr '\0' x)")" "$over" '{"id":"q999"}' '{"id":"u1"}' "$with"; do
     check "the reply to ${body:0:24}, fake against real" "$(replied fake "$body")" "$(replied real "$body")"
   done
   # An answer to q3 on each: the fake's control route, and on the real
@@ -185,11 +194,21 @@ else
   # record <server>: q3 as the reader reads it, its times as how many and whether in order.
   record() { get "$1" "/api/ask?id=q3" | jq -cS '{keys: keys, text, asked: (.asked | length), ordered: (.asked == (.asked | sort)), answers: [.answers[] | keys, .text]}'; }
   check "q3, asked twice and answered once: its record, fake against real" "$(record fake)" "$(record real)"
+  # The O's status line on q3: the fake's control route, and on the real
+  # dashboard's temp store the installed hq's `hq q status`, run as a super-O
+  # recorded in that temp HOME.
+  line='waits for <b>u106</b> & $(id)'
+  curl -fsS -m 5 -o /dev/null -G --data-urlencode id=q3 --data-urlencode "text=$line" "${URL[fake]}/ctl/status"
+  SUPER=aaaaaaaa-1111-2222-3333-444444444444
+  HOME=$T/real/home HQ_STATE_DIR=$T/real/state/hq "$HOME/.local/bin/hq" role orchestrator --session "$SUPER" --write-root "$T" >/dev/null
+  HOME=$T/real/home XDG_STATE_HOME=$T/real/state HQ_STATE_DIR=$T/real/state/hq HQ_CLAUDE_BIN=false CLAUDE_CODE_SESSION_ID=$SUPER \
+    "$HOME/.local/bin/hq" q status q3 "$line"
+  check "hq q status on the real dashboard's temp store, as the super-O: exit 0" "$?" 0
   # rows <server>: the widget's asks, their times as whether set.
-  rows() { get "$1" /api/widget | jq -cS '[.asks[] | {keys: keys, id, title, answers, answered: (.answered != ""), asked: (.asked != "")}]'; }
-  check "the widget's asks rows, fake against real" "$(rows fake)" "$(rows real)"
+  rows() { get "$1" /api/widget | jq -cS '[.asks[] | {keys: keys, id, title, answers, status, answered: (.answered != ""), asked: (.asked != "")}]'; }
+  check "the widget's asks rows with q3's status line, fake against real" "$(rows fake)" "$(rows real)"
   check "  the real dashboard ran on its temp state, and its asks are there" \
-    "$(tr '\0' '\n' </proc/"${PID[real]}"/environ | grep -cxF "XDG_STATE_HOME=$T/real/state") $(find "${STORE[real]}" -maxdepth 1 -name 'q*.json' | wc -l)" "1 2"
+    "$(tr '\0' '\n' </proc/"${PID[real]}"/environ | grep -cxF "XDG_STATE_HOME=$T/real/state") $(find "${STORE[real]}" -maxdepth 1 -name 'q*.json' | wc -l)" "1 3"
 fi
 # The message routes, compared once the installed hq serves them. Both servers
 # list sample-lane, a background session alive in a turn, and sample-term, a
