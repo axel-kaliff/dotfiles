@@ -836,6 +836,19 @@ if want open-unlisted-polls; then
   check "open-unlisted-polls: r2d2 failing that poll: the selection kept, says it did not answer" "$b" "u3998 [u3997 is not listed; r2d2 did not answer.]"
 fi
 
+if want open-unlisted-typing-kept; then
+  afix; fresh; c=$(wv st selectedId)
+  jq '.cards += [.cards[0] + {id: "u3996"}]' "$S/fake/fixture_asks_both.json" >"$S/fake/fixture_asks_u3996.json"
+  # The click's poll held 30 s by the fake; meanwhile the user goes to the asks and types.
+  load fixture_asks_u3996.json; mode slow; mark; pmark
+  clickw '{"kind":"card","host":"r2d2","id":"u3996"}'; wk l; wk l; wk n; wk 'still typing'
+  mode ok; sleep 35
+  check "open-unlisted-typing-kept: the poll landing after the user moved on takes nothing: section, keys, text, selection, no post" \
+    "$(wj 'd["section"]') $(wv av 'print(d["field"]["focus"], "[" + d["field"]["text"] + "]")') $([[ $(wv st selectedId) == "$c" ]] && echo kept) $(since | grep -c .) $(psince | grep -c .)" \
+    "2 True [still typing] kept 0 0"
+  wk -k Escape; load fixture_asks_both.json; $H/ipc.sh refresh
+fi
+
 if want open-closes-reader; then
   afix; fresh; wk l; wv ssel r2d2/$KWARM; wk -k Return; waitread
   clickw '{"kind":"session","host":"r2d2","key":"'$KCOLD'"}'; a="$(wv ses 'print(d["sel"])') $(wv rd 'print(d["open"])')"

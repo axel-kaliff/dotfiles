@@ -38,7 +38,9 @@ Item {
   }
 
   // A notice's item missing from the list on hand, {payload, host, name}: its
-  // host polls once more before the window says it is gone.
+  // host polls once more before the window says it is gone. A key, a field
+  // taking the keys or the window closing drops it, so the poll's landing never
+  // moves a selection or the keys the user has moved on with.
   property var looking: null
   function lookedAgain(q, good) {
     var l = looking
@@ -89,6 +91,7 @@ Item {
 
   // The host closing it (`shell hide`): the host already knows.
   function close() {
+    looking = null
     closingFromHost = true
     window.visible = false
     closingFromHost = false
@@ -135,6 +138,7 @@ Item {
       anchors.fill: parent
       // The reply or message field has the keys, or they are locked until Esc.
       blocked: queueView.fieldFocus || sessionsView.fieldFocus || asksView.fieldFocus || guard.lost
+      onBlockedChanged: if (blocked) root.looking = null
       // The window taking the keys back from another: the card waits 400 ms again.
       Window.onActiveChanged: { if (Window.active && root.opened) guard.shownAt = Date.now(); if (!Window.active) sessionsView.cutArmed = "" }
       Keys.onEscapePressed: function (event) {
@@ -152,6 +156,7 @@ Item {
         else root.requestClose()
       }
       onMoveRequested: function (dx, dy) {
+        root.looking = null
         if (guard.typedOff) { guard.lost = true; return }
         if (root.legend) return
         if (dx !== 0) root.section = Math.max(0, Math.min(2, root.section + dx))
@@ -160,6 +165,7 @@ Item {
         else asksView.move(dy)
       }
       onReturnRequested: {
+        root.looking = null
         if (root.legend) return
         if (root.section === 0) queueView.returnKey()
         else if (root.section === 1 && guard.typedOff) guard.lost = true
@@ -180,6 +186,7 @@ Item {
       }
       onTabRequested: if (!root.legend && root.section === 0) queueView.write()
       onTextKey: function (text, modifiers) {
+        root.looking = null
         if (modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
         if (guard.typedOff) { guard.lost = true; return }
         if (text === root.held) return
