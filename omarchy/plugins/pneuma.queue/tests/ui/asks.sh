@@ -234,7 +234,7 @@ check "  one POST in all; the field emptied once it landed" "$(asks_posted) [$(f
 pmode ok; esc
 $H/ipc.sh askText "$(head -c 7999 /dev/zero | tr '\0' x)€"
 check "limit-text-shown: 7999 x and a euro sign: 8002 of 8000 bytes, in the alarm tone" \
-  "$(text 'text 8002') | $(colour 'text 8002')" "text 8002 of 8000 bytes  ·  request 8058 of 8192 bytes |$($H/ipc.sh tone bloodLight)"
+  "$(text 'text 8002') | $(colour 'text 8002')" "text 8002 of 8000 bytes  ·  request 8058 of 8192 bytes | $($H/ipc.sh tone bloodLight)"
 [[ $(keys) == field ]] || k n; pmark; $H/key.sh -k Return; sleep 0.5
 check "limit-text: Return: no request, the numbers said" "$(psince | grep -c .) $(text 'not sent')" "0 not sent: the text is 8002 bytes, over the limit of 8000"
 $H/ipc.sh askText "$(head -c 7800 /dev/zero | tr '\0' x)$(head -c 200 /dev/zero | tr '\0' '"')"
