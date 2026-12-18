@@ -235,4 +235,21 @@ if want notice-ask-baseline; then
   check "notice-ask-baseline: answered asks first listed after the file of keys was written are recorded without a notice and kept through a reply without asks; a new answer then notifies" \
     "$a $b $(since "$n")" "0 0 $(line "q1 answered")"
 fi
+
+if want notice-failed-not-recorded; then
+  echo "## 12. a notice the notifier failed to send is not recorded as sent"
+  fresh; asks '[]' '[]'; q r2d2 poll >/dev/null; n=$(count)
+  # A notifier that fails q2's notice, sending none for it.
+  mkdir -p "$T/flaky/.local/bin"
+  printf '#!/bin/sh\ncase "$*" in *q2*) exit 1 ;; esac\nexec "%s" "$@"\n' "$T/home/.local/bin/omarchy-notification-send" >"$T/flaky/.local/bin/omarchy-notification-send"
+  chmod +x "$T/flaky/.local/bin/omarchy-notification-send"
+  asks "[$(ans 3)]" "[$(ans 4)]"
+  env HOME="$T/flaky" XDG_RUNTIME_DIR="$T/run" PATH="$T/home/.local/bin:$PATH" \
+    QUEUE_TEST_URL_r2d2="${URL[r2d2]}" QUEUE_TEST_TOKEN_FILE_r2d2="${TOKEN[r2d2]}" timeout 40 "$PLUGIN/queue.sh" r2d2 poll >/dev/null 2>"$T/flaky.err"
+  a="$(since "$n") [$(grep -c 'notice not sent: ask/q2/' "$T/flaky.err")]"; n=$(count)
+  q r2d2 poll >/dev/null; b=$(since "$n"); n=$(count)
+  q r2d2 poll >/dev/null
+  check "notice-failed-not-recorded: q1's notice sent, q2's failed; the next poll sends q2's alone; the one after, none" \
+    "$a | $b | $(since "$n" | grep -c .)" "$(line "q1 answered") [1] | $(line "q2 answered") | 0"
+fi
 finish "notices (queue.sh)"
