@@ -59,6 +59,9 @@
           "workMinutes": 10
         },
         {
+          "id": "pneuma.queue"
+        },
+        {
           "id": "omarchy.agents",
           "providers": {
             "codex": {
@@ -124,6 +127,9 @@
     },
     {
       "id": "pneuma.overview"
+    },
+    {
+      "id": "pneuma.queue-window"
     }
   ],
   "version": 1
