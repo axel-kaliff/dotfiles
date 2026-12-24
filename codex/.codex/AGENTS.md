@@ -15,19 +15,41 @@ Search the web and official docs before planning, implementing, or debugging any
 Trace an error to its root cause before writing any fix: read the failing code rather than guessing from the message. Never mask a bug with defensive code such as None guards or broad try/except. If the root fix is out of scope, present it with trade-offs instead of applying a workaround.
 
 ## Python
-A hook runs ruff and ty after every edit to a .py file and returns the findings; do not move on while it reports anything. /analyse gives the full scorecard (complexity, forbidden patterns) before a commit. Why: per-edit lint feedback is the harness feature with the best measured payoff, and prose-only "run X after Y" rules are not followed. Details in `~/.codex/personal-rules/python-style.md`.
+A hook runs ruff and ty after every edit to a .py file and returns the findings; do not move on while it reports anything. /analyse gives the full scorecard (complexity, forbidden patterns) before a commit. Why: per-edit lint feedback is the harness feature with the best measured payoff, and prose-only "run X after Y" rules are not followed. Details in rules/python/python-style.md.
 
 ## Delegating to subagents
 A brief is a complete spec: objective, the files or symbols in scope, what is out of scope, the output format, the check the agent must run, and the stop condition. Subagents report; the main thread decides, and no subagent declares the task done. Do not run parallel subagents that write to the same files. Why: most delegation failures happen at the handoff (spec ignored, findings withheld, verification skipped).
+
+Hand all implementation and documentation writing to a Codex lane with such a brief; the main thread plans, reads the resulting diff, and runs the checks. A fresh Codex thread with no prior context does each fresh-eyes code review, once per change set; a small update after it (tests, docs, PR text, replies, or the reviewer's own fix as stated) is listed in the report, not re-reviewed.
+Why: the user, 2026-11-06 10:26: "yes, Opus writes the code and a fresh Opus reviews"; card u1331 (2026-11-15 22:04) approved this wording; card u172 (next line) moved both to Codex.
+Codex runs every lane (implementation, documentation, design, design and code reviews, scientific literature) as a thread started by `~/.local/share/hq-local/codex/lane.sh start`, and no lane runs on Claude or Fable.
+Why: the user's note on card u171 (2026-12-24 06:52): "everything should be claude, remove the "codex never writes code fable runs design" stuff. Do it fast, within one hour"; card u172 (07:05), which replaced u171's "claude": "everything should be codex. Don't overcomplicate things, get it done within two hours".
+Publish pages for people with the `pages` CLI from zombiesnack's src/pages (`pages publish <dir>`; usage in src/pages/README.md), never as Claude Artifacts.
+Why: the user, 2026-11-24 20:51: "add to my claude md that you shouldn't use claude artifacts, you should use the "pages" function found in src/pages".
+On this shared computer, run every pages command as `~/.local/bin/pages <command>` in place of the skill's `uv run --project <checkout>/src/pages --frozen pages <command>`: it sets PAGES_URL=http://10.11.0.7:8080 and sends your claim email; master's CLI gets claim_required here.
+Why: the user, 2026-12-01 17:00: "I want pages working for me on this computer, without having to change /etc/hosts since this is a shared computer"; master's CLI got claim_required (card u3164), the wrapper published (PAGESPUB, 17:33); card u3171 (17:38) approved this wording.
+
+Start Codex with its working directory set to the folder it must edit, or give that folder as a writable root (`--add-dir`; lane.sh adds `~/.local/share/orch/wt` and its repos' git dirs). Why: its `workspace-write` sandbox can't write anywhere else, and twice a Codex run returned a patch instead of edits.
+
+When the user tells the orchestrator something a worker needs the user's own approval for, the orchestrator may forward the user's verbatim words, logged first and scoped to the exact action named; workers accept that as the user's approval only in a message from the super-O, logged first and sent straight to them; a sub-O never forwards. This covers preparing code and config changes, safety limits included; never pushes, GitHub writes, deploys, or anything that moves the robot.
+
+A lane messages the orchestrator only for its final report, a question or a STOP, in at most 600 characters, and appends its progress to `<lane dir>/STATUS.md` at every step for the orchestrator to read when it chooses. Why: REVIEW48: 63-68 % of the orchestrator's tokens followed worker messages; the user asked on 2026-11-03 at 11:06.
+An orchestrator marks a safety line N/A only by quoting the rule's own scope words, and CHECKED only with evidence from the motion itself (a trajectory, a clearance or a test). Why: REVIEW-1104 (2026-11-04) found O marking the bin rule "N/A; sim only" at 21:44, though it binds every twin; the user asked for the review's fixes at 22:53.
 
 ## Memory
 Save a memory only after the outcome is verified, as a dated lesson with the failure it prevents. Anything phrased "always" or "never" belongs in this file or a hook, not in memory. Why: ungated memory measures net negative, and a stale entry primes every session and every subagent.
 
 ## Maintenance
-When the same correction comes up a second time, propose the AGENTS.md line, hook, or skill that prevents it instead of only fixing the instance. Why: chat corrections do not persist; configuration does.
+When the same correction comes up a second time, propose the CLAUDE.md line, hook, or skill that prevents it instead of only fixing the instance. Why: chat corrections do not persist; configuration does.
+
+## Disk
+- Write data, caches, models, checkpoints, worktrees and scratch under /space/personal/akaliff/; keep root-disk usage under 20 GB. Why: root is small; asked 2026-10-28 06:15 and 09:15.
 
 ## Pull requests
-- Every PR body gets a `## Background` section, right after `# Summary` and before `## Why?`: 5-8 one-line bullets defining the terms and concepts a reviewer new to that part of the codebase needs to follow the rest of the body. Why: reviewers rotate across modules; a body that assumes the module's vocabulary is only reviewable by its author.
+- Define a term used in one bullet inline in that bullet; a term the title or two or more sections use goes in the Terms bullet of `## Where this fits` (at most 6 terms, each under 15 words); no Background section. Why: a reviewer new to the area could not place zombiesnack#5265 or read its terms; the user chose a "Where this fits" section on card u3552 (B, 2026-12-08 09:24) and its Terms bullet on card u3560 (A, 09:35).
+
+## zsh
+- In zsh commands, brace every variable followed by a colon: `${BRANCH}:refs/...`. Why: zsh reads `$BRANCH:refs/...` as `$BRANCH` with the `:r` modifier and mangles the refspec silently; a fix-review session hit it on 2026-12-01, and the user approved this line on card u3109 (14:31).
 
 # Git, security, testing
 

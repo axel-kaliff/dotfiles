@@ -9,6 +9,9 @@ review and trust them with `/hooks`.
 Edit `.codex/` here directly. The former Claude-to-Codex generator was removed
 because rerunning it overwrote Codex-specific changes. The Claude package remains
 independent; `claude_session/` is the deliberately shared notes and handoff store.
+`.codex/AGENTS.md` is the exception: `install.sh` rebuilds it from `claude/.claude/CLAUDE.md`,
+`claude/.claude/rules/common/workflow.md` and `agents-codex.md`, so the global rules have one
+source; edit those, not `AGENTS.md`.
 
 Stow links this package into `~/.codex/`. The parent directory and `skills/` stay
 local so sessions, credentials, plugin caches, and built-in skills cannot enter

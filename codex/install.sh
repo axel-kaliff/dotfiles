@@ -10,6 +10,10 @@ if [ -L "$target/.codex" ] || [ -L "$target/.codex/skills" ]; then
     exit 1
 fi
 
+# AGENTS.md is built from Claude's global rules, its one source, plus the Codex-only tail.
+claude=$package/../claude/.claude
+{ cat -- "$claude/CLAUDE.md"; echo; cat -- "$claude/rules/common/workflow.md"; echo; cat -- "$package/agents-codex.md"; } > "$package/.codex/AGENTS.md"
+
 while IFS= read -r -d '' source; do
     destination="$target/${source#"$package"/}"
     if [ -L "$destination" ] && [ "$(readlink -f -- "$destination")" = "$source" ]; then
