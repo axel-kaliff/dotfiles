@@ -15,7 +15,7 @@ Search the web and official docs before planning, implementing, or debugging any
 Trace an error to its root cause before writing any fix: read the failing code rather than guessing from the message. Never mask a bug with defensive code such as None guards or broad try/except. If the root fix is out of scope, present it with trade-offs instead of applying a workaround.
 
 ## Python
-A hook runs ruff and ty after every edit to a .py file and returns the findings; do not move on while it reports anything. /analyse gives the full scorecard (complexity, forbidden patterns) before a commit. Why: per-edit lint feedback is the harness feature with the best measured payoff, and prose-only "run X after Y" rules are not followed. Details in rules/python/python-style.md.
+A hook runs ruff and ty after every edit to a .py file and returns the findings; do not move on while it reports anything. /analyse gives the full scorecard (complexity, forbidden patterns) before a commit. Why: per-edit lint feedback is the harness feature with the best measured payoff, and prose-only "run X after Y" rules are not followed. Details in `~/.codex/personal-rules/python-style.md`.
 
 ## Delegating to subagents
 A brief is a complete spec: objective, the files or symbols in scope, what is out of scope, the output format, the check the agent must run, and the stop condition. Subagents report; the main thread decides, and no subagent declares the task done. Do not run parallel subagents that write to the same files. Why: most delegation failures happen at the handoff (spec ignored, findings withheld, verification skipped).

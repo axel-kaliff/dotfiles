@@ -12,7 +12,7 @@ fi
 
 # AGENTS.md is built from Claude's global rules, its one source, plus the Codex-only tail.
 claude=$package/../claude/.claude
-{ cat -- "$claude/CLAUDE.md"; echo; cat -- "$claude/rules/common/workflow.md"; echo; cat -- "$package/agents-codex.md"; } > "$package/.codex/AGENTS.md"
+{ sed 's#Details in rules/python/python-style.md#Details in `~/.codex/personal-rules/python-style.md`#' -- "$claude/CLAUDE.md"; echo; cat -- "$claude/rules/common/workflow.md"; echo; cat -- "$package/agents-codex.md"; } > "$package/.codex/AGENTS.md"
 
 while IFS= read -r -d '' source; do
     destination="$target/${source#"$package"/}"
