@@ -18,9 +18,9 @@
           "id": "pneuma.safeeyes"
         },
         {
-          "id": "akaliff.clock",
           "format": "ddd d MMM h:mm AP",
           "formatAlt": "d MMMM 'W'ww yyyy",
+          "id": "akaliff.clock",
           "verticalFormat": "HH\n—\nmm"
         },
         {
